@@ -1,0 +1,228 @@
+/**
+ * Local loopback HTTP server for Folio Interactive Review Desk.
+ * Pure Node.js node:http with CSRF token protection, strict loopback binding,
+ * and HTTP 206 Partial Content byte-range video streaming.
+ */
+import {createServer} from 'node:http';
+import {randomBytes} from 'node:crypto';
+import {createReadStream, statSync} from 'node:fs';
+import {extname, join} from 'node:path';
+import {URL} from 'node:url';
+import {ROOT} from './common.mjs';
+import {ReviewError, ReviewStore} from './review-engine.mjs';
+
+const UI_DIR = join(ROOT, 'src', 'review-ui');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ttf': 'font/ttf',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.m4a': 'audio/mp4',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.vtt': 'text/vtt; charset=utf-8',
+  '.srt': 'text/plain; charset=utf-8',
+  '.md': 'text/plain; charset=utf-8',
+};
+
+function setSecurityHeaders(res, contentType, contentLength = null) {
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+  );
+  if (contentLength !== null) res.setHeader('Content-Length', String(contentLength));
+}
+
+function sendJson(res, status, data, headOnly = false) {
+  const buf = Buffer.from(JSON.stringify(data));
+  res.statusCode = status;
+  setSecurityHeaders(res, 'application/json; charset=utf-8', buf.length);
+  if (headOnly) res.end();
+  else res.end(buf);
+}
+
+function sendFile(req, res, filePath, allowRanges = false) {
+  const st = statSync(filePath);
+  const total = st.size;
+  const typ = MIME[extname(filePath).toLowerCase()] || 'application/octet-stream';
+  const rangeHdr = allowRanges ? req.headers.range : null;
+  let start = 0;
+  let end = total - 1;
+  let partial = false;
+
+  if (rangeHdr) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(rangeHdr);
+    if (!m || (!m[1] && !m[2])) {
+      res.statusCode = 416;
+      res.setHeader('Content-Range', `bytes */${total}`);
+      res.end();
+      return;
+    }
+    if (m[1]) {
+      start = Number(m[1]);
+      end = m[2] ? Math.min(Number(m[2]), total - 1) : total - 1;
+    } else {
+      start = Math.max(0, total - Number(m[2]));
+    }
+    if (start > end || start >= total) {
+      res.statusCode = 416;
+      res.setHeader('Content-Range', `bytes */${total}`);
+      res.end();
+      return;
+    }
+    partial = true;
+  }
+
+  res.statusCode = partial ? 206 : 200;
+  setSecurityHeaders(res, typ, Math.max(0, end - start + 1));
+  if (allowRanges) res.setHeader('Accept-Ranges', 'bytes');
+  if (partial) res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+  if (req.method === 'HEAD' || total === 0) {
+    res.end();
+    return;
+  }
+  const stream = createReadStream(filePath, {start, end});
+  // Seeking abandons the previous range, sometimes many times per second.
+  res.once('close', () => stream.destroy());
+  stream.on('error', () => {
+    if (res.headersSent) return res.destroy();
+    res.removeHeader('Content-Range');
+    sendJson(res, 500, {error: 'Could not read the media file.'});
+  });
+  stream.pipe(res);
+}
+
+async function readJsonBody(req, maxBytes = 4_000_000) {
+  return new Promise((resolveBody, rejectBody) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', chunk => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        rejectBody(new ReviewError('Request payload too large.', 413));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          rejectBody(new ReviewError('Expected a JSON object.', 400));
+        } else {
+          resolveBody(parsed);
+        }
+      } catch {
+        rejectBody(new ReviewError('Invalid JSON payload.', 400));
+      }
+    });
+    req.on('error', rejectBody);
+  });
+}
+
+export function createReviewServer({storeDir = null, studio = null} = {}) {
+  const store = new ReviewStore(storeDir);
+  const token = randomBytes(24).toString('base64url');
+
+  const server = createServer(async (req, res) => {
+    try {
+      const host = req.headers.host || '';
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 8765;
+      if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
+        return sendJson(res, 403, {error: 'Loopback host required.'});
+      }
+
+      const url = new URL(req.url || '/', `http://${host}`);
+      const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+      const isHead = req.method === 'HEAD';
+
+      if (req.method === 'POST') {
+        const origin = req.headers.origin || '';
+        if ((origin && origin !== `http://${host}`) || req.headers['x-folio-token'] !== token) {
+          return sendJson(res, 403, {error: 'Reload the local review desk before editing.'});
+        }
+        const body = await readJsonBody(req);
+        if (studio && url.pathname === '/api/studio') {
+          return sendJson(res, 200, await studio.change(body));
+        }
+        if (parts.length === 4 && parts[0] === 'api' && parts[1] === 'review') {
+          const [, , pid, op] = parts;
+          if (op === 'comment') return sendJson(res, 200, await store.upsertComment(pid, body));
+          const {round_id: rid, comment_id: cid, expected_updated_at: expected} = body;
+          const updates = {
+            'delete-comment': () => store.deleteDraftComment(pid, rid, cid, expected),
+            submit: () => store.submitRound(pid, rid, body.summary_note, expected),
+            decide: () => store.ownerDecideComment(pid, rid, cid, body.decision, body.note),
+            start: () => store.startRoundWork(pid, rid, body.agent),
+            address: () => store.markCommentAddressed(pid, rid, cid, body.reply, body.version, body.files_changed, body.agent),
+          };
+          if (Object.hasOwn(updates, op)) return sendJson(res, 200, await store.withProjectLock(pid, updates[op]));
+        }
+        return sendJson(res, 404, {error: 'Unknown endpoint.'});
+      }
+
+      if (req.method === 'GET' || isHead) {
+        if (studio && url.pathname === '/api/studio') {
+          return sendJson(res, 200, {token, data:studio.read(url.searchParams)}, isHead);
+        }
+        if (studio && parts[0] === 'studio' && parts.length <= 2) {
+          const name = parts[1] || 'index.html';
+          if (name === 'DMSans.ttf') return sendFile(req, res, join(ROOT, 'assets', 'fonts', name));
+          if (['index.html','studio.js','studio.css','jobs.js','queue-drag.js','board.js','board.css','icons.js','camera.webp'].includes(name)) {
+            return sendFile(req, res, join(ROOT, 'src', 'studio-ui', name));
+          }
+        }
+        if (parts.length === 0 || (parts.length === 1 && parts[0] === 'review')) {
+          return sendFile(req, res, join(UI_DIR, 'index.html'));
+        }
+        if (parts.length === 1 && ['review.css', 'review.js', 'marks.js'].includes(parts[0])) {
+          return sendFile(req, res, join(UI_DIR, parts[0]));
+        }
+        if (parts.length === 3 && parts[0] === 'api' && parts[1] === 'review' && parts[2] === 'projects') {
+          return sendJson(res, 200, {projects: store.listProjects(), token, watcher: store.watcherStatus()}, isHead);
+        }
+        if (parts.length === 3 && parts[0] === 'api' && parts[1] === 'review') {
+          const ver = url.searchParams.get('version') || null;
+          return sendJson(res, 200, {...store.getState(parts[2], ver), token, ...(studio ? {studio:true} : {})}, isHead);
+        }
+        if (parts.length === 2 && parts[0] === 'review-media') {
+          const rel = url.searchParams.get('path') || '';
+          const filePath = store.resolveMediaPath(parts[1], rel);
+          return sendFile(req, res, filePath, true);
+        }
+      }
+      return sendJson(res, 404, {error: 'Not found.'}, isHead);
+    } catch (err) {
+      const code = err instanceof ReviewError ? err.statusCode : err instanceof URIError ? 400 : 500;
+      sendJson(res, code, {error: err.message || 'Internal error.'});
+    }
+  });
+
+  return {server, store, token};
+}
+
+export async function startReviewServer({storeDir = null, port = 8765, host = '127.0.0.1', studio = null} = {}) {
+  const ctx = createReviewServer({storeDir, studio});
+  await new Promise((resolveListen, rejectListen) => {
+    ctx.server.once('error', rejectListen);
+    ctx.server.listen(port, host, resolveListen);
+  });
+  const addr = ctx.server.address();
+  const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+  return {...ctx, port: actualPort, url: `http://${host}:${actualPort}/`};
+}

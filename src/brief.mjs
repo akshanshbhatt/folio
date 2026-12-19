@@ -106,7 +106,8 @@ export function channelBrief(channel,brand,question){
   const components=[...new Set([...modules.keys(),...Object.keys(builtIns)])].sort();
   const shots=new Map(components.map(id=>[id,[]]));
   for(const episode of episodes)for(const shot of episode.shots)shots.get(shot.component)?.push({episode,shot});
-  return {question,channel:brand.name,promise:brand.description,sourceNotes:[],components,
+  return {question,channel:brand.name,promise:brand.description,...(brand.theme ? {theme:brand.theme} : {}),sourceNotes:[],components,
+    viewerPlan:{workingTitle:'',audience:'',questions:[]},
     componentGuide:Object.fromEntries(components.map(id=>[id,componentGuide(id,modules.get(id),shots.get(id),query)])),
     ...exemplar(ranked[0]?.episode)};
 }

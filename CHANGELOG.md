@@ -1,0 +1,28 @@
+# Folio changes
+
+## Unreleased
+
+These notes cover the source changes since [f7fe077](https://github.com/akshanshbhatt/folio/commit/f7fe0775d196b60b512832a2b4203e83ea1e46fa).
+
+### Studio and review
+
+- [Studio](docs/studio.md) groups videos into a project with settings, a production calendar, scripts, sketches, scenes, comments and release details. The CLI and browser share the same files. Discover projects, search, edit settings, compare revisions and restore earlier work as a new draft.
+- [Review Desk](docs/interactive-review.md) registers local MP4s and native bundles. Pin one frame, select a region freehand or by rectangle, annotate a range or audio track, submit a round and approve or reopen individual replies on a later cut.
+- The [worker interface](docs/studio.md#review-worker-contract) can hand submitted notes to an explicit local command. The included example handles one timing request. Unattended creative edits require an adapter supplied by the operator.
+
+### Rendering and delivery
+
+- Render a review cut or master from [saved production inputs](docs/studio.md#render-from-saved-stages). Studio checks the selected source, stage revisions and active cut before registration. Masters can use the video's target dimensions.
+- The [browser queue](docs/studio.md#browser-jobs) runs one render or delivery per project at a time. Track progress, pause, resume, cancel and retry. Drag waiting jobs across priorities in a single operation or use the selector and arrow controls. A server restart can reconnect to the local dispatcher. A lost dispatcher requires a manual retry.
+- [Local delivery](docs/studio.md#delivery-checks) verifies a current master and packages available captions, artwork, metadata, rights notes, checksums and warnings. Workflow exports and Studio deliveries share the verified copy path. Publication remains a separate human decision.
+
+### Production tools and examples
+
+- [Motion and maps](docs/motion-studio.md) add editable scenes, camera and animation tracks, geographic data, native workflow plates, a tool catalog and decoded movie checks. The [map starter](docs/map-studio.md) includes a narrated Gulf of Finland study.
+- [Mixing](docs/sound-mix.md), [word-level captions](docs/word-captions.md) and an [optional ElevenLabs voice worker](docs/voice.md#connect-elevenlabs) extend the sound and text tools. The interview editor uses an integral frame clock and brand-aware waveform markers.
+- Briefs carry channel colors and an optional viewer plan. The starter uses a grayscale palette. Existing productions can keep their own theme.
+- Local agent skills and [two standalone skill archives](docs/chatgpt-video-skills.md) ship as source. The archive builder includes only the declared files, software license and bundled font notice.
+
+### Updating an existing checkout
+
+Use [local setup](README.md#local-setup) to refresh dependencies from the lockfile. This change adds D3 Geo and the ElevenLabs JavaScript SDK. Voice service calls are optional. Keep your projects, takes and credentials outside version control. Older queue records without a priority default to Normal. Finish or cancel active jobs before replacing a running checkout.

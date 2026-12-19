@@ -1,0 +1,187 @@
+import {parseArgs} from 'node:util';
+import {readFileSync} from 'node:fs';
+import {json} from './common.mjs';
+import {changeStudio, getStudio, initStudio, openStudio, readVideo, studioContext} from './studio.mjs';
+import {registerStudioCut} from './studio-cuts.mjs';
+import {startStudioServer} from './studio-server.mjs';
+import {openBrowser} from './review-cli.mjs';
+
+const help = `folio studio init DIR [--title NAME] [--agent NAME] [--voice PROVIDER] [--brief TEXT] [--compute TEXT]
+folio studio demo NEW_DIR
+folio studio serve DIR [--port 8766] [--open] [--channel DIR [--episode ID]] [--recordings DIR]
+folio studio discover ROOT [ROOT ...]
+folio studio list DIR
+folio studio search DIR QUERY [--video ID]
+folio studio rename DIR [VIDEO] --base N --title NAME
+folio studio edit-project DIR --base N [--title NAME] [--agent NAME] [--voice PROVIDER] [--brief TEXT] [--compute TEXT]
+folio studio add DIR VIDEO --title NAME [video settings]
+folio studio edit-video DIR VIDEO --base N [--title NAME] [video settings]
+  Video settings: [--format unset|hd|uhd|short|custom] [--width N --height N] [--finish DATE] [--release DATE] [--agent NAME] [--voice PROVIDER]
+folio studio context DIR VIDEO [--target script|scene/ID] [--agent NAME]
+folio studio compare DIR VIDEO --target KEY --from N [--to N]
+folio studio save DIR VIDEO --target KEY --base N (--file TEXT_FILE | --outputs JSON_FILE | --workflow PATH --stage ID --role ROLE) [--status draft|requested|working|failed|ready] [--summary TEXT] [--agent NAME]
+folio studio note DIR VIDEO --target KEY --base N --author NAME --text TEXT
+folio studio restore DIR VIDEO --target KEY --base N --from N
+folio studio render DIR VIDEO --version vN [--channel DIR [--episode ID] | --source-version vN] [--recordings DIR | --voice-worker FILE] [--profile review|master] [--subs both|sidecar|burn|none]
+folio studio deliver DIR VIDEO --version vN --dir NEW_DIRECTORY
+folio studio register DIR VIDEO --version v1 (--file MP4 [--manifest JSON] | --bundle DIR)
+folio studio worker DIR VIDEO --command '["executable","arg"]' [--once | --resume round-001]
+Use the settings revision from list for edits. Stage writes use the target's current version, 0 for new work.
+Results are JSON. Add --json for JSON errors on stderr. See docs/studio.md for examples.`;
+
+const projectFlags = 'title agent brief compute voice';
+const videoFlags = 'title agent voice format width height finish release';
+const allowed = {
+  init:projectFlags, demo:'', serve:'port open channel episode recordings', discover:'', list:'', search:'video',
+  add:videoFlags, 'edit-project':'base '+projectFlags, 'edit-video':'base '+videoFlags, rename:'base title',
+  context:'target agent', compare:'target from to',
+  save:'target base file outputs workflow stage role summary status agent', note:'target base author text',
+  restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
+  render:'version channel episode source-version recordings voice-worker profile subs', deliver:'version dir',
+};
+
+function number(value, name, min = 1) {
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < min) {
+    throw Error(`Supply --${name} as an integer of at least ${min}.`);
+  }
+  return Number(value);
+}
+
+function videoPatch(o, prior) {
+  const patch = {...o};
+  const format = o.format ?? prior?.format;
+  if (format === '') throw Error('Choose a format or use --format unset.');
+  if (format === 'custom' && prior?.format !== 'custom' && (o.width == null || o.height == null)) {
+    throw Error('Custom dimensions require --width and --height.');
+  }
+  for (const key of ['width', 'height']) if (key in o) {
+    if (format !== 'custom') throw Error('Use --format custom for explicit dimensions.');
+    patch[key] = number(o[key], key);
+  }
+  return patch;
+}
+
+// The workflow engine verifies approval, freshness and artifact checksums.
+// Snapshot a completed text output as a new editable studio revision.
+async function workflowOutput(o) {
+  const {executeWorkflow} = await import('./workflow.mjs');
+  if (!o.stage || !o.role) throw Error('Specify --stage and --role for this workflow.');
+  const {stages, workflow} = await executeWorkflow('status', o.workflow, {stage:o.stage});
+  const stage = stages.find(s => s.id === o.stage);
+  const file = stage.artifacts[o.role];
+  if (stage.state !== 'complete' || !file?.path || file.bytes > 1_000_000) throw Error('Choose a completed text artifact up to 1 MB.');
+  const bytes = readFileSync(file.path);
+  const {createHash} = await import('node:crypto');
+  if (createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw Error('Workflow output changed during import.');
+  return {text:new TextDecoder('utf-8', {fatal:true}).decode(bytes),
+    config:{source:{workflow, stage:o.stage, role:o.role, revision:stage.revision, sha256:file.sha256}}};
+}
+
+export async function studioCli(argv) {
+  try { return await execute(argv); }
+  catch (error) {
+    if (!argv.includes('--json')) throw error;
+    console.error(JSON.stringify({error:error.message, code:error.statusCode ?? error.code ?? 'STUDIO_ERROR'}));
+    process.exitCode = 1;
+  }
+}
+
+async function execute(argv) {
+  const flags = Object.values(allowed).join(' ').split(' ').filter(Boolean);
+  const {values, positionals, tokens} = parseArgs({args:argv, allowPositionals:true, tokens:true,
+    options:{...Object.fromEntries(flags.map(k => [k, {type:'string'}])),
+      once:{type:'boolean'}, open:{type:'boolean'}, json:{type:'boolean'}, help:{type:'boolean', short:'h'}}});
+  const [action, dir, videoId] = positionals;
+  if (!action || values.help) return console.log(help);
+  if (!Object.hasOwn(allowed, action)) throw Error('Unknown Studio command: '+action+'. See folio studio --help.');
+  const o = {};
+  for (const token of tokens) {
+    if (token.kind !== 'option' || token.name === 'json') continue;
+    const key = token.name;
+    if (!allowed[action].split(' ').includes(key)) throw Error(`--${key} is not valid for studio ${action}.`);
+    if (Object.hasOwn(o,key)) throw Error(`Duplicate option --${key}.`);
+    o[key] = values[key];
+  }
+  const print = data => console.log(JSON.stringify(data, null, 2));
+  if (action === 'discover') {
+    if (!dir) throw Error('Supply at least one directory to discover projects in.');
+    const {discoverProjects} = await import('./studio-queries.mjs');
+    return print(discoverProjects(positionals.slice(1)));
+  }
+  const length = ['init','demo','serve','list','edit-project'].includes(action) ? 2 : 3;
+  if (!dir || (positionals.length !== length && !(action === 'rename' && positionals.length === 2))) throw Error(help);
+  if (action === 'init') return print(initStudio(dir, o));
+  if (action === 'demo') {
+    const {createStudioDemo} = await import('./studio-demo.mjs');
+    return print(await createStudioDemo(dir));
+  }
+  const {root} = openStudio(dir);
+  if (action === 'list') return print(getStudio(root));
+  if (action === 'search' || action === 'compare') {
+    const {searchStudio, compareRevisions} = await import('./studio-queries.mjs');
+    if (action === 'search') return print(searchStudio(root, videoId, o.video));
+    return print(compareRevisions(root, videoId, o.target, number(o.from,'from'), o.to == null ? undefined : number(o.to,'to')));
+  }
+  if (action === 'serve') {
+    const {url, server} = await startStudioServer(root, Number(o.port ?? 8766), o);
+    if (values.json) print({url,root});
+    else console.log('Folio Studio ' + url + '\nProject ' + root);
+    if (o.open) openBrowser(url);
+    await new Promise(done => {
+      const stop = () => server.close(() => done());
+      process.once('SIGINT', stop);
+      process.once('SIGTERM', stop);
+    });
+    return;
+  }
+  if (action === 'add') {
+    return print(await changeStudio(root, {action, data:{...videoPatch(o),id:videoId}}));
+  }
+  if (['edit-project','edit-video','rename'].includes(action)) {
+    const {base, ...patch} = o;
+    if (action === 'rename' && !patch.title) throw Error('Supply --title to rename.');
+    if (!Object.keys(patch).length) throw Error('Supply at least one setting to edit.');
+    const editVideo = videoId !== undefined;
+    const data = editVideo ? videoPatch(patch, readVideo(root,videoId)) : patch;
+    return print(await changeStudio(root, {action:editVideo ? 'spec' : 'project', video:videoId, base:number(base,'base'), data}));
+  }
+  const video = readVideo(root, videoId);
+  if (action === 'context') return print(studioContext(root, videoId, o.target, o.agent));
+  if (action === 'render') {
+    const {renderStudio} = await import('./studio-render.mjs');
+    return print(await renderStudio(root, videoId, o));
+  }
+  if (action === 'deliver') {
+    const {deliverStudio} = await import('./studio-delivery.mjs');
+    return print(await deliverStudio(root, videoId, o));
+  }
+  if (action === 'register') {
+    const {project_id, version} = await registerStudioCut(root, video, o);
+    return print({project_id, version});
+  }
+  if (action === 'worker') {
+    const {runReviewWorker} = await import('./studio-worker.mjs');
+    if (!o.command || (o.once && o.resume)) throw Error(help);
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+    try {
+      const result = await runReviewWorker({root, video, command:JSON.parse(o.command), once:o.once, resumeRound:o.resume,
+        getContext:() => studioContext(root, videoId), signal:controller.signal, log:msg => console.error(msg)});
+      if (result) print(result);
+    } finally {
+      process.off('SIGINT', stop);
+      process.off('SIGTERM', stop);
+    }
+    return;
+  }
+  const change = {video:videoId, target:o.target, base:number(o.base,'base',0)};
+  if (!o.target) throw Error('Supply --target for a stage or scene.');
+  if (action === 'note') return print(await changeStudio(root, {...change, action:'comment', author:o.author, text:o.text}));
+  if (action === 'restore') return print(await changeStudio(root, {...change, action:'save', restore:number(o.from,'from')}));
+  if (action !== 'save' || [o.file,o.outputs,o.workflow].filter(Boolean).length !== 1) throw Error(help);
+  const outputs = o.workflow ? await workflowOutput(o) : o.outputs ? json(o.outputs) : {text:readFileSync(o.file,'utf8')};
+  const saved = await changeStudio(root, {...change, action, outputs, status:o.status, agent:o.agent, summary:o.summary});
+  print({target:saved.target, version:saved.version, status:saved.status});
+}

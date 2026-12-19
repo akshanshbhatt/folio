@@ -1,0 +1,350 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Folio native motion scene",
+  "type": "object",
+  "properties": {
+    "$schema": {"type": "string"},
+    "version": {"const": 1},
+    "width": {"type": "integer","minimum": 2,"maximum": 16384},
+    "height": {"type": "integer","minimum": 2,"maximum": 16384},
+    "duration": {"type": "number","exclusiveMinimum": 0},
+    "fps": {"type": "integer","minimum": 1,"maximum": 240},
+    "background": {"$ref": "#/$defs/paint"},
+    "palette": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|transparent)$"
+      }
+    },
+    "fonts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)(?:\\.|\\.\\.)(?:/|$))(?!.*//)(?!.*\\/$).+$"
+      }
+    },
+    "narration": {"type": "string"},
+    "timing": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)(?:\\.|\\.\\.)(?:/|$))(?!.*//)(?!.*\\/$).+$"
+        },
+        {"$ref": "#/$defs/timing"}
+      ]
+    },
+    "cues": {"type": "object","additionalProperties": {"$ref": "#/$defs/cue"}},
+    "symbols": {"type": "object","additionalProperties": {"$ref": "#/$defs/layer"}},
+    "layers": {"type": "array","items": {"$ref": "#/$defs/layer"},"minItems": 1},
+    "camera": {
+      "type": "object",
+      "properties": {
+        "x": {"$ref": "#/$defs/track"},
+        "y": {"$ref": "#/$defs/track"},
+        "zoom": {"$ref": "#/$defs/track"},
+        "rotate": {"$ref": "#/$defs/track"}
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "required": ["version","width","height","duration","layers"],
+  "additionalProperties": false,
+  "$defs": {
+    "time": {
+      "oneOf": [
+        {"type": "number"},
+        {
+          "type": "object",
+          "properties": {"cue": {"type": "string","minLength": 1},"offset": {"type": "number"}},
+          "required": ["cue"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ease": {
+      "oneOf": [
+        {"enum": ["linear","smooth","smoother","out-cubic","hold"]},
+        {
+          "type": "array",
+          "prefixItems": [
+            {"type": "number","minimum": 0,"maximum": 1},
+            {"type": "number"},
+            {"type": "number","minimum": 0,"maximum": 1},
+            {"type": "number"}
+          ],
+          "minItems": 4,
+          "maxItems": 4
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "spring"},
+            "frequency": {"type": "number","exclusiveMinimum": 0},
+            "damping": {"type": "number","minimum": 0}
+          },
+          "required": ["type"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "track": {
+      "oneOf": [
+        {"type": "number"},
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {"at": {"$ref": "#/$defs/time"},"value": {"type": "number"},"ease": {"$ref": "#/$defs/ease"}},
+            "required": ["at","value"],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        }
+      ]
+    },
+    "point": {"type": "array","prefixItems": [{"type": "number"},{"type": "number"}],"minItems": 2,"maxItems": 2},
+    "colour": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|transparent)$"
+        },
+        {"type": "string","pattern": "^\\$.+"}
+      ]
+    },
+    "paint": {
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/colour"},
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "linear"},
+            "from": {"$ref": "#/$defs/point"},
+            "to": {"$ref": "#/$defs/point"},
+            "stops": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [{"type": "number","minimum": 0,"maximum": 1},{"$ref": "#/$defs/colour"}],
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "minItems": 2
+            }
+          },
+          "required": ["type","from","to","stops"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "cue": {
+      "oneOf": [
+        {"type": "number"},
+        {
+          "type": "object",
+          "properties": {
+            "quote": {"type": "string","minLength": 1},
+            "occurrence": {"type": "integer","minimum": 1},
+            "edge": {"enum": ["start","end"]},
+            "offset": {"type": "number"}
+          },
+          "required": ["quote"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "mark": {"type": "string","minLength": 1},
+            "edge": {"enum": ["start","end"]},
+            "offset": {"type": "number"}
+          },
+          "required": ["mark"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "timing": {
+      "type": "object",
+      "properties": {
+        "words": {"type": "array","items": {"$ref": "#/$defs/measured"},"minItems": 0},
+        "spans": {"type": "array","items": {"$ref": "#/$defs/measured"},"minItems": 0},
+        "marks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {"id": {"type": "string","minLength": 1},"start": {"type": "number"},"end": {"type": "number"}},
+            "required": ["id","start","end"],
+            "additionalProperties": true
+          },
+          "minItems": 0
+        }
+      },
+      "required": [],
+      "additionalProperties": true
+    },
+    "measured": {
+      "type": "object",
+      "properties": {"text": {"type": "string","minLength": 1},"start": {"type": "number"},"end": {"type": "number"}},
+      "required": ["text","start","end"],
+      "additionalProperties": true
+    },
+    "follow": {
+      "type": "object",
+      "properties": {
+        "points": {"type": "array","items": {"$ref": "#/$defs/point"},"minItems": 2},
+        "curve": {"enum": ["polyline","cubic"]},
+        "progress": {"$ref": "#/$defs/track"},
+        "orient": {"type": "boolean"}
+      },
+      "required": ["points","progress"],
+      "additionalProperties": false
+    },
+    "base": {
+      "type": "object",
+      "properties": {
+        "type": {"type": "string","minLength": 1},
+        "id": {"type": "string","pattern": "^[A-Za-z0-9_-]+$"},
+        "x": {"$ref": "#/$defs/track"},
+        "y": {"$ref": "#/$defs/track"},
+        "scale": {"$ref": "#/$defs/track"},
+        "scaleX": {"$ref": "#/$defs/track"},
+        "scaleY": {"$ref": "#/$defs/track"},
+        "rotate": {"$ref": "#/$defs/track"},
+        "opacity": {"$ref": "#/$defs/track"},
+        "pivotX": {"$ref": "#/$defs/track"},
+        "pivotY": {"$ref": "#/$defs/track"},
+        "in": {"$ref": "#/$defs/time"},
+        "out": {"$ref": "#/$defs/time"},
+        "delay": {"type": "number"},
+        "poseFps": {"type":"integer", "minimum":1, "maximum":240},
+        "space": {"enum": ["screen","world"]},
+        "screenSize": {"type": "boolean"},
+        "clip": {"type": "string","minLength": 1},
+        "follow": {"$ref": "#/$defs/follow"},
+        "blend": {"enum": ["source-over","multiply","screen","overlay","lighten","darken","difference","lighter"]}
+      },
+      "required": ["type"]
+    },
+    "layer": {
+      "allOf": [
+        {"$ref": "#/$defs/base"},
+        {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {"const": "group"},
+                "children": {"type": "array","items": {"$ref": "#/$defs/layer"},"minItems": 0}
+              },
+              "required": ["type","children"]
+            },
+            {
+              "type": "object",
+              "properties": {"type": {"const": "instance"},"symbol": {"type": "string","minLength": 1}},
+              "required": ["type","symbol"]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {"const": "circle"},
+                "radius": {"$ref": "#/$defs/track"},
+                "fill": {"$ref": "#/$defs/paint"},
+                "stroke": {"$ref": "#/$defs/paint"},
+                "strokeWidth": {"$ref": "#/$defs/track"},
+                "fillRule": {"enum": ["evenodd","nonzero"]},
+                "nonScalingStroke": {"type": "boolean"}
+              },
+              "required": ["type","radius"]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {"const": "rect"},
+                "width": {"$ref": "#/$defs/track"},
+                "height": {"$ref": "#/$defs/track"},
+                "radius": {"$ref": "#/$defs/track"},
+                "fill": {"$ref": "#/$defs/paint"},
+                "stroke": {"$ref": "#/$defs/paint"},
+                "strokeWidth": {"$ref": "#/$defs/track"},
+                "fillRule": {"enum": ["evenodd","nonzero"]},
+                "nonScalingStroke": {"type": "boolean"}
+              },
+              "required": ["type","width","height"]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {"const": "line"},
+                "points": {"type": "array","items": {"$ref": "#/$defs/point"},"minItems": 2},
+                "trim": {"$ref": "#/$defs/track"},
+                "fill": {"$ref": "#/$defs/paint"},
+                "stroke": {"$ref": "#/$defs/paint"},
+                "strokeWidth": {"$ref": "#/$defs/track"},
+                "fillRule": {"enum": ["evenodd","nonzero"]},
+                "nonScalingStroke": {"type": "boolean"}
+              },
+              "required": ["type","points"]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {"const": "path"},
+                "d": {"type": "string","minLength": 1},
+                "file": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)(?:\\.|\\.\\.)(?:/|$))(?!.*//)(?!.*\\/$).+$"
+                },
+                "trim": {"$ref": "#/$defs/track"},
+                "fill": {"$ref": "#/$defs/paint"},
+                "stroke": {"$ref": "#/$defs/paint"},
+                "strokeWidth": {"$ref": "#/$defs/track"},
+                "fillRule": {"enum": ["evenodd","nonzero"]},
+                "nonScalingStroke": {"type": "boolean"}
+              },
+              "required": ["type"],
+              "oneOf": [{"required": ["d"]},{"required": ["file"]}]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {"const": "text"},
+                "text": {"type": "string"},
+                "fontFamily": {"type": "string","minLength": 1},
+                "fontSize": {"$ref": "#/$defs/track"},
+                "fontWeight": {"type": "integer","minimum": 1,"maximum": 1000},
+                "align": {"enum": ["left","center","right"]},
+                "baseline": {"enum": ["alphabetic","top","middle","bottom"]},
+                "lineHeight": {"$ref": "#/$defs/track"},
+                "fill": {"$ref": "#/$defs/paint"},
+                "stroke": {"$ref": "#/$defs/paint"},
+                "strokeWidth": {"$ref": "#/$defs/track"}
+              },
+              "required": ["type","text"]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {"const": "image"},
+                "file": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)(?:\\.|\\.\\.)(?:/|$))(?!.*//)(?!.*\\/$).+$"
+                },
+                "width": {"$ref": "#/$defs/track"},
+                "height": {"$ref": "#/$defs/track"}
+              },
+              "required": ["type","file"]
+            }
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

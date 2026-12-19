@@ -140,7 +140,7 @@
           "python3",
           "../../tools/workflow/edit.py"
         ],
-        "version": "1"
+        "version": "2"
       },
       "outputs": {
         "movie": {
@@ -178,11 +178,77 @@
           "python3",
           "../../tools/workflow/edit.py"
         ],
-        "version": "1"
+        "version": "2"
       },
       "outputs": {
         "movie": {
           "path": "blender-cut.mp4"
+        },
+        "captions": {
+          "path": "captions.vtt"
+        },
+        "timeline": {
+          "path": "timeline.json",
+          "validate": "json"
+        }
+      }
+    },
+    {
+      "id": "native",
+      "needs": [
+        "timing"
+      ],
+      "inputs": {
+        "scene": "contacts.motion.json",
+        "cues": {
+          "stage": "timing",
+          "output": "cues"
+        }
+      },
+      "outputs": {
+        "video": "plates/native.mp4"
+      },
+      "owner": {
+        "type": "command",
+        "version": "1",
+        "command": [
+          "node",
+          "../../adapters/visual.mjs",
+          "native"
+        ],
+        "settings": {
+          "shot": "contacts"
+        }
+      }
+    },
+    {
+      "id": "native-cut",
+      "needs": [
+        "timing",
+        "native"
+      ],
+      "inputs": {
+        "edl": {
+          "stage": "timing",
+          "output": "edl"
+        },
+        "plate": {
+          "stage": "native",
+          "output": "video"
+        },
+        "performance": "performance.wav"
+      },
+      "owner": {
+        "type": "command",
+        "command": [
+          "python3",
+          "../../tools/workflow/edit.py"
+        ],
+        "version": "2"
+      },
+      "outputs": {
+        "movie": {
+          "path": "native-cut.mp4"
         },
         "captions": {
           "path": "captions.vtt"

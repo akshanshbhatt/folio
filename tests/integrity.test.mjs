@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tmpdir} from 'node:os';
+import childProcess from 'node:child_process';
+import {syncBuiltinESMExports} from 'node:module';
 import {join} from 'node:path';
 import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,readdirSync,rmSync,truncateSync,unlinkSync} from 'node:fs';
 import {ROOT,json,write,ff} from '../src/common.mjs';
@@ -68,20 +70,26 @@ test('the master corrects decoded AAC peaks and keeps the original picture and t
   write(join(channel,'brand.json'),brand);
   write(join(channel,'components/mark.mjs'),'export default function draw(c){c.fillRect(90,200,120,25)}');
   const rate=24000,samples=Buffer.alloc(3*rate*2);
-  // High-frequency transients over a quiet bed stress AAC reconstruction.
-  // The later steady tone puts the integrated loudness in the speech range.
-  for(let i=0;i<3*rate;i++){
-    const time=i/rate,phase=i%12000;
-    const bed=.035*Math.sin(2*Math.PI*440*time)*(.8+.2*Math.cos(2*Math.PI*4*time));
-    const inBurst=time<1.5&&phase>=1751&&phase<1931;
-    const burst=inBurst ? 0.5*Math.sign(Math.sin(2*Math.PI*6000*time)) : 0;
-    const tail=time>1.55 ? 0.145*Math.sin(2*Math.PI*354*time) : 0;
-    samples.writeInt16LE(Math.round((bed+burst+tail)*32767),2*i);
-  }
+  for(let i=0;i<3*rate;i++)samples.writeInt16LE(Math.round(5000*Math.sin(2*Math.PI*1000*i/rate)),2*i);
   mkdirSync(join(takes,e.id),{recursive:true});writeFileSync(join(takes,e.id,'tone.wav'),wav(samples));
+
+  // Make the same 4 ms burst after normalization on every master encode.
+  // The decoded AAC must clear the peak limit through real attenuation,
+  // even on encoders that no longer overshoot the original transient fixture.
+  const run=childProcess.execFileSync;
+  t.mock.method(childProcess,'execFileSync',(cmd,args,options)=>{
+    if(cmd==='ffmpeg'&&args.includes('aac')&&args.includes('-af')){
+      args=[...args];
+      args[args.indexOf('-af')+1]+=",aeval='val(0)*(1+4*between(t,1,1.004))':c=same";
+    }
+    return run(cmd,args,options);
+  });
+  syncBuiltinESMExports();
+  t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
+
   const bundle=await render({channel,out,cache,brand,e,recordings:takes,quiet:true});
   const qc=inspectBundle(bundle),movie=join(bundle,'film.mp4');
-  assert.ok(qc.audioRemaster.length>=1&&qc.audioRemaster.length<=2);
+  assert.ok(qc.audioRemaster?.length>=1&&qc.audioRemaster.length<=2);
   assert.ok(qc.audioRemaster[0].truePeakDBTP>-.8);
   assert.ok(qc.audioRemaster[0].attenuationDb>0);
   const verified=verifyMovie(movie,qc);

@@ -26,6 +26,8 @@ test('init schedules one local example, and its cadence and zone are editable',t
   const before=localDay();
   cli(['init',channel],env);
   const brand=json(join(channel,'brand.json')),cfg=brand.schedule;
+  for (const role of ['paper','ink','muted','accent','second','line'])
+    assert.match(brand.theme[role],/^#([0-9a-f]{2})\1\1$/i, role + ' should start neutral');
   assert.ok([before,localDay()].includes(cfg.start));
   assert.equal(cfg.timezone,tz);
   assert.deepEqual(cfg.shortDays,[new Date(cfg.start+'T12:00:00Z').getUTCDay()||7]);
@@ -54,6 +56,7 @@ test('a recorded channel replays with its bundled font, and replacing the face c
   installFont('DMSerifText-Regular.ttf','DMSerifText-LICENSE.txt');
   const brand=json(join(ROOT,'tests/fixtures/studio.json'));
   brand.name='Specimen studio';
+  brand.theme.paper='#d8caeb';
   brand.theme.display='Editorial';
   brand.fonts=[{family:'Editorial',file:'type/editorial.ttf',license:'type/OFL.txt',credit:'Fixture font designers'}];
   const episode={id:'specimen',title:'A specimen',format:'short',question:'Which face is on the page?',
@@ -89,6 +92,8 @@ test('a recorded channel replays with its bundled font, and replacing the face c
   const keys=cacheKeys();
   assert.equal(keys.length,1);
   const firstPoster=readFileSync(join(first,'poster.png'));
+  const background=execFileSync('ffmpeg',['-v','error','-i','pipe:0','-vf','format=rgb24,crop=1:1:0:0','-frames:v','1','-f','rawvideo','pipe:1'],{input:firstPoster});
+  assert.ok([216,202,235].every((value,i)=>Math.abs(value-background[i])<=6),'rendered poster uses the channel paper color');
   // A separate Node process has an empty native font registry and picture cache.
   const replay=cli(['render',episode.id,'--channel',project,'--recordings',join(project,'takes'),
     '--out',join(dir,'replay-out'),'--cache',join(dir,'replay-cache'),'--quiet']);

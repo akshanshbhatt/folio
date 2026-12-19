@@ -6,6 +6,22 @@ import {validate,library} from './model.mjs';
 import {render,verifyMovie} from './render.mjs';
 import {inspectBundle} from './integrity.mjs';
 async function main(){
+  if (process.argv[2] === 'studio') {
+    const {studioCli} = await import('./studio-cli.mjs');
+    return studioCli(process.argv.slice(3));
+  }
+  if (process.argv[2] === 'review') {
+    const {reviewCli} = await import('./review-cli.mjs');
+    return reviewCli(process.argv.slice(3));
+  }
+  if (process.argv[2] === 'motion') {
+    const {studioCli} = await import('./motion-studio.mjs');
+    return studioCli(process.argv.slice(3));
+  }
+  if (process.argv[2] === 'mix') {
+    const {mixCli} = await import('./mix.mjs');
+    return mixCli(process.argv.slice(3));
+  }
   if (process.argv[2] === 'series') {
     const {seriesCli} = await import('./series-cli.mjs');
     return seriesCli(process.argv.slice(3));
@@ -22,7 +38,7 @@ async function main(){
   channel:{type:'string'},shot:{type:'string'},profile:{type:'string',default:'review'},subs:{type:'string',default:'sidecar'},out:{type:'string'},cache:{type:'string'},recordings:{type:'string'},'voice-worker':{type:'string'},quiet:{type:'boolean'},help:{type:'boolean',short:'h'},file:{type:'string'},provider:{type:'string'}
 }});
   const channel=resolve(o.channel || join(ROOT,'channels/starter')),out=resolve(o.out||'renders'),cache=resolve(o.cache||'.folio');
-  if(!action||o.help){console.log('folio series --help (resolve recurring productions)\nfolio workflow --help (design, plan, run and review a production)\nfolio list | validate [id] | render <id> | proof <id> --shot <id> | batch | verify <bundle> | schedule | status | impact <source> | init <path> | brief <idea> | draft <brief.json>\n--channel PATH  --profile review|master  --subs sidecar|burn|both|none\n--out PATH  --cache PATH  --recordings PATH  --voice-worker CONFIG.json');return;}
+  if(!action||o.help){console.log('folio studio --help (project folders, stages and review)\nfolio review --help (interactive browser video review desk and revision rounds)\nfolio motion --help (direct, render and review animation or maps)\nfolio series --help (resolve recurring productions)\nfolio workflow --help (design, plan, run and review a production)\nfolio mix <mix.json> --out film.mp4 (layer and master sound)\nfolio list | validate [id] | render <id> | proof <id> --shot <id> | batch | verify <bundle> | schedule | status | impact <source> | init <path> | brief <idea> | draft <brief.json>\n--channel PATH  --profile review|master  --subs sidecar|burn|both|none\n--out PATH  --cache PATH  --recordings PATH  --voice-worker CONFIG.json');return;}
   if(action==='init'||action==='brief'||action==='draft'||action==='schedule'||action==='status'||action==='impact'){
     const {editorial}=await import('./editorial.mjs');await editorial({action,id,channel,out,o});return;
   }

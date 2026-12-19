@@ -95,3 +95,13 @@ The compiler checks the proposal against the selected catalog, rejects unknown f
 ### A series handoff in a catalog
 
 Place `"seriesContext":{"file":"series.json","episode":"pilot","role":"animator","shot":"close" }` on an operator to supply a resolved shot to every stage using it. The file is relative to the generated workflow manifest. The compiler copies this declaration from your catalog. A proposal writer sees the operator's public description and interface. The runner resolves the scoped inputs at execution. If two stages need different episodes or roles, give them separate operators or edit the resulting manifest. [Workflow handoff format](series/commands.md)
+
+## Commission a narrated documentary feature
+
+Put any channel preferences in its private series context. The research handoff should distinguish a dated sighting, a shipment, a contemporary statistic and a personal interpretation. Give a photographed or scanned source an archive identifier, page or item number, usage terms and crop coordinates. When only the endpoints of a route are known, record that limit in the artist's handoff.
+
+For the story pass, pair each chapter with the question it answers and the artifact the viewer can inspect. A first-person line works when the production actually checked a record or made the calculation. Direct an aside, a little humour or a moment of surprise to a particular discovery. Keep successive chapters distinct enough that a viewer arriving halfway can follow the next piece of evidence.
+
+For the sound pass, distinguish on-screen source sounds, reconstructed ambience and music composed for the viewer. Keep a constituent stem or reproducible cue recipe, an onset tied to the cut, and a documented usage basis. Try the dialogue alone, in the mix, and in mono at low level. An intelligible narration can carry a chapter without a continuous music bed.
+
+For delivery, derive chapter markers and separate subtitle files from the final performance clock. Check the actual encoded file against that clock after any narration replacement. If a creator requests a branded sign-off, resolve the story before displaying the mark and leave a clear reading interval. Record listening and viewing decisions separately from stream checks and audience measurements.

@@ -1,0 +1,356 @@
+// One folder is one production project. Each target has an independent,
+// append-only revision sequence. Active state is derived, never a second copy.
+import {linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync} from 'node:fs';
+import {basename, dirname, join, resolve} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
+import {digest, json, safeId, write} from './common.mjs';
+import {withLock} from './integrity.mjs';
+import {localPath, realFile, replaceJson} from './project-file.mjs';
+import {ReviewConflict, ReviewError, ReviewStore} from './review-engine.mjs';
+
+export const stages = [
+  ['idea', 'Topic', [], 'What question will draw the audience in? What will they learn?'],
+  ['story', 'Story', ['idea'], 'Outline the opening, turning points and payoff. Link evidence for factual claims.'],
+  ['script', 'Script', ['story'], 'Write the narration, dialogue and timing cues.'],
+  ['visuals', 'Visual ideas', ['script'], 'Sketch the framing. Describe what moves and why.'],
+  ['scenes', 'Scenes', ['visuals'], 'Plan the shot order. Add individual scenes to record their direction and recipes.'],
+  ['audio', 'Audio', ['script'], 'Plan the voice, music, effects, transcript and cue timing.'],
+  ['assembly', 'Assembly', ['scenes', 'audio'], 'Stitch the shots and sound. Check sync, transitions and captions.'],
+  ['review', 'Final review', ['assembly'], 'Record editorial decisions here. Use Review Desk for frame-specific requests.'],
+  ['thumbnail', 'Thumbnail', ['visuals'], 'Describe the key image, title treatment and alternatives.'],
+  ['release', 'Release', ['review', 'thumbnail'], 'Review the delivery checklist and prepare the publishing copy.'],
+].map(([id, label, needs, guide]) => ({id, label, needs, guide}));
+export const formats = {unset: null, hd: [1920, 1080], uhd: [3840, 2160], short: [1080, 1920], custom: null};
+export const statuses = ['draft', 'requested', 'working', 'failed', 'ready'];
+const need = (ok, message) => { if (!ok) throw new ReviewError(message); };
+const plain = value => value && typeof value === 'object' && !Array.isArray(value);
+const timestamp = () => new Date().toISOString();
+const text = (value, label, max = 20000, required = false) => {
+  value ??= '';
+  need(typeof value === 'string' && value.length <= max && (!required || value.trim()), 'Check ' + label + ' (up to ' + max + ' characters).');
+  return value;
+};
+function id(value) {
+  need(safeId(value) && value.length <= 80 && value !== 'projects', 'Choose a short lowercase ID with letters, numbers and hyphens.');
+  return value;
+}
+function checkBase(expected, current) {
+  if (expected !== current) throw new ReviewConflict('Another edit was saved. Reload and compare before saving again.');
+}
+function local(parent, name, directory = true, optional = false) {
+  const path = join(parent, name);
+  const st = lstatSync(path, {throwIfNoEntry: false});
+  if (!(optional && !st)) need(directory ? st?.isDirectory() : st?.isFile(), 'Expected a local ' + (directory ? 'folder' : 'file') + ' at ' + path);
+  return path;
+}
+function subfolder(parent, name) {
+  const path = local(parent, name, true, true);
+  mkdirSync(path, {recursive: true});
+  return path;
+}
+function create(file, data) {
+  const tmp = file + '.' + randomUUID() + '.tmp';
+  try {
+    write(tmp, data);
+    linkSync(tmp, file);
+  } finally { rmSync(tmp, {force: true}); }
+}
+function date(value) {
+  if (!value) return '';
+  need(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value, 'Use a valid calendar date.');
+  return value;
+}
+function projectData(p, revision) {
+  return {schema: 1, revision, title: text(p.title, 'project name', 150, true).trim(), brief: text(p.brief, 'creative brief'),
+    compute: text(p.compute, 'compute constraints'), agent: text(p.agent || 'Human', 'default agent', 150, true).trim(),
+    voice: text(p.voice, 'audio provider', 200)};
+}
+function videoData(v, revision) {
+  const format = v.format || 'unset';
+  need(Object.hasOwn(formats, format), 'Unknown video format.');
+  const size = format === 'custom' ? [v.width, v.height] : formats[format];
+  need(!size || size.every(n => Number.isInteger(n) && n > 0 && n <= 16384), 'Choose positive integer dimensions up to 16384.');
+  return {schema: 1, revision, id: id(v.id), title: text(v.title, 'video title', 200, true).trim(), format,
+    width: size?.[0] ?? null, height: size?.[1] ?? null, finish: date(v.finish), release: date(v.release),
+    agent: text(v.agent, 'agent', 150).trim(), voice: text(v.voice, 'voice', 200)};
+}
+
+export function initStudio(folder, options = {}) {
+  const root = resolve(folder);
+  const project = projectData({...options, title: options.title || basename(root)}, 1);
+  mkdirSync(root, {recursive: true});
+  need(!readdirSync(root).some(name => name !== '.DS_Store'), 'Choose a new or empty project folder.');
+  create(join(root, 'studio.json'), project);
+  mkdirSync(join(root, 'videos'));
+  return {root: realpathSync(root), project};
+}
+export function openStudio(folder) {
+  const root = realpathSync(folder);
+  const project = json(local(root, 'studio.json', false));
+  need(project.schema === 1 && project.title, 'Unknown studio project format.');
+  local(root, 'videos');
+  // Catalog reads must also work on a read-only volume or a brand-new project.
+  const state = local(root, '.folio', true, true);
+  const storeDir = local(state, 'review', true, true);
+  return {root, project, storeDir};
+}
+export function videoFolder(root, videoId) {
+  return local(local(root, 'videos'), id(videoId));
+}
+export function readVideo(root, videoId) {
+  const data = json(local(videoFolder(root, videoId), 'video.json', false));
+  need(data.schema === 1 && data.id === videoId, 'Video ID and directory must agree.');
+  return data;
+}
+function targetFolder(dir, target, make = false) {
+  need(typeof target === 'string', 'Choose a stage or scene.');
+  const scene = target.startsWith('scene/');
+  const key = scene ? id(target.slice(6)) : target;
+  need(scene || stages.some(s => s.id === key), 'Unknown production stage.');
+  const parent = local(dir, scene ? 'scenes' : 'stages');
+  return make ? subfolder(parent, key) : local(parent, key, true, true);
+}
+const revisionFile = version => 'v' + version + '.json';
+function versions(folder) {
+  if (!lstatSync(folder, {throwIfNoEntry: false})) return [];
+  return readdirSync(folder).filter(s => /^v[1-9]\d*\.json$/.test(s)).map(s => Number(s.slice(1, -5))).sort((a,b) => a-b);
+}
+function readRevision(folder, version) {
+  need(Number.isSafeInteger(version) && version > 0, 'Choose a saved revision.');
+  const data = json(local(folder, revisionFile(version), false));
+  need(data.version === version && data.schema === 1, 'Invalid stage revision.');
+  return data;
+}
+export function revision(root, videoId, target, version) {
+  return readRevision(targetFolder(videoFolder(root, videoId), target), version);
+}
+function records(dir) {
+  const keys = stages.map(s => s.id);
+  for (const entry of readdirSync(local(dir, 'scenes'), {withFileTypes:true}).sort((a,b) => a.name.localeCompare(b.name))) {
+    if (entry.isDirectory() && safeId(entry.name)) keys.push('scene/' + id(entry.name));
+  }
+  return Object.fromEntries(keys.map(target => {
+    const folder = targetFolder(dir, target);
+    const latest = versions(folder).at(-1);
+    const comments = join(folder, 'comments.json');
+    return [target, {
+      current: latest ? readRevision(folder, latest) : null,
+      comments: lstatSync(comments, {throwIfNoEntry:false}) ? json(local(folder, 'comments.json', false)) : [],
+    }];
+  }));
+}
+function inputsFor(target, items) {
+  const needs = target.startsWith('scene/') ? ['visuals'] : [...stages.find(s => s.id === target).needs];
+  if (target === 'assembly') needs.push(...Object.keys(items).filter(key => key.startsWith('scene/')));
+  return Object.fromEntries(needs.map(key => [key, items[key]?.current?.version || 0]));
+}
+export function studioItems(dir) {
+  const items = records(dir);
+  function changed(target) {
+    const row = items[target];
+    if (row.stale != null) return row.stale;
+    const deps = inputsFor(target, items);
+    return row.stale = !!row.current && Object.entries(deps).some(([key, v]) =>
+      row.current.inputs[key] !== v || changed(key));
+  }
+  for (const target of Object.keys(items)) changed(target);
+  return items;
+}
+
+// Pin editorial inputs, not discussion, release copy or the evolving review.
+// A date change alone shouldn't require decoding the film again.
+export function productionInputs({video, items}) {
+  const {id, title, format, width, height} = video;
+  const revisions = Object.entries(items).filter(([key, row]) =>
+    row.current && !['review','thumbnail','release'].includes(key));
+  const inputs = Object.fromEntries(revisions.map(([key, row]) => [key, row.current.version]));
+  const signature = digest({id, title, format, width, height}, revisions.map(([,row]) => row.current));
+  return {schema:1, video:id, width, height, inputs, signature};
+}
+// A queue poll needs the cut numbers, not the full stage and review records.
+export function studioCutIndex(root, video) {
+  const dir = local(videoFolder(root,video),'review',true,true);
+  const file = local(dir,'project.json',false,true);
+  if (!lstatSync(file,{throwIfNoEntry:false})) return null;
+  const data = json(file);
+  return data.project_id === video ? data : null;
+}
+export function getStudio(folder) {
+  const {root, project} = openStudio(folder);
+  const videos = readdirSync(join(root, 'videos'), {withFileTypes:true}).filter(e => e.isDirectory() && safeId(e.name))
+    .map(e => readVideo(root, e.name)).sort((a, b) => a.title.localeCompare(b.title));
+  const cuts = {};
+  for (const v of videos) {
+    const data = studioCutIndex(root,v.id);
+    if (data) cuts[v.id] = data.versions.find(c => c.version === data.active_version);
+  }
+  return {root, project, videos, stages, statuses, cuts};
+}
+
+function validateBoard(board) {
+  need(plain(board) && Array.isArray(board.strokes) && board.strokes.length <= 400, 'Invalid drawing.');
+  let total = 0;
+  return {strokes: board.strokes.map(stroke => {
+    need(plain(stroke), 'Invalid stroke.');
+    const {color, points} = stroke;
+    need(typeof color === 'string' && /^#[a-f\d]{6}$/i.test(color) && Array.isArray(points) && points.length &&
+      (total += points.length) <= 20000 && points.every(pair => Array.isArray(pair) && pair.length === 2 &&
+      pair.every(p => Number.isFinite(p) && p >= 0 && p <= 1)), 'Check the drawing bounds and size.');
+    return {color, points};
+  })};
+}
+function outputFor(data, target) {
+  const result = {text: text(data.text, 'stage content', 250000)};
+  if (data.board != null) {
+    need(target === 'visuals', 'Sketches belong to Visual ideas.');
+    result.board = validateBoard(data.board);
+  }
+  if (data.config != null) {
+    need(plain(data.config) && JSON.stringify(data.config).length <= 150000, 'Supply a JSON configuration object.');
+    result.config = data.config;
+  }
+  need(result.text.trim() || result.board?.strokes.length || Object.keys(result.config || {}).length, 'Add text, a sketch or a configuration first.');
+  return result;
+}
+function saveRevision(dir, project, video, op) {
+  const folder = targetFolder(dir, op.target);
+  const items = studioItems(dir);
+  const prior = items[op.target]?.current;
+  checkBase(op.base, prior?.version || 0);
+  const inputs = inputsFor(op.target, items);
+  if (op.inputs && !isDeepStrictEqual(inputs, op.inputs)) {
+    throw new ReviewConflict('An upstream stage changed. Reload and check the new inputs before saving.');
+  }
+  const restore = op.restore != null ? readRevision(folder, op.restore) : null;
+  const outputs = restore?.outputs || outputFor(op.outputs || {}, op.target);
+  const status = restore ? 'draft' : (op.status ?? 'draft');
+  need(statuses.includes(status), 'Choose a valid stage status.');
+  const entry = {
+    schema: 1, video: video.id, target: op.target, version: op.base + 1, parent: prior?.version ?? null,
+    created: timestamp(), status, agent: text(restore?.agent || op.agent || prior?.agent || video.agent || project.agent, 'agent', 150, true).trim(),
+    summary: text(op.summary, 'revision summary', 2000),
+    inputs: restore?.inputs ?? inputs, outputs,
+    ...(restore ? {restoredFrom: restore.version} : {}),
+  };
+  if (status === 'failed' || status === 'requested') need(entry.summary.trim(), 'Describe the failure or requested change in the summary.');
+  create(join(targetFolder(dir, op.target, true), revisionFile(entry.version)), entry);
+  return entry;
+}
+
+export async function changeStudio(folder, op) {
+  const {root} = openStudio(folder);
+  return withLock(join(root, '.folio', 'studio.lock'), () => {
+    const {project} = openStudio(root);
+    if (op.action === 'project') {
+      checkBase(op.base, project.revision);
+      const data = {...project, ...projectData({...project, ...op.data}, project.revision + 1)};
+      replaceSettings(join(root, 'studio.json'), project, data);
+      return data;
+    }
+    if (op.action === 'add') {
+      const video = videoData(op.data, 1);
+      const path = join(root, 'videos', video.id);
+      need(!lstatSync(path, {throwIfNoEntry:false}), 'That video ID already exists.');
+      const tmp = mkdtempSync(join(root, 'videos', '.creating-'));
+      try {
+        for (const name of ['stages','scenes','components','assets','cuts']) mkdirSync(join(tmp, name));
+        write(join(tmp, 'video.json'), video);
+        renameSync(tmp, path);
+      } finally { rmSync(tmp, {recursive:true, force:true}); }
+      return video;
+    }
+    const dir = videoFolder(root, op.video);
+    const video = readVideo(root, op.video);
+    if (op.action === 'spec') {
+      checkBase(op.base, video.revision);
+      const data = {...video, ...videoData({...video, ...op.data, id:video.id}, video.revision + 1)};
+      replaceSettings(join(dir, 'video.json'), video, data);
+      return data;
+    }
+    if (op.action === 'save') return saveRevision(dir, project, video, op);
+    if (op.action === 'comment') {
+      const author = text(op.author, 'author', 150, true).trim();
+      const message = text(op.text, 'comment', 8000, true).trim();
+      const target = targetFolder(dir, op.target);
+      const version = versions(target).at(-1) || 0;
+      checkBase(op.base, version);
+      const file = local(targetFolder(dir, op.target, true), 'comments.json', false, true);
+      const list = lstatSync(file, {throwIfNoEntry: false}) ? json(file) : [];
+      const comment = {author, text: message, version, created: timestamp()};
+      write(file, [...list, comment]);
+      return comment;
+    }
+    throw new ReviewError('Unknown studio action.');
+  });
+}
+
+function replaceSettings(file, previous, next) {
+  const before = readFileSync(file);
+  if (!isDeepStrictEqual(JSON.parse(before), previous)) throw new ReviewConflict('Settings changed during edit.');
+  replaceJson(file, before, next);
+}
+
+// A bundle imported from outside the video may have had only its MP4 copied.
+// This is a UI hint. The CLI verifies the complete receipt before use.
+function localBundle(dir, manifest) {
+  if (!manifest.source_project_rel || basename(manifest.video_rel) !== 'film.mp4') return false;
+  try {
+    const path = localPath(manifest.video_rel, 'Registered cut');
+    realFile(dir, join(dirname(path), 'receipt.json'));
+    return true;
+  } catch { return false; }
+}
+
+export function studioContext(folder, videoId, target, agent) {
+  const {root, project, storeDir} = openStudio(folder);
+  const video = readVideo(root, videoId);
+  const dir = videoFolder(root, videoId);
+  const items = studioItems(dir);
+  if (target) targetFolder(dir, target);
+  const previous = items[target]?.current;
+  const store = lstatSync(storeDir, {throwIfNoEntry:false}) ? new ReviewStore(storeDir) : null;
+  let review = null;
+  if (store?.listProjects().some(p => p.project_id === video.id)) {
+    const state = store.getState(video.id);
+    need(state.project_root_abs === dir, 'Review project belongs to another folder.');
+    review = {active: state.project.active_version, versions: state.project.versions, bundled:localBundle(dir,state.manifest),
+      watcher: state.watcher, rounds: state.rounds.map(r => ({
+        id:r.round_id, version:r.version, status:r.status, path:'review/rounds/' + r.round_id + '/REVIEW.md',
+        notes:r.comments.map(c => ({id:c.comment_id, text:c.text, status:c.status, scenes:c.scene_ids,
+          time:c.t, end:c.t_end, scope:c.scope, replies:c.replies, addressedIn:c.addressed_in_version})),
+      }))};
+    const build = state.manifest.studio;
+    if (build?.schema === 1 && build.video === video.id) {
+      const {width, height, fps} = state.manifest.render;
+      review.build = {...build, width, height, fps, stale:build.signature !== productionInputs({video, items}).signature};
+    }
+    for (const round of review.rounds) {
+      if (round.status !== 'in_progress' || !/^round-\d+$/.test(round.id)) continue;
+      const file = local(storeDir, video.id + '-' + round.id + '.json', false, true);
+      if (lstatSync(file, {throwIfNoEntry:false})) round.worker = json(file);
+    }
+  }
+  const cuts = local(dir, 'cuts');
+  const candidates = readdirSync(cuts, {withFileTypes:true}).filter(f => f.isFile() && /\.mp4$/i.test(f.name)
+    && !review?.versions.some(v => v.video_rel === 'cuts/' + f.name)).map(f => f.name);
+  return {
+    schema: 1, purpose: 'Folio is a local video production studio. Respect the project brief, stage boundaries, compute limits and human review decisions.',
+    project, video, directory: dir, items, review, candidates,
+    capabilities: {
+      stage: ['read-context', 'comment', 'save-revision', 'restore-as-draft'],
+      workflow: ['import-complete-text'],
+      localCLI: ['render-stages', 'register-review-cut', 'deliver-active-master'],
+      reviewWorker: ['read-submitted-round', 'return-mp4', 'return-manifest', 'reply-per-note'],
+      requiresHuman: ['review-approval', 'release'],
+    },
+    assignment: target ? {
+      target, agent: text(agent || previous?.agent || video.agent || project.agent, 'agent', 150),
+      base: previous?.version || 0, inputs: inputsFor(target, items),
+      guide: stages.find(s => s.id === target)?.guide || 'Describe this shot, reusable elements, visual identity and exact reconstruction steps.',
+      instructions: 'Read the discussion. Return a new revision of this target only. Use studio save with the given base. Keep original media, credentials and prior versions intact. Leave release and approval to the owner.',
+    } : null,
+    paths: {components:'components/', assets:'assets/', cuts:'cuts/', revisions:'stages/<stage>/v<N>.json or scenes/<id>/v<N>.json'},
+  };
+}

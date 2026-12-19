@@ -4,7 +4,7 @@ import {copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync
 import {dirname, extname, isAbsolute, join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const roles = {hyperframes: 'composition', blender: 'scene', import: 'media'};
+const roles = {native: 'scene', hyperframes: 'composition', blender: 'scene', import: 'media'};
 const adapterDir = dirname(fileURLToPath(import.meta.url));
 
 function run(command, args, options = {}) {
@@ -148,15 +148,15 @@ function importMedia({source, settings, output, cues}) {
     '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output]);
 }
 
-function main() {
+async function main() {
   const [kind, flag, filename, ...extra] = process.argv.slice(2);
   if (kind === '--help' || kind === '-h') {
-    console.log('Usage: folio-visual hyperframes|blender|import [--request FILE.json]\n' +
+    console.log('Usage: folio-visual native|hyperframes|blender|import [--request FILE.json]\n' +
       'Read a workflow request from stdin or a file. Set outputs.video to a new MP4 path.');
     return;
   }
   if (!Object.hasOwn(roles, kind) || extra.length || (flag !== undefined && (flag !== '--request' || !filename)))
-    throw Error('Usage: visual.mjs hyperframes|blender|import [--request FILE.json]');
+    throw Error('Usage: visual.mjs native|hyperframes|blender|import [--request FILE.json]');
   const base = filename ? dirname(resolve(filename)) : process.cwd();
   const request = JSON.parse(readFileSync(filename ? resolve(filename) : 0, 'utf8'));
   const settings = request.settings ?? {};
@@ -176,7 +176,14 @@ function main() {
   try {
     const project = join(root, 'project'), output = join(root, 'plate.mp4');
     mkdirSync(project);
-    ({hyperframes, blender, import: importMedia})[kind]({request, source, base, root, project, output, settings, cues});
+    const ctx = {request, source, base, root, project, output, settings, cues};
+    if (kind === 'native') {
+      stageAssets(request, base, project);
+      const {nativeMotion} = await import('./native-motion.mjs');
+      await nativeMotion(ctx);
+    } else {
+      ({hyperframes, blender, import: importMedia})[kind](ctx);
+    }
     const media = probe(output);
     if (!(Number(media.duration) > 0)) throw Error('Render produced an empty plate');
     if (kind === 'import' && settings.duration !== undefined) {
@@ -194,7 +201,7 @@ function main() {
   }
 }
 
-try { main(); } catch (error) {
+try { await main(); } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
 }

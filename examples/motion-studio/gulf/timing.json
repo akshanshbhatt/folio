@@ -1,0 +1,19 @@
+{
+  "spans": [
+    {
+      "text": "This is Tallinn, in Estonia.",
+      "start": 0.259958,
+      "end": 1.924375
+    },
+    {
+      "text": "Follow the line across the Gulf of Finland.",
+      "start": 2.545083,
+      "end": 4.753
+    },
+    {
+      "text": "Helsinki is eighty-two kilometres away.",
+      "start": 5.401833,
+      "end": 7.769875
+    }
+  ]
+}

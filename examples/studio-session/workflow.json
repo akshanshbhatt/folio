@@ -132,7 +132,7 @@
           "python3",
           "../../tools/workflow/edit.py"
         ],
-        "version": "1"
+        "version": "2"
       }
     },
     {

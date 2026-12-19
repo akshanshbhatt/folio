@@ -12,13 +12,16 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "studio": "node src/cli.mjs"
+    "studio": "node src/cli.mjs",
+    "review": "node src/cli.mjs review serve --open"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
+    "@elevenlabs/elevenlabs-js": "^2.80.0",
     "@napi-rs/canvas": "1.1.1",
+    "d3-geo": "3.1.2",
     "playwright-core": "1.65.1"
   },
   "license": "MIT",

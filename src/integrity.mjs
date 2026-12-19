@@ -5,6 +5,7 @@ import {openSync,readSync,closeSync,readdirSync,statSync,writeFileSync,mkdirSync
 import {setTimeout as wait} from 'node:timers/promises';
 import {exists,inside,json,probe,ff,write} from './common.mjs';
 import {subtitleText} from './subtitles.mjs';
+import {studioMasterSize} from './render-size.mjs';
 
 function stamp(file) {
   const hash=createHash('sha256'), block=Buffer.allocUnsafe(1024*1024), fd=openSync(file,'r');
@@ -28,8 +29,10 @@ function required(bundle,q,files) {
   const episodes=files.filter(f=>/^project\/episodes\/[^/]+\.json$/.test(f));
   if(episodes.length!==1)throw Error('Bundle needs exactly one source episode');
   const e=json(join(bundle,episodes[0])),b=json(join(bundle,'project/brand.json')),t=json(join(bundle,'timeline.json'));
-  const master=q.profile==='master',short=e.format==='short';
-  if(!['master','review'].includes(q.profile)||!['short','long'].includes(e.format)||q.fps!==(master?60:30)||q.width!==(short?(master?1440:720):(master?2560:1280))||q.height!==(short?(master?2560:1280):(master?1440:720)))throw Error('Bundle profile geometry mismatch');
+  const master=q.profile==='master';
+  const [wide,narrow]=master?[2560,1440]:[1280,720];
+  const [width,height]=(master&&studioMasterSize(e)) || (e.format==='short'?[narrow,wide]:[wide,narrow]);
+  if(!['master','review'].includes(q.profile)||!['short','long'].includes(e.format)||q.fps!==(master?60:30)||q.width!==width||q.height!==height)throw Error('Bundle profile geometry mismatch');
   if(t.revision!==q.revision||t.fps!==q.fps||t.shots.length!==e.shots.length||!Array.isArray(t.captions))throw Error('Bundle timeline and technical receipt disagree');
   let next=0;
   for(const [i,s] of t.shots.entries()){

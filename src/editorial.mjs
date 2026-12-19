@@ -109,6 +109,10 @@ export async function editorial({action,id,channel,out,o}){
       'Return one episode JSON object for this brief.',
       'Follow the episode schema and the channel settings. The example and componentGuide describe the local component interface.',
       'Use the approved sourceNotes as evidence. Every cited source URL must appear in sourceNotes.',
+      ...(Array.isArray(brief.viewerPlan?.questions) && brief.viewerPlan.questions.length ? [
+        'Use the original viewerPlan questions to outline the answers before writing the opening. Land each substantive answer with a specific observable detail in the shot direction. Use inspected sources for factual claims. Leave unsupported answers open.',
+        'Write the opening after the body. Fulfil the working title early, let each answer motivate the next question, and place context where the audience first needs it. Read the voice as speech. Keep the plan in the brief and return only the episode.'
+      ] : []),
       JSON.stringify(brief)
     ].join('\n');
     const result=run(cmd[0],cmd.slice(1),{input:prompt,stdio:['pipe','pipe','pipe']});

@@ -2,6 +2,21 @@
 
 A channel is a directory containing `brand.json`, an `episodes/` directory and one or more directories of reusable components. Run `node src/cli.mjs init ./my-channel` in the checkout root to create an editable starter. The `--channel` option selects a channel by path.
 
+## Give the channel its own look
+
+New channel drawings begin with grayscale so the first proof establishes values and hierarchy. Set the six paint roles in your channel’s `brand.json` before commissioning a color pass. For a mechanical study, use the finish of the actual product and its studio background as references. For an election map, reserve distinct colors for the categories and provide readable labels or patterns. A palette belongs to the channel or subject that motivated it.
+
+| Theme key | Where to use it |
+| --- | --- |
+| `paper`, `ink` | Stage background and primary type or outlines. |
+| `muted`, `line` | Secondary information, construction lines and quiet structure. |
+| `accent`, `second` | Directed attention and a second category or comparison. |
+| `display`, `sans` | Font families. Bundle and register custom fonts for repeatable exports. |
+
+`folio brief` includes the channel’s theme for the writer. Native components receive it at draw time, as do local HTML plates. `folio render` derives the episode poster from a rendered frame. A custom component that names a literal paint owns that choice. Use the named roles for elements that should change with the brand.
+
+For an audio waveform in a workflow, the supplied thumbnail and edit tools also read the channel theme. The background uses `paper`, the trace uses `muted`, loud peaks use `accent`, and the moving cursor and event marks use `ink`. An existing recording brand can set the more specific top-level `background`, `waveform`, `focus` and `cursor` fields. Edits and waveform covers then use the same palette. The workflow manifest selects the brand file. A stage can opt out with `useBrand: false`. [Workflow configuration](workflows.md)
+
 ## Write an episode
 
 Copy [the starter episode](../channels/starter/episodes/rolling-wheel.json) into your channel’s `episodes/` directory and give the copy a new lowercase slug. Its filename must match its `id`. Set `format` to `short` for portrait or `long` for landscape.
@@ -60,6 +75,27 @@ node src/cli.mjs draft ./wheel-brief.json --channel ./my-channel \
 ```
 
 `draft` validates the response and checks its evidence URLs against the brief. Read the candidate and place it under `episodes/<id>.json` when ready. To check a change, run `validate <id>`, then `proof <id> --shot <shot-id>`. Add your channel and narration options to each command that needs them. [Narration setup](voice.md)
+
+### Carry a viewer's questions through a nonfiction edit
+
+The optional `viewerPlan` in a new brief works for a human writer or a provider. Before drafting, show someone the proposed title and cover and record what they want to know. When working alone, label your guesses as editorial hypotheses. Select the questions the film can answer and save this version of the brief for review. A different title can make a different promise.
+
+```json
+{
+  "viewerPlan": {
+    "workingTitle": "How far does a wheel travel in half a turn?",
+    "audience": "Someone who rides a bike and has never measured a wheel",
+    "questions": [
+      {"question": "Where will the wheel end up?", "origin": "editorial hypothesis", "show": "Roll one measured wheel from a chalk line. Keep both axle positions and the ruler in view."},
+      {"question": "Would a bigger wheel go farther?", "origin": "editorial hypothesis", "show": "Compare two measured wheels from the same line after the same half-turn."}
+    ]
+  }
+}
+```
+
+Putting a demonstration in the plan commissions the measurement. Add its result to `sourceNotes` once someone actually performs it. In the outline, give each question a short answer, the observation that earns it, and a reason to move on. Draft the opening once you know which proof the body delivers. A presenter can rehearse from those bullets. A synthesized read needs the actual lines, including the words that trigger a visual change.
+
+Before producing the final picture or voice, give another editor the original questions and the local rehearsal. For each, mark the first useful answer, when the evidence becomes legible, and whether the answer is complete. Mark intervals spent on necessary setup, a useful pause or a digression. Count overlapping intervals once when estimating how much of the cut serves the questions. Record the change that would help most and replay that passage. The resulting timings describe this cut. Audience retention requires observations from viewers. The question-led outline and prefilming review draw on [Daniel Faraday’s scripting walkthrough](https://x.com/faradayyoutube/status/2128550948322558103).
 
 ## Inspect a collection
 

@@ -1,4 +1,5 @@
 """Assemble ordered source selects, retaining their audio, captions and source time map."""
+from fractions import Fraction
 from functools import lru_cache
 from html import escape
 import json
@@ -79,20 +80,22 @@ def check_stream(path, kind, start, end, label, tolerance=0.001):
 
 def waveform_picture(req, folder, index, path, cut, start, end, fps, width, height):
     brief, image = folder / f"wave-{index}.json", folder / f"wave-{index}.png"
+    cursor_file = folder / f"cursor-{index}.txt"
     brief.write_text(json.dumps({"mode": "waveform", "sourceIn": start, "sourceOut": end}))
     request = {"inputs": {"brief": str(brief), "recording": str(path)},
-               "outputs": {"cover": str(image)}, "brand": req.get("brand")}
+               "outputs": {"cover": str(image), "cursor": str(cursor_file)}, "brand": req.get("brand")}
     subprocess.run(["node", Path(__file__).with_name("thumbnail.mjs")],
                    input=json.dumps(request), text=True, check=True)
+    cursor = cursor_file.read_text()
     filters = [f"scale={width}:{height}"]
     for mark in cut.get("marks", []):
         t = measure(mark["time"]) - start
         if not 0 <= t < end - start:
             raise ValueError("Visual mark outside select")
         x = round(width * (0.06 + 0.88 * t / (end - start)))
-        filters.append(f"drawbox=x={x-3}:y={height//5}:w=6:h={height//20}:color=white:t=fill:enable='gte(t,{t:.9f})'")
+        filters.append(f"drawbox=x={x-3}:y={height//5}:w=6:h={height//20}:color={cursor}:t=fill:enable='gte(t,{t:.9f})'")
     # The cursor and markers share the waveform painter's 6% margin and 88% span.
-    picture = (f"[1:v]{','.join(filters)}[wave];color=c=white:s=2x{height}:r={fps}[cursor];"
+    picture = (f"[1:v]{','.join(filters)}[wave];color=c={cursor}:s=2x{height}:r={fps}[cursor];"
                f"[wave][cursor]overlay=x='{width}*(0.06+0.88*t/{end-start:.9f})':y=0")
     return ["-loop", "1", "-framerate", str(fps), "-i", image], picture
 
@@ -151,7 +154,8 @@ def render_select(req, folder, index, cut, fps, width, height, first_frame):
              f"trim=end_frame={frames},format=yuv420p[pic];"
              f"[0:{audio}]atrim=start=0:end={end-start:.9f},asetpts=PTS-STARTPTS,aresample={AUDIO_RATE},"
              f"apad,atrim=end_sample={samples}[sound]")
-    # PCM intermediates keep encoder priming out of the joins between source selects.
+    # PCM keeps AAC priming out of the joins. A MOV video clock with one integral
+    # tick per authored frame avoids rounding 24/60/120 fps timestamps to milliseconds.
     source_seek = ["-ss", str(start)]
     if mode == "source" and "pictureSource" not in cut:
         source_seek.append("-noaccurate_seek")
@@ -160,7 +164,7 @@ def render_select(req, folder, index, cut, fps, width, height, first_frame):
     run([*FFMPEG, *source_seek, "-i", path, *picture_input,
          "-filter_complex_threads", "1", "-filter_complex", graph, "-map", "[pic]", "-map", "[sound]",
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-c:a", "pcm_s16le", "-ac", "2",
-         folder / f"{index}.mkv"])
+         "-video_track_timescale", str(fps), folder / f"{index}.mov"])
     return mapping
 
 
@@ -192,7 +196,7 @@ def main(req):
         raise ValueError("Choose even output dimensions between 16 and 4096")
     if req.get("brand") and any(cut.get("picture") == "waveform" for cut in segments):
         brand = json.loads(Path(req["brand"]).read_text())
-        if not re.fullmatch(r"#[a-fA-F0-9]{6}", brand.get("waveform", "#927bda")):
+        if "waveform" in brand and not re.fullmatch(r"#[a-fA-F0-9]{6}", brand["waveform"]):
             raise ValueError("Use a six-digit waveform color")
     cues, time_map, total_frames = [], [], 0
     with TemporaryDirectory(prefix="folio-edit-") as scratch:
@@ -204,15 +208,17 @@ def main(req):
             total_frames += entry["frames"]
         listing = folder / "edit.ffconcat"
         listing.write_text("ffconcat version 1.0\n" + "".join(
-            f"file {i}.mkv\nduration {entry['frames']/fps:.9f}\n" for i, entry in enumerate(time_map)))
+            f"file {i}.mov\nduration {entry['frames']/fps:.9f}\n" for i, entry in enumerate(time_map)))
         run([*FFMPEG, "-f", "concat", "-safe", "1", "-i", listing, "-map", "0:v:0", "-map", "0:a:0",
              "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", outputs["movie"]])
     duration = total_frames / fps
     info = probe(Path(outputs["movie"]))
     video = next((s for s in info["streams"] if s["codec_type"] == "video"), {})
     audio = next((s for s in info["streams"] if s["codec_type"] == "audio"), {})
-    if int(video.get("nb_frames", 0)) != total_frames or abs(float(video.get("duration", 0)) - duration) > .002:
-        raise ValueError("Encoded picture frame count or duration differs from the edit")
+    if (int(video.get("nb_frames", 0)) != total_frames
+            or Fraction(video.get("avg_frame_rate", "0/1")) != fps
+            or abs(float(video.get("duration", 0)) - duration) > .002):
+        raise ValueError("Encoded picture frame count, cadence or duration differs from the edit")
     if abs(float(audio.get("duration", 0)) - duration) > 1 / fps + .025:
         raise ValueError("Encoded audio duration differs from the edit")
     if "captions" in outputs:

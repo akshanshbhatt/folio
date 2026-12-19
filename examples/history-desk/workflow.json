@@ -263,7 +263,7 @@
       },
       "owner": {
         "type": "command",
-        "version": "1",
+        "version": "2",
         "command": [
           "python3",
           "../../tools/workflow/edit.py"

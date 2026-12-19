@@ -1,0 +1,4 @@
+{
+  "command": ["node", "adapters/elevenlabs-voice.mjs", "eleven_v4"],
+  "version": "elevenlabs-tts-pcm24-v1"
+}

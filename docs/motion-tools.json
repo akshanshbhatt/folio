@@ -1,0 +1,433 @@
+{
+  "version": 1,
+  "verifiedOn": "2026-11-28",
+  "sources": {
+    "eluchocha": "https://x.com/eluchocha/status/2125741618435101096",
+    "renproton": "https://x.com/renproton/status/2125715296845807846",
+    "ann_nguyen": "https://x.com/ann_nnng/status/2125833816875123098"
+  },
+  "handoffs": {
+    "core-dependency": "Executable used by the native Folio pipeline.",
+    "direct-adapter": "Dedicated Folio visual renderer adapter, with an optional external executable.",
+    "scene-library": "Dependency to author into a compatible browser scene. Stage the runtime, then render the host composition.",
+    "authoring-bridge": "External authoring connection. Save the resulting native scene for the renderer.",
+    "guidance": "Instructions or references for the author. No executable integration is implied.",
+    "renderer-output": "External application or runtime exports a plate consumed through Folio's media import. A custom workflow command may automate that export.",
+    "audio-asset": "Prepare an audio stem externally and import it with the Folio mix workflow.",
+    "timing-asset": "Prepare and verify word intervals externally and convert them to the timing contract.",
+    "optional-tool": "A checked-in Folio command scaffolds the upstream authoring project on request and captures its output."
+  },
+  "licensing": "Each project and its assets, models, fonts or dependencies carry their own terms. Check the upstream license at the revision you use; an entry here does not grant redistribution rights or guarantee free hosted compute.",
+  "tools": [
+    {
+      "name": "Anatomy Reveal",
+      "repo": "annnguyentt/anatomy-reveal-skill",
+      "upstream": "https://github.com/annnguyentt/anatomy-reveal-skill#readme",
+      "role": "Interactive object dissection and reveal film",
+      "handoff": "optional-tool",
+      "usage": "Run node tools/anatomy-reveal.mjs init <new-project-dir> to fetch a verified pinned scaffold. Edit its geometry and timeline, then run node tools/anatomy-reveal.mjs render <project-dir> --out anatomy.mp4. Inspect the interactive figure and sampled collision report. See docs/anatomy-reveal.md.",
+      "sources": [
+        "ann_nguyen"
+      ]
+    },
+    {
+      "name": "Anime.js",
+      "repo": "juliangarnier/anime",
+      "upstream": "https://github.com/juliangarnier/anime#readme",
+      "role": "Tween, stagger and easing",
+      "handoff": "scene-library",
+      "usage": "Build a seekable Anime.js timeline in the visual composition, drive it by shot-relative milliseconds and render in the chosen web host.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "Anything2Explainer",
+      "repo": "Vincentwei1021/anything2explainer",
+      "upstream": "https://github.com/Vincentwei1021/anything2explainer#readme",
+      "role": "Narrated lessons and chapters",
+      "handoff": "renderer-output",
+      "usage": "Run its lesson workflow, retain the Remotion scene, and import the rendered MP4. Route its narration or a new recording into the Folio performance stage.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "Blender",
+      "repo": "blender/blender",
+      "upstream": "https://github.com/blender/blender#readme",
+      "role": "3D modeling, animation and rendering",
+      "handoff": "direct-adapter",
+      "usage": "Use folio-visual blender with a packed .blend or authored .py scene; read FOLIO_CUES_FILE when binding camera or object animation to the performance.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "ComfyUI",
+      "repo": "Comfy-Org/ComfyUI",
+      "upstream": "https://github.com/Comfy-Org/ComfyUI#readme",
+      "role": "Node-based image or video generation",
+      "handoff": "renderer-output",
+      "usage": "When requested, export an approved still or moving plate from the graph. Keep seeds, model versions, provenance and the graph alongside the project.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "DragonBonesJS",
+      "repo": "DragonBones/DragonBonesJS",
+      "upstream": "https://github.com/DragonBones/DragonBonesJS#readme",
+      "role": "2D skeletal animation",
+      "handoff": "scene-library",
+      "usage": "Load a compatible skeleton and atlas in its web runtime. Ascertain whether the pose can be sought or bake the animation first.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "EffectCraft",
+      "repo": "storytold/effectcraft",
+      "upstream": "https://github.com/storytold/effectcraft#readme",
+      "role": "VFX and compositing",
+      "handoff": "renderer-output",
+      "usage": "Build the effect in its compositor, export the composed shot, and supply a still or movie to the import stage.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "Elementary",
+      "repo": "elemaudio/elementary",
+      "upstream": "https://github.com/elemaudio/elementary#readme",
+      "role": "Programmable synthesis and DSP",
+      "handoff": "audio-asset",
+      "usage": "Schedule cue events in the DSP host, export a WAV stem and place it in the Folio mix at the agreed sample or frame offset.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "FFmpeg",
+      "repo": "FFmpeg/FFmpeg",
+      "upstream": "https://github.com/FFmpeg/FFmpeg#readme",
+      "role": "Encoding, muxing, probing and filters",
+      "handoff": "core-dependency",
+      "usage": "Install FFmpeg with FFprobe on PATH. Folio uses these programs for encoding, import and mix. Retain the original stems when normalizing picture through the import adapter.",
+      "sources": [
+        "eluchocha",
+        "renproton"
+      ]
+    },
+    {
+      "name": "Flowblade",
+      "repo": "jliljebl/flowblade",
+      "upstream": "https://github.com/jliljebl/flowblade#readme",
+      "role": "Linux multitrack editing",
+      "handoff": "renderer-output",
+      "usage": "Make the manual edit in Flowblade, export the picture and separate stems, and retain the editor project for later changes.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "GiveMotion",
+      "repo": "givemotion/givemotion",
+      "upstream": "https://github.com/givemotion/givemotion#readme",
+      "role": "HTML-to-video production",
+      "handoff": "renderer-output",
+      "usage": "Develop the scene in its supported HTML runtime. Export the resulting movie and import the picture into the target shot.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "GSAP",
+      "repo": "greensock/GSAP",
+      "upstream": "https://github.com/greensock/GSAP#readme",
+      "role": "Browser tween and timeline",
+      "handoff": "scene-library",
+      "usage": "Build a paused timeline in a compatible HTML composition. Seek it to the current shot time and verify arbitrary-frame rendering; stage its dependency locally.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "Hallmark",
+      "repo": "Nutlope/hallmark",
+      "upstream": "https://github.com/Nutlope/hallmark#readme",
+      "role": "Layout and typographic critique",
+      "handoff": "guidance",
+      "usage": "Use its design review on the composition and retain only changes that help the viewer understand the shot.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "Huashu Motion",
+      "repo": "alchaincyf/huashu-motion",
+      "upstream": "https://github.com/alchaincyf/huashu-motion#readme",
+      "role": "Launch trailers and synchronized scores",
+      "handoff": "renderer-output",
+      "usage": "Author the trailer upstream. Export its cut, score and scene files. Import the finished picture plate and place its score in the audio mix.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "HyperFrames",
+      "repo": "heygen-com/hyperframes",
+      "upstream": "https://github.com/heygen-com/hyperframes#readme",
+      "role": "HTML composition to picture",
+      "handoff": "direct-adapter",
+      "usage": "Use folio-visual hyperframes with declared composition assets, optional shot cues and an output MP4. See examples/renderers/workflow.json stage contacts.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "Impeccable",
+      "repo": "pbakaus/impeccable",
+      "upstream": "https://github.com/pbakaus/impeccable#readme",
+      "role": "Design critique and revision",
+      "handoff": "guidance",
+      "usage": "Apply the relevant design critique to a captured source frame. Turn a visible problem into a frame-specific revision and verify it in motion.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "Lemo-Opuscar",
+      "repo": "lemomo-ai/lemo-opuscar",
+      "upstream": "https://github.com/lemomo-ai/lemo-opuscar#readme",
+      "role": "Cinematic style studies",
+      "handoff": "guidance",
+      "usage": "Use a selected look to draft a light, material and camera brief. Credit borrowed work and render original scene assets.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "ManimGX",
+      "repo": "academa-labs/manimgx",
+      "upstream": "https://github.com/academa-labs/manimgx#readme",
+      "role": "GPU-rendered math and 3D",
+      "handoff": "renderer-output",
+      "usage": "Render a mathematical construction with its supported Python scene API and GPU backend. Use the resulting plate at the source cadence.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "MCP for Blender",
+      "repo": "ahujasid/mcp-for-blender",
+      "upstream": "https://github.com/ahujasid/mcp-for-blender#readme",
+      "role": "Live Blender authoring",
+      "handoff": "authoring-bridge",
+      "usage": "Use the upstream bridge to build an editable Blender scene. Save a packed .blend and hand it to the dedicated Blender adapter. Headless scripts can bypass the bridge.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "N8AO",
+      "repo": "N8python/n8ao",
+      "upstream": "https://github.com/N8python/n8ao#readme",
+      "role": "Ambient occlusion for Three.js",
+      "handoff": "scene-library",
+      "usage": "Apply the effect inside a compatible Three.js scene. For temporal accumulation, warm each seek consistently or bake a sequential pass.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "Nemo",
+      "repo": "mysteropodes/nemo",
+      "upstream": "https://github.com/mysteropodes/nemo#readme",
+      "role": "2D animation and inbetweening",
+      "handoff": "renderer-output",
+      "usage": "Draw and review the key poses and inbetweens in Nemo. Hand off the exported film or convert an image sequence using FFmpeg.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "ofxFlowTools",
+      "repo": "moostrik/ofxFlowTools",
+      "upstream": "https://github.com/moostrik/ofxFlowTools#readme",
+      "role": "Optical flow and fluid simulation",
+      "handoff": "renderer-output",
+      "usage": "Use it in an openFrameworks project, fix the input clip and timestep, then bake the field simulation before producing a plate.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "Onetake",
+      "repo": "feitangyuan/onetake",
+      "upstream": "https://github.com/feitangyuan/onetake#readme",
+      "role": "Continuous camera compositions",
+      "handoff": "renderer-output",
+      "usage": "Use its continuous-camera authoring workflow for related shots. Preserve the entry and exit pose when cutting in the resulting movie.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "Open Design",
+      "repo": "nexu-io/open-design",
+      "upstream": "https://github.com/nexu-io/open-design#readme",
+      "role": "Collaborative design workspace",
+      "handoff": "renderer-output",
+      "usage": "Create the approved vector design, reference or video upstream. Export the asset and declare its local path and role in the production.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "openFrameworks",
+      "repo": "openframeworks/openFrameworks",
+      "upstream": "https://github.com/openframeworks/openFrameworks#readme",
+      "role": "C++ creative coding",
+      "handoff": "renderer-output",
+      "usage": "Drive the application with frame index or bake simulation. Write a frame sequence, encode it, and import the plate.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "OpenFX Misc",
+      "repo": "NatronGitHub/openfx-misc",
+      "upstream": "https://github.com/NatronGitHub/openfx-misc#readme",
+      "role": "OpenFX compositing plug-ins",
+      "handoff": "renderer-output",
+      "usage": "Apply a chosen effect in a compatible OFX host and export the result. Folio consumes the resulting picture.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "OpenScreen",
+      "repo": "getopenscreen/openscreen",
+      "upstream": "https://github.com/getopenscreen/openscreen#readme",
+      "role": "Desktop screen recording",
+      "handoff": "renderer-output",
+      "usage": "Record the real product state and cursor response. Export a recording at its native FPS and import the selected excerpt.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "PixiJS",
+      "repo": "pixijs/pixijs",
+      "upstream": "https://github.com/pixijs/pixijs#readme",
+      "role": "Accelerated 2D layers and sprites",
+      "handoff": "scene-library",
+      "usage": "Use a manually advanced scene so the ticker cannot advance during offline capture. Package textures and verify the selected GPU backend.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "Polygonjs",
+      "repo": "polygonjs/polygonjs",
+      "upstream": "https://github.com/polygonjs/polygonjs#readme",
+      "role": "Procedural 3D in the browser",
+      "handoff": "scene-library",
+      "usage": "Publish the node graph to a supported web composition. Drive the scene time explicitly and capture the intended camera.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "Remotion",
+      "repo": "remotion-dev/remotion",
+      "upstream": "https://github.com/remotion-dev/remotion#readme",
+      "role": "Frame-indexed React video",
+      "handoff": "renderer-output",
+      "usage": "Render the composition with the upstream CLI and import its silent picture. Connect an automated command stage for the same export if needed.",
+      "sources": [
+        "eluchocha",
+        "renproton"
+      ]
+    },
+    {
+      "name": "Remotion Skills",
+      "repo": "remotion-dev/skills",
+      "upstream": "https://github.com/remotion-dev/skills#readme",
+      "role": "Remotion authoring instructions",
+      "handoff": "guidance",
+      "usage": "Load the relevant skill into the coding agent used to develop the React composition. Render the resulting project upstream.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "Signalsmith Stretch",
+      "repo": "Signalsmith-Audio/signalsmith-stretch",
+      "upstream": "https://github.com/Signalsmith-Audio/signalsmith-stretch#readme",
+      "role": "Pitch shifting and time stretching",
+      "handoff": "audio-asset",
+      "usage": "Call the library in the audio preparation tool. Export the retimed PCM stem and rerun word/cue alignment after duration changes.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "Taste Skill",
+      "repo": "Leonxlnx/taste-skill",
+      "upstream": "https://github.com/Leonxlnx/taste-skill#readme",
+      "role": "Styling and visual hierarchy",
+      "handoff": "guidance",
+      "usage": "Use it to prepare a visual reference and choose a specific treatment. Check that the result works at delivery size.",
+      "sources": [
+        "eluchocha"
+      ]
+    },
+    {
+      "name": "ThorVG",
+      "repo": "thorvg/thorvg",
+      "upstream": "https://github.com/thorvg/thorvg#readme",
+      "role": "Native SVG and Lottie rendering",
+      "handoff": "renderer-output",
+      "usage": "Use a ThorVG-supported host to render each requested vector state. Transfer the resulting PNG sequence or its encoded plate.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "Three.js",
+      "repo": "mrdoob/three.js",
+      "upstream": "https://github.com/mrdoob/three.js#readme",
+      "role": "3D browser scene and camera",
+      "handoff": "scene-library",
+      "usage": "Construct the mesh, lights and camera in a local web composition; set transforms and render at requested time after assets load. Check headless WebGL before final export.",
+      "sources": [
+        "eluchocha",
+        "renproton"
+      ]
+    },
+    {
+      "name": "TiXL",
+      "repo": "tixl3d/tixl",
+      "upstream": "https://github.com/tixl3d/tixl#readme",
+      "role": "Procedural audiovisual graphics",
+      "handoff": "renderer-output",
+      "usage": "Export the graph output and its audio at a recorded frame rate. Route image and sound as separate inputs to Folio.",
+      "sources": [
+        "renproton"
+      ]
+    },
+    {
+      "name": "Vosk",
+      "repo": "alphacep/vosk-api",
+      "upstream": "https://github.com/alphacep/vosk-api#readme",
+      "role": "Offline speech recognition",
+      "handoff": "timing-asset",
+      "usage": "Request word intervals from the recognizer, map them to the transcript, review ambiguous words, then supply a Folio-compatible timing/alignment file.",
+      "sources": [
+        "renproton"
+      ]
+    }
+  ]
+}

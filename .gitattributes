@@ -1,2 +1,3 @@
 # Keep upstream font license files byte-for-byte.
 assets/fonts/*-LICENSE.txt -text whitespace=-trailing-space
+skills/chatgpt-*/assets/*-LICENSE.txt -text whitespace=-trailing-space

@@ -1,0 +1,14 @@
+{
+  "version": 1, "width": 320, "height": 180, "duration": 1,
+  "background": "#112932", "palette": {"case":"#24414a", "rail":"#5d7677", "active":"#faba75"},
+  "layers": [
+    {"id":"case","type":"rect","x":25,"y":36,"width":270,"height":108,"radius":12,"fill":"$case"},
+    {"id":"channel","type":"line","points":[[65,90],[254,90]],"stroke":"$rail","strokeWidth":4},
+    {"id":"receipt","type":"line","points":[[65,90],[254,90]],"stroke":"$active","strokeWidth":4,
+      "trim":[{"at":{"cue":"pulse"},"value":0},{"at":{"cue":"pulse.end"},"value":1,"ease":"smoother"}]},
+    {"id":"meter","type":"circle","y":90,"radius":8,"fill":"$active",
+      "x":[{"at":{"cue":"pulse"},"value":65},{"at":{"cue":"pulse.end"},"value":254,"ease":"smoother"}]},
+    {"id":"lamp","type":"circle","x":254,"y":90,"radius":14,"fill":null,"stroke":"$active","strokeWidth":2,
+      "opacity":[{"at":{"cue":"pulse"},"value":0.23},{"at":{"cue":"pulse.end"},"value":1}]}
+  ]
+}

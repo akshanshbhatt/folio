@@ -1,13 +1,14 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
-  closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync,
-  readFileSync, realpathSync, renameSync, rmSync, rmdirSync, statSync,
+  closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync,
+  readFileSync, realpathSync, renameSync, rmSync, statSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { hostname } from 'node:os';
 import { parseArgs } from 'node:util';
 import { digest, json, safeId, write } from './common.mjs';
+import { exportVerifiedFiles } from './export-files.mjs';
 import { localPath, realFile, stamp } from './project-file.mjs';
 import { inspectSeries, validateBinding, snapshotSeriesFiles } from './series.mjs';
 import { withLock } from './integrity.mjs';
@@ -324,34 +325,14 @@ async function runStage(w, stage, row, options, mode = 'run') {
 function exportFiles(w, stage, row, destination, options) {
   need(destination, 'export requires --dir pointing to a new directory');
   need(row.state === 'complete', 'Export needs a complete, accepted revision');
-  const target = resolve(destination);
-  need(!existsSync(target), 'Choose a new export directory: ' + target);
-  const requestedParent = dirname(target);
-  let ancestor = requestedParent;
-  while (!existsSync(ancestor)) ancestor = dirname(ancestor);
-  const parent = join(realpathSync(ancestor), relative(ancestor, requestedParent));
-  const rel = relative(realpathSync(w.state), parent);
-  need(rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel), 'Choose an export directory outside workflow state');
-  mkdirSync(parent, { recursive: true });
-  const temp = mkdtempSync(join(parent, '.folio-export-'));
-  let reserved = false;
-  try {
-    for (const [role, artifact] of entries(row.artifacts)) {
-      const spec = stage.outputs[role], dest = join(temp, spec.path);
-      mkdirSync(dirname(dest), { recursive: true });
-      copyFileSync(artifact.path, dest, constants.COPYFILE_FICLONE);
-      need(stamp(dest).sha256 === artifact.sha256, 'Output changed during export: ' + role);
-    }
-    need(checkFresh(w, options, row).state === 'complete', 'Revision changed during export');
-    mkdirSync(target, { mode: 0o700 }); reserved = true;
-    renameSync(temp, target); reserved = false;
-    return { directory: target, revision: row.revision, files: Object.fromEntries(entries(stage.outputs).map(([role,spec]) => [role, join(target, spec.path)])) };
-  } finally {
-    rmSync(temp, { recursive: true, force: true });
-    if (reserved) {
-      try { rmdirSync(target); } catch (error) { if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error; }
-    }
-  }
+  const outputs = entries(stage.outputs);
+  const result = exportVerifiedFiles({
+    destination, exclude: w.state,
+    files: Object.fromEntries(outputs.map(([role, spec]) => [spec.path, row.artifacts[role]])),
+    checkFresh: () => need(checkFresh(w, options, row).state === 'complete', 'Revision changed during export'),
+  });
+  return { directory: result.directory, revision: row.revision,
+    files: Object.fromEntries(outputs.map(([role, spec]) => [role, result.files[spec.path]])) };
 }
 
 // Historical investigation must work after the project's current inputs change.

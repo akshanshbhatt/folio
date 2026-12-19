@@ -1,24 +1,26 @@
 # External visual renderers
 
-Folio can send an authored scene to HyperFrames or Blender and use its rendered MP4 as the picture in a narrated shot. A third adapter accepts a local movie or still from a camera, drawing program, or video generator. Folio can also use a compatible local media file directly in a `media` shot.
+Folio can send an authored scene to HyperFrames or Blender and use its rendered MP4 as the picture in a narrated shot. The native vector renderer shares that same shot clock. An import adapter accepts a local movie or still from a camera, drawing program, or video generator. Folio can also use a compatible local media file directly in a `media` shot.
 
 ## Run a renderer workflow
 
-The example lights a contact in HTML and moves a mechanical slider in Blender. Its timing stage resolves a phrase in the supplied performance against its alignment. Both renderers read that one shot clock. The final edit stages combine either picture with the performance and captions. From the repository root, run the stage you want.
+The example lights a contact in HTML and moves a mechanical slider in Blender. Its timing stage resolves a phrase in the supplied performance against its alignment. The native example draws a signal moving along a rail. All three renderers read that one shot clock. The final edit stages combine the selected picture with the performance and captions. From the repository root, run the stage you want.
 
 ```sh
+node src/cli.mjs workflow run examples/renderers/workflow.json --stage native-cut
 node src/cli.mjs workflow run examples/renderers/workflow.json --stage html-cut
 node src/cli.mjs workflow run examples/renderers/workflow.json --stage blender-cut
 node src/cli.mjs workflow run examples/renderers/workflow.json --stage extract
 node src/cli.mjs workflow status examples/renderers/workflow.json
 ```
 
-The `contacts` and `slider` stages report their silent plates at `stages[].artifacts.video.path`. The finished cuts expose the voiced film under `artifacts.movie` alongside captions and timing. The `extract` stage demonstrates a trim of the HTML plate. Running the workflow without `--stage` builds both cuts. The example's relative adapter command assumes the repository layout. In your own workflow, use the installed `folio-visual` executable or an executable path appropriate for your checkout. [Example workflow](../examples/renderers/workflow.json)
+The `contacts` and `slider` stages report their silent plates at `stages[].artifacts.video.path`. The finished cuts expose the voiced film under `artifacts.movie` alongside captions and timing. The `extract` stage demonstrates a trim of the HTML plate. Running the workflow without `--stage` builds all cuts. The example's relative adapter command assumes the repository layout. In your own workflow, use the installed `folio-visual` executable or an executable path appropriate for your checkout. [Example workflow](../examples/renderers/workflow.json)
 
 All adapters use FFmpeg and FFprobe on the local PATH. Install the optional tool for the scenes you produce.
 
 | Scene | Local renderer | Adapter command |
 | --- | --- | --- |
+| [Native vector scene](motion-scene.md#use-a-native-scene-in-a-workflow) | Folio with its installed Node dependencies | `folio-visual native` |
 | HTML composition | HyperFrames CLI and its supported headless Chromium runtime | `folio-visual hyperframes` |
 | Blender project or scene-building script | Blender executable | `folio-visual blender` |
 | Existing movie or still image | FFmpeg | `folio-visual import` |
@@ -41,7 +43,7 @@ A workflow command passes a JSON request over stdin. From a terminal, `--request
 folio-visual hyperframes --request contacts-request.json
 ```
 
-In a checkout you can substitute `node adapters/visual.mjs` for `folio-visual`. All three adapters verify stream dimensions and duration before publishing. An existing standalone output is preserved. Workflow runs use fresh output paths for new revisions.
+In a checkout you can substitute `node adapters/visual.mjs` for `folio-visual`. All four adapters verify stream dimensions and duration before publishing. An existing standalone output is preserved. Workflow runs use fresh output paths for new revisions.
 
 ## Hand off measured action times
 

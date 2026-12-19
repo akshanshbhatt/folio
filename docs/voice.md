@@ -10,7 +10,9 @@ Name each file after its shot ID and put it under the episode ID in a common rec
 node src/cli.mjs proof rolling-wheel --shot one-turn --recordings ./takes --subs both
 ```
 
-A proof needs only the selected shot’s audio. For a full render, supply a take for every shot. The renderer treats an untimed take as one caption span. For sentence-level cues, put an array of `{"start": 0.0, "end": 1.7, "text": "…"}` records in a JSON file next to the WAV, with the same basename. Give times in seconds from the beginning of that shot. The rows must be ordered, nonoverlapping and within the recording.
+A proof needs only the selected shot’s audio. For a full render, supply a take for every shot. The standalone `proof` and `render` commands treat an untimed take as one caption span. For sentence-level cues, put an array of `{"start": 0.0, "end": 1.7, "text": "…"}` records in a JSON file next to the WAV, with the same basename. Give times in seconds from the beginning of that shot. The rows must be ordered, nonoverlapping and within the recording.
+
+When rendering from recordings in [Studio](studio.md#stage-fields-the-renderer-reads), supply both the WAV and JSON for every selected shot. The timing text must match the saved script, including case and punctuation.
 
 To split a continuous recording, supply the episode, the take, and a timestamped transcript. Each transcript row has the same three fields, with times measured from the beginning of the whole performance. Use word or sentence rows that respect the scripted sentence boundaries.
 
@@ -39,11 +41,25 @@ Pass `--voice-worker ./worker.json` to `proof` or `render`. Its configuration co
 
 The worker reads one JSON request per line from standard input. Each request contains `text`, `output`, `voice`, `speed` and `lang`. Write a 24 kHz mono PCM16 WAV to the supplied path and reply with one JSON line containing `{"ok":true}`. On failure, reply with `{"ok":false,"error":"message"}`. Send diagnostic text to standard error. The [included worker](../tools/kokoro_voice.py) implements this interface.
 
+## Connect ElevenLabs
+
+Run `npx -y @elevenlabs/cli@latest onboard init` from the checkout root to connect your account. The worker reads `ELEVENLABS_API_KEY` from the process environment, then `.env.local`, then `.env` in the current directory. Folio ignores both files in Git. Use `npm ci` to install the SDK from this checkout's lockfile.
+
+In your private channel’s `brand.json`, set `voice.name` to the voice ID copied from your ElevenLabs voice library. Set `voice.lang` to a locale such as `en-US`, and `voice.speed` to `1` to keep the recorded performance at its original pace. Use `speaker.name`, `speaker.lang` and `speaker.speed` on individual shots to override those defaults. The provider receives the two- or three-letter base language of the locale, for example `en` or `yue`. Multilingual v2 detects the language itself. Speed changes between 0.5 and 2 use local, pitch-preserving FFmpeg processing.
+
+Run a short proof from the checkout root, replacing the channel path, episode and shot with your own. This command generates billable narration on cache misses.
+
+```sh
+node src/cli.mjs proof EPISODE --channel ./my-channel --shot SHOT --voice-worker adapters/elevenlabs-voice.json
+```
+
+The same `--voice-worker` option works for full renders. The worker requests 24 kHz PCM and writes each successful take to Folio's WAV cache. Its final command argument selects `eleven_v4` on the single-speaker Text to Dialogue route. Other TTS models use the Text to Speech endpoint. A private copy of the worker configuration can select another ElevenLabs TTS model. Folio includes the command, worker version and shot voice settings in its cache key. Bump the worker version when you change the processing code. The SDK sends each request once. Check the provider’s history after interrupted requests before starting another render. To direct a continuous performance across shot or sentence boundaries, record the passage as one take and use the timed-recording workflow above.
+
 ## Choose subtitle output
 
 | `--subs` | Files and picture |
 | --- | --- |
-| `sidecar` | Separate `captions.srt` and `captions.vtt` files. This is the default. |
+| `sidecar` | Separate `captions.srt` and `captions.vtt` files. Default for standalone `proof` and `render`. |
 | `burn` | Captions rendered into the picture. |
-| `both` | Captions in the picture and both sidecar files. |
+| `both` | Captions in the picture and both sidecar files. Default for Studio. |
 | `none` | Video with captions disabled. |

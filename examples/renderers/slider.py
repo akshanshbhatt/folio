@@ -44,6 +44,11 @@ def block(name, size, at, rgb):
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     material = bpy.data.materials.new(name)
     material.diffuse_color = (*rgb, 1)
+    # In Blender 5 the default shader has its own color, independent of the viewport.
+    if material.node_tree:
+        shader = material.node_tree.nodes.get("Principled BSDF")
+        if shader:
+            shader.inputs["Base Color"].default_value = (*rgb, 1)
     obj.data.materials.append(material)
     bevel = obj.modifiers.new("Edge radius", "BEVEL")
     bevel.width = 0.06

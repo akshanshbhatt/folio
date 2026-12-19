@@ -38,6 +38,7 @@ export function imageMedia(channel,params) {
 }
 export async function encodeShot(o) {
   if(exists(o.output)) return;
+  o.checkpoint?.();
   const tmp=o.output+'.'+randomUUID()+'.mp4';
   const {width,height,fps,shot,frames}=o;
   const box=figureBox(o.e.format==='short'),scale=width/(o.e.format==='short'?1080:1920);
@@ -76,13 +77,14 @@ export async function encodeShot(o) {
   // Specify the RGB→YUV matrix explicitly, independently from the stream metadata.
   const pos=args.indexOf('-filter_complex')+1;
   if(fastOverlay){args[pos]+=';'+source+colour+'[out]';args[args.indexOf('-map')+1]='[out]';}
-  const child=spawn('ffmpeg',args,{stdio:['pipe','ignore','pipe']});let error='';
-  child.stderr.on('data',b=>error=(error+b.toString()).slice(-2400));
-  child.stdin.on('error',()=>{});
-  const done=once(child,'close').then(([code])=>{if(code!==0)throw Error('FFmpeg shot '+shot.id+': '+error);});
-  done.catch(()=>{});
+  let child,done;
   try{
+    // Holds reuse one drawing. Count only frames actually painted and handed
+    // to the encoder, and bound the rate of progress writes on long shots.
+    let drawn=0, reportedAt=Date.now();
+    o.onFrames?.(0,sequence.length);
     for(const f of sequence) {
+      o.checkpoint?.();
       const t=f/fps, sub=o.burn?o.cues.find(c=>t>=c.start&&t<c.end)?.text:'';
       if(web){
         const elapsed=t-(shot.motionStart||0);
@@ -94,11 +96,35 @@ export async function encodeShot(o) {
       }
       if(media)await media.next();
       const frame=paint(t,sub).data();
+      // A looping still overlay can outlive an empty primary stream. Only
+      // start its encoder once we have a complete first frame to write.
+      if(!child){
+        child=spawn('ffmpeg',args,{stdio:['pipe','ignore','pipe']});let error='';
+        child.stderr.on('data',b=>error=(error+b.toString()).slice(-2400));
+        child.stdin.on('error',()=>{});
+        done=once(child,'close').then(([code])=>{if(code!==0)throw Error('FFmpeg shot '+shot.id+': '+error);});
+        done.catch(()=>{});
+      }
       if(!child.stdin.write(frame)) await Promise.race([once(child.stdin,'drain'),done.then(()=>{throw Error('FFmpeg ended early');})]);
+      if(o.onFrames && (++drawn===sequence.length || Date.now()-reportedAt>=350)){
+        o.onFrames(drawn,sequence.length);
+        reportedAt=Date.now();
+      }
     }
     child.stdin.end();await done;
+    o.checkpoint?.();
     const stream=probe(tmp).streams[0];
     if(Number(stream.nb_frames)!==frames) throw Error(shot.id+': expected '+frames+' frames, got '+stream.nb_frames);
     renameSync(tmp,o.output);
-  }finally{media?.close();if(web)await web.close();if(child.exitCode===null) child.kill();rmSync(tmp,{force:true});}
+  }finally{
+    // A cancelled paint can leave FFmpeg waiting for the next frame. Give it
+    // EOF and wait for its file to close before removing the partial output.
+    if(child){
+      if(!child.stdin.writableEnded)child.stdin.end();
+      await done.catch(()=>{});
+    }
+    rmSync(tmp,{force:true});
+    media?.close();
+    if(web)await web.close();
+  }
 }

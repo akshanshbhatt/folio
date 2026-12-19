@@ -16,7 +16,7 @@ A series manifest describes defaults, story events, reusable assets and who need
 
 ## Two levels of direction
 
-**A production graph** specifies who makes each deliverable and what they need. A producer can assign research to a particular model, write the script personally, and ask a different model to review the brand. The optional model client speaks the Anthropic, Gemini and OpenAI APIs. Each stage can also call a user-supplied program. [Model configuration](models.md) Each stage hands the next one a file someone can inspect or replace. The CLI is the first client. A future board, script editor and timeline can edit the same project documents.
+**A production graph** specifies who makes each deliverable and what they need. A producer can assign research to a particular model, write the script personally, and ask a different model to review the brand. The optional model client speaks the Anthropic, Gemini and OpenAI APIs. Each stage can also call a user-supplied program. [Model configuration](models.md) Each stage hands the next one a file someone can inspect or replace. The CLI runs the graph. Studio can import a completed text output into an editable stage after any required approvals.
 
 **A story and its timeline** describe what the audience experiences. A beat records what the audience knows going in, what changes, and which picture, sound or line makes that change intelligible. A director might move a reaction before an interview question, leave a silence unfilled, or cut the narrator altogether. A cue associates a specific performance with a named object and an action. These decisions belong in editable sources alongside their evidence and timecodes.
 
@@ -30,6 +30,8 @@ A series manifest describes defaults, story events, reusable assets and who need
 | Review and delivery | Cut, source and rights notes, revision-specific decision and release files | Editor, invited reviewer, technical checks, configured delivery tool |
 
 ## Follow a revision
+
+The motion studio makes individual animation decisions addressable at this level. An author, local model or remote provider can supply an entire scene or revise a single layer or camera track. The native renderer evaluates drawings against resolved performance cues. A map rig can compile geographic geometry into the same scene format. An optional production-graph adapter hands the resulting timed plate to the editor, where it can be combined with the original voice and captions. [Motion studio](motion-studio.md) · [Geography workflow](map-studio.md) · [Worked native plate in an edit](renderers.md)
 
 ~~~mermaid
 sequenceDiagram
@@ -66,12 +68,25 @@ Two identical lines may serve different dramatic purposes. A missing or ambiguou
 
 ## Production across episodes
 
+[Studio](studio.md) uses one folder per project and one subfolder per video. The browser and local CLI share settings, append-only stage and scene revisions, and discussion files. Titles can change while video and scene IDs remain stable. The CLI can discover project folders, search current writing and compare saved revisions. The workflow runner still owns executable graphs, checksummed outputs and approvals.
+
+The browser and CLI share a [Studio renderer](studio.md#render-from-saved-stages) that compiles saved fields into a native episode. The operator can select a trusted channel, episode and recordings at server startup. Otherwise the browser uses the active cut's local bundle and saved or packaged recordings. Each browser render requires trust confirmation because native modules run with the user's permissions. Studio verifies the encoded movie and checks production inputs and the active cut before registering a new version in Review Desk.
+
+[Browser jobs](studio.md#browser-jobs) use the loopback server's write token. The server checks saved versions, review state, source selection and active cut. It sends the authorized request directly to a local dispatcher. Dispatchers share one [project queue](studio.md#set-priorities-and-reorder-jobs) in `.folio/studio-jobs/.queue.json` and claim one active job at a time. They select the first eligible job at the highest priority and skip paused waiting jobs. An active job keeps its slot and priority if paused.
+
+Under the project queue lock, the server compares the ordered IDs of waiting jobs in both the source and destination priorities with the lists captured at drag start. These lists include jobs paused before starting. A mismatch rejects the entire move. Otherwise the server updates priority and position in one transaction. Dropping on a row inserts before or after that job. Dropping on a priority target or changing the **Priority** selector appends to that group. **Move up** and **Move down** check the expected neighbor before swapping jobs within a priority.
+
+Each render retains its reserved version and source when moved. The last successful render for a video becomes active. Delivery stays tied to its selected master. A worker checks inputs again before starting, observes controls at checkpoints and protects the final save against interruption.
+
+The dispatcher holds requests in memory and can continue after the server closes. Studio keeps the last 12 finished browser attempts per video in `.folio/studio-jobs/VIDEO.json`. After a dispatcher or machine failure, the operator checks the outputs and explicitly retries unfinished work. Studio never replays the queue files as commands. Direct CLI jobs and the optional review worker run independently.
+
+[Local delivery](studio.md#delivery-checks) stages the current Studio master and supporting files, verifies copied bytes, rechecks freshness and moves the finished package into a new folder outside the project. The browser restricts this to a sibling folder with an optional suffix. The CLI can choose another destination. The package records metadata, file hashes and warnings about unresolved review requests or incomplete release checks. Approval and publication remain separate human decisions. [Studio roadmap](studio-roadmap.md)
 
 ## Product boundary
 
 Folio coordinates tools and files. Detailed editing depends on what each adapter can read and write. A workflow can call a service via a creator-configured command, which runs with the creator's permissions. The service determines its usage, credentials and cost.
 
-The [README](../README.md) identifies the runnable paths. A graphical editor, collaborative review across users, bidirectional multitrack editor interchange, and hosted workers with provider budgets are future work. Publishing to a public platform is a separate, explicit integration.
+The [README](../README.md) identifies the runnable paths. A graphical timeline, collaborative review across users, bidirectional multitrack editor interchange, and hosted workers with provider budgets are future work. Studio has no publication connector.
 
 ## What to adopt and what to build
 

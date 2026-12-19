@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Folio · Interactive Review Desk</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/review.css">
+  <script type="module" src="/review.js"></script>
+</head>
+<body class="empty">
+  <header class="topbar">
+    <div class="brand-wrap">
+      <svg class="logo-mark" aria-hidden="true" viewBox="0 0 32 32" fill="currentColor">
+        <path d="M8 2h24l-3 7H5zM5.7 12h19l-3 7h-19zM3 22h8l-3.4 8H0z"/>
+      </svg>
+      <div class="brand-text">
+        <strong>Folio</strong>
+        <span>Review Desk</span>
+      </div>
+    </div>
+
+    <div class="selectors" id="selectors">
+      <label class="sel-group">
+        <span>Project</span>
+        <select id="projectSelect" aria-label="Select project"></select>
+      </label>
+      <div class="version-pills" id="versionPills" role="group" aria-label="Versions"></div>
+      <label class="sel-group">
+        <span>Round</span>
+        <select id="roundSelect" aria-label="Select review round"></select>
+      </label>
+      <span id="roundStatusPill" class="status-pill draft">Draft</span>
+    </div>
+
+    <div class="topbar-actions">
+      <span id="watcherBadge" class="watcher-badge offline" title="Agent listener status">
+        <i></i><span>Agent offline</span>
+      </span>
+      <button id="refreshBtn" class="btn ghost" title="Reload latest versions &amp; replies">Refresh</button>
+      <button id="submitRoundBtn" class="btn primary" disabled>Submit review</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- LEFT STAGE: VIDEO + ANNOTATIONS + DUAL TRACK TIMELINE -->
+    <section class="stage">
+      <div class="player-shell" id="playerShell">
+        <div class="video-wrap" id="videoWrap">
+          <video id="video" playsinline preload="auto" aria-label="Review cut"></video>
+          <canvas id="overlay" tabindex="0" aria-label="Frame annotations" aria-describedby="shapeSummary"></canvas>
+          <div id="emptyState" class="empty-state" role="status">
+            <h2 id="emptyTitle">Loading review desk…</h2>
+            <p id="emptyDetail"></p>
+            <code class="hidden" id="registerExample">node src/cli.mjs review register --bundle renders/&lt;id&gt;/review</code>
+          </div>
+        </div>
+      </div>
+
+      <!-- TRANSPORT + DRAWING TOOLBAR -->
+      <div class="toolbar">
+        <div class="transport">
+          <button id="playBtn" class="btn icon" aria-label="Play" title="Play / Pause (Space)">▶</button>
+          <button id="prevFrameBtn" class="btn icon" aria-label="Previous frame" title="Previous frame (←)">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 3h2v14H3zM16 3 6 10l10 7z"/></svg>
+          </button>
+          <button id="nextFrameBtn" class="btn icon" aria-label="Next frame" title="Next frame (→)">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M15 3h2v14h-2zM4 3l10 7-10 7z"/></svg>
+          </button>
+          <span class="timecode" id="timecode">0:00.00 / 0:00.00</span>
+          <span class="meta-chip" id="frameChip">f0</span>
+          <span class="scene-chip" id="sceneChip">—</span>
+        </div>
+
+        <div class="draw-tools">
+          <div class="tool-group" role="group" aria-label="Annotation tools">
+            <button class="tool active" data-tool="select" title="Pick a mark, move it or drag a rectangular selection (V)">Select</button>
+            <button class="tool" data-tool="lasso" title="Trace a freeform selection (L)">Freeform</button>
+            <button class="tool" data-tool="pin" title="Drop Pin (P)">Pin</button>
+            <button class="tool" data-tool="freehand" title="Draw an open stroke (D)">Draw</button>
+            <button class="tool" data-tool="rect" title="Rectangle (R)">Box</button>
+            <button class="tool" data-tool="arrow" title="Arrow (A)">Arrow</button>
+          </div>
+          <div class="color-group" role="group" aria-label="Stroke color">
+            <button class="swatch active" data-color="#EC6749" title="Vermilion"></button>
+            <button class="swatch" data-color="#F5B73B" title="Amber"></button>
+            <button class="swatch" data-color="#4CE0E8" title="Cyan"></button>
+          </div>
+          <button id="undoShapeBtn" class="btn tiny ghost" title="Undo a mark or move">Undo</button>
+          <button id="clearShapeBtn" class="btn tiny ghost" title="Clear marks">Clear</button>
+
+        </div>
+      </div>
+
+      <!-- DUAL-TRACK TIMELINE: VIDEO TRACK ABOVE, SOUND TRACK BELOW -->
+      <section class="timeline-card">
+        <div class="timeline-head">
+          <div class="tl-left">
+            <strong class="tl-title">Timeline</strong>
+            <span class="tl-hint">Drag to scrub · Shift + drag to select</span>
+          </div>
+          <div class="tl-controls">
+            <button id="setInBtn" class="btn tiny ghost" title="Set range start at playhead (I)">Set In</button>
+            <button id="setOutBtn" class="btn tiny ghost" title="Set range end at playhead (O)">Set Out</button>
+            <button id="clearRangeBtn" class="btn tiny ghost hidden">Clear Range</button>
+            <label class="zoom-wrap">
+              <span>Zoom</span>
+              <input id="zoomSlider" type="range" min="1" max="10" step="0.5" value="1">
+              <span id="zoomLabel">1×</span>
+            </label>
+            <button id="toggleTranscriptBtn" aria-expanded="false" aria-controls="transcriptDrawer" class="btn tiny ghost">Transcript</button>
+          </div>
+        </div>
+
+        <div class="timeline-scroll" id="timelineScroll">
+          <div class="timeline-inner" id="timelineInner">
+            <div class="ruler" id="ruler"></div>
+
+            <!-- VIDEO TRACK (TOP) -->
+            <div class="track-row">
+              <div class="track-label">VIDEO</div>
+              <div class="track-lane video-lane" id="videoLane">
+                <div class="scenes-layer" id="scenesLayer"></div>
+                <div class="range-layer" id="videoRangeLayer"></div>
+                <div class="markers-layer" id="videoMarkersLayer"></div>
+              </div>
+            </div>
+
+            <!-- SOUND TRACK (BOTTOM) -->
+            <div class="track-row">
+              <div class="track-label">SOUND</div>
+              <div class="track-lane audio-lane" id="audioLane">
+                <canvas id="waveCanvas"></canvas>
+                <div class="range-layer" id="audioRangeLayer"></div>
+                <div class="markers-layer" id="audioMarkersLayer"></div>
+              </div>
+            </div>
+
+            <div class="playhead" id="playhead"></div>
+          </div>
+        </div>
+
+        <!-- SYNCED TRANSCRIPT DRAWER -->
+        <div class="transcript-drawer hidden" id="transcriptDrawer">
+          <div class="transcript-head">
+            <span>Select a line to jump to it or add a narration note.</span>
+          </div>
+          <div class="transcript-list" id="transcriptList"></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- RIGHT SIDEBAR: COMPOSER + HANDOFF BANNER + COMMENTS FEED -->
+    <aside class="sidebar">
+      <div id="handoffBanner" class="handoff-banner hidden"></div>
+
+      <div class="composer" id="composer">
+        <div id="pendingFrames" class="pending-frames hidden" aria-label="Unfinished frame notes"></div>
+        <div class="scope-tools" role="group" aria-label="Note type">
+          <button id="newFrameNoteBtn" data-scope="frame" title="Note on a single frame">Frame</button>
+          <button id="rangeModeBtn" data-scope="range" title="Note on a sequence">Range</button>
+          <button id="audioModeBtn" data-scope="audio" title="Note on the sound track">Audio</button>
+          <button id="globalModeBtn" data-scope="global" title="Whole-video feedback">Global</button>
+        </div>
+        <div class="composer-head">
+          <button class="composer-target" id="composerTarget" title="Jump to the note position"></button>
+          <span class="composer-scene" id="composerScene"></span>
+        </div>
+
+        <div id="audioKindRow" class="audio-kind-row hidden">
+          <button class="ak-btn active" data-kind="narration">Narration</button>
+          <button class="ak-btn" data-kind="music">Music</button>
+          <button class="ak-btn" data-kind="sfx">SFX</button>
+          <button class="ak-btn" data-kind="mix">Mix</button>
+        </div>
+
+        <div id="shapeSummary" class="shape-summary"></div>
+
+        <textarea id="commentInput" rows="3" maxlength="4000" aria-label="Note text" placeholder="What should change here?"></textarea>
+
+        <div class="composer-actions">
+          <span id="draftHint" class="draft-hint"></span>
+          <div class="composer-btns">
+            <button id="cancelEditBtn" class="btn tiny ghost hidden">Cancel</button>
+            <button id="saveCommentBtn" class="btn accent" title="Save note (⌘ / Ctrl + Enter)">Add note</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="notes-head">
+        <strong id="notesCount">Notes</strong>
+        <span id="notesRound"></span>
+      </div>
+      <div class="filter-bar" role="group" aria-label="Filter notes">
+        <button class="flt active" data-filter="all">All</button>
+        <button class="flt" data-filter="frame">Frame</button>
+        <button class="flt" data-filter="range">Range</button>
+        <button class="flt" data-filter="audio">Audio</button>
+        <button class="flt" data-filter="global">Global</button>
+        <button class="flt" data-filter="open">Open</button>
+      </div>
+
+      <div class="comments-list" id="commentsList" aria-label="Review notes"></div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

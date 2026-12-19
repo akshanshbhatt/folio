@@ -9,10 +9,14 @@ const paths=[
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
   '/usr/bin/chromium','/usr/bin/google-chrome','/usr/bin/chromium-browser'
 ];
-// The browser is dedicated to the local production and starts with a temporary profile.
-export async function webPlate(channel,shot,theme,width){
+// Each production receives its own temporary browser profile.
+export function launchLocalBrowser(){
   const executablePath=process.env.FOLIO_BROWSER || process.env.FOLIOFILM_BROWSER || paths.find(exists);
-  const browser=await chromium.launch({executablePath,headless:true});
+  return chromium.launch({executablePath,headless:true});
+}
+
+export async function webPlate(channel,shot,theme,width){
+  const browser=await launchLocalBrowser();
   try{
     const page=await browser.newPage({viewport:{width:1000,height:820},deviceScaleFactor:Math.max(1,width/1000)});
     await page.route(/^https?:/,route=>route.abort());

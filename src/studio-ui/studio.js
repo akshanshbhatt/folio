@@ -1,0 +1,688 @@
+import {icon} from './icons.js';
+import {mountBoard, renderBoard} from './board.js';
+import {mountJobs} from './jobs.js';
+
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+const pretty = value => JSON.stringify(value, null, 2);
+const url = new URL(location.href);
+const video = url.searchParams.get('video');
+const target = url.searchParams.get('stage') || 'idea';
+const href = (id, stage = 'idea') => '/studio/?' + new URLSearchParams({video:id, stage});
+const formats = {unset:'Decide later', hd:'Feature · 1080p', uhd:'Feature · 4K', short:'YouTube Short', custom:'Custom'};
+const statuses = {draft:'Draft', requested:'Requested', working:'In progress', failed:'Failed', ready:'Ready'};
+const size = v => v.width ? v.width + ' × ' + v.height : 'Size undecided';
+const date = s => new Date(s + 'T12:00:00').toLocaleDateString(undefined, {day:'numeric',month:'short',year:'numeric'});
+const option = (key, value, selected) => '<option value="' + esc(key) + '"' + (key === selected ? ' selected' : '') + '>' + esc(value) + '</option>';
+const options = (data, selected) => Object.entries(data).map(([k,v]) => option(k,v,selected)).join('');
+const input = (label, name, value, attrs='') => '<label>' + esc(label) + '<input name="' + name + '" value="' + esc(value) + '" ' + attrs + '></label>';
+const area = (label, name, value, rows=3) => '<label>' + esc(label) + '<textarea name="' + name + '" rows="' + rows + '">' + esc(value) + '</textarea></label>';
+const shell = s => "'" + s.replaceAll("'", "'\\''") + "'";
+const fields = form => Object.fromEntries(new FormData(form));
+const modal = $('modal');
+let home, ctx, token, timer, dirty = false, disposeBoard, disposeJobs;
+
+function notice(message) {
+  const box = $('toast');
+  (modal.open ? modal : document.body).append(box);
+  box.textContent = message;
+  box.hidden = false;
+  clearTimeout(timer);
+  timer = setTimeout(() => { box.hidden = true; }, 5500);
+}
+modal.onclose = () => document.body.append($('toast'));
+function dialog(title, body, wide = false) {
+  document.body.append($('toast'));
+  modal.classList.toggle('wide', wide);
+  modal.innerHTML = `<div class="row"><h2 id="modalTitle">${esc(title)}</h2><button type="button" id="close" aria-label="Close">${icon("close")}</button></div>${body}`;
+  $('close').onclick = () => modal.close();
+  if (!modal.open) modal.showModal();
+  modal.querySelector('input:not([type=hidden]),textarea,select')?.focus();
+}
+async function run(action, button) {
+  if (button?.disabled) return;
+  if (button) button.disabled = true;
+  try { return await action(); }
+  catch (e) { notice(e.message); }
+  finally { if (button) button.disabled = false; }
+}
+function submit(form, action) {
+  form.onsubmit = event => {
+    event.preventDefault();
+    run(() => action(fields(form)), event.submitter);
+  };
+}
+async function request(params = {}, body, signal) {
+  const response = await fetch('/api/studio?' + new URLSearchParams(params), body ? {
+    method:'POST', headers:{'Content-Type':'application/json','X-Folio-Token':token}, body:JSON.stringify(body),
+  } : {cache:'no-store', signal});
+  const result = await response.json();
+  if (!response.ok) throw Object.assign(Error(result.error || 'Could not open project.'), {status:response.status});
+  if (body) return result;
+  token = result.token;
+  return result.data;
+}
+const change = op => request({}, {video, ...op});
+window.addEventListener('beforeunload', e => {
+  if (dirty) { e.preventDefault(); e.returnValue = true; }
+});
+function clean() {
+  if (dirty) { notice('Save your stage changes first.'); return false; }
+  return true;
+}
+
+function editProject() {
+  if (!clean()) return;
+  const p = home.project;
+  dialog('Project settings', `<form id="projectForm">
+    ${input('Project name','title',p.title,'required')}
+    ${area('Audience, creative direction and visual identity','brief',p.brief,4)}
+    ${area('Local compute and production constraints','compute',p.compute,2)}
+    <div class="pair">${input('Default contributor or model','agent',p.agent)}${input('Preferred audio provider','voice',p.voice)}</div>
+    <p class="tip">Preferences travel with the brief. They don’t connect accounts or run programs.</p>
+    <div><small>Project folder</small><code>${esc(home.root)}</code></div>
+    <button class="primary">Save project</button></form>`);
+  submit($('projectForm'), async data => {
+    await change({action:'project', data, base:p.revision});
+    modal.close(); await load();
+  });
+}
+function editVideo(v = {}, suggestedTitle = '') {
+  if (!clean()) return;
+  dialog(v.id ? 'Video settings' : 'New video', `<form id="videoForm">
+    ${input('Working title','title',v.title || suggestedTitle,'required placeholder="Name your video" maxlength="200"')}
+    ${v.id ? '' : input('Folder ID','id','','required maxlength="80" placeholder="the-first-shot" autocomplete="off"')}
+    <label>Delivery format<select name="format">${options(formats,v.format || 'unset')}</select></label>
+    <div class="pair" id="dimensions">${['width','height'].map(k => input(k === 'width' ? 'Width' : 'Height',k,v[k],'type="number" min="1" max="16384"')).join('')}</div>
+    <div class="pair">${input('Production due','finish',v.finish,'type="date"')}${input('Planned release','release',v.release,'type="date"')}</div>
+    <div class="pair">${input('Contributor or model','agent',v.agent,'placeholder="Project default"')}${input('Audio provider','voice',v.voice,'placeholder="Project default"')}</div>
+    <button class="primary">${v.id ? 'Save settings' : 'Create video'}</button></form>`);
+  const form = $('videoForm');
+  const dimensions = () => {
+    $('dimensions').hidden = form.elements.format.value !== 'custom';
+    for (const e of $('dimensions').querySelectorAll('input')) e.required = !$('dimensions').hidden;
+  };
+  form.elements.format.onchange = dimensions;
+  dimensions();
+  if (!v.id) {
+    let manual = false;
+    form.elements.id.oninput = () => { manual = true; };
+    form.elements.title.oninput = () => {
+      if (!manual) form.elements.id.value = form.elements.title.value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);
+    };
+    if (suggestedTitle) form.elements.title.oninput();
+  }
+  submit(form, async data => {
+    data.height = Number(data.height); data.width = Number(data.width);
+    const saved = await change({action:v.id ? 'spec' : 'add', data, base:v.revision});
+    if (!v.id) location.assign(href(saved.id));
+    else { modal.close(); await load(); }
+  });
+}
+
+
+const dateKey = d => [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+const duration = seconds => [Math.floor(seconds/60), String(Math.floor(seconds%60)).padStart(2,'0')].join(':');
+const media = (id, cut) => '/review-media/' + id + '?path=' + encodeURIComponent(cut.video_rel);
+const newButton = `<button class="primary" id="new" aria-label="＋ New video">${icon('plus')} New video</button>`;
+function calendar(month = new Date()) {
+  const y = month.getFullYear(), m = month.getMonth(), today = dateKey(new Date());
+  const events = home.videos.flatMap(v => ['finish','release'].filter(k => v[k]).map(k =>
+    ({v, key:k, day:v[k], label:(k === 'release' ? 'Release' : 'Production due') + (v.format === 'short' ? ' · Short' : '')})))
+    .filter(e => e.day.startsWith(dateKey(month).slice(0,7))).sort((a,b) => a.day.localeCompare(b.day));
+  const eventLink = e => `<a class="event ${e.key}" href="${href(e.v.id,'release')}" title="${esc(e.label+' · '+e.v.title)}"><span>${e.label}</span> ${esc(e.v.title)}</a>`;
+  const slots = Array.from({length:new Date(y,m+1,0).getDate()}, (_,i) => {
+    const day = dateKey(new Date(y,m,i+1));
+    const entries = events.filter(e => e.day === day);
+    return `<div class="day ${entries.length ? 'booked' : ''} ${today === day ? 'today' : ''}"><b>${i+1}</b>${entries.map(eventLink).join('')}</div>`;
+  });
+  const blanks = (new Date(y,m,1).getDay()+6)%7;
+  $('gallery').innerHTML = `<div class="month row">
+    <h2>${month.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2>
+    <div class="actions"><button id="today">Today</button>
+      <button id="prev" aria-label="Previous month">${icon('prev')}</button>
+      <button id="next" aria-label="Next month">${icon('next')}</button></div></div>
+    <div class="calendar">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>'<small>'+d+'</small>').join('')}
+      ${'<div class="day spacer"></div>'.repeat(blanks)}${slots.join('')}
+      ${'<div class="day spacer"></div>'.repeat((7-(slots.length+blanks)%7)%7)}
+    </div>
+    <div class="agenda">${events.map(e => `<div><time datetime="${e.day}">${date(e.day)}</time>${eventLink(e)}</div>`).join('')}</div>
+    <p class="tip">Set due dates and planned releases in Video settings. Scheduling here doesn’t publish a video.</p>`;
+  $('prev').onclick = () => calendar(new Date(y,m-1,1));
+  $('next').onclick = () => calendar(new Date(y,m+1,1));
+  $('today').onclick = () => calendar();
+}
+
+function tile(v) {
+  const cut = home.cuts[v.id];
+  const title = esc(v.title);
+  const view = href(v.id,cut ? 'review' : 'idea');
+  const type = v.format === 'unset' ? 'Format undecided' : formats[v.format];
+  return `<article class="card">
+    <a class="poster" href="${view}" aria-label="${cut ? 'Preview' : 'Open'} ${esc(v.id)}">
+      <div class="slate">${icon('videos')}<span>${esc(v.id)}</span></div>
+      ${cut?.video_rel ? `<canvas aria-hidden="true" data-src="${media(v.id,cut)}" hidden></canvas>
+        <span class="cut-label">${esc(cut.version)}</span><time>${duration(cut.duration_sec)}</time>` : ''}
+    </a>
+    <div class="caption">
+      <h2><a href="${href(v.id)}">${title}</a></h2>
+      <div class="meta">${esc(type)}${v.width ? ' · '+size(v) : ''}</div>
+      <div class="dates">${[v.finish ? 'Due '+date(v.finish) : '', v.release ? 'Release '+date(v.release) : ''].filter(Boolean).join(' · ')}</div>
+    </div>
+    <a class="quick" href="${href(v.id,'review')}" aria-label="Review ${esc(v.id)}" title="Final review">${icon('review')}</a>
+  </article>`;
+}
+// Compose a still for widescreen cuts and a strip of three frames for Shorts.
+// Decode only nearby tiles. No derived files are added to the video folder.
+function preview(canvas) {
+  const clip = document.createElement('video');
+  clip.muted = true;
+  clip.playsInline = true;
+  clip.preload = 'metadata';
+  const pen = canvas.getContext('2d');
+  const release = () => {
+    clip.onseeked = clip.onloadedmetadata = clip.onerror = null;
+    clip.removeAttribute('src');
+    clip.load();
+  };
+  clip.onerror = release;
+  clip.onloadedmetadata = () => {
+    if (!canvas.isConnected || !clip.videoHeight || !Number.isFinite(clip.duration)) return release();
+    const ratio = clip.videoWidth / clip.videoHeight;
+    const stops = ratio < 0.7 ? [0.12,0.5,0.88] : [0.2];
+    const height = canvas.height = Math.max(1, Math.round(Math.min(450, 900 / ratio)));
+    const width = Math.max(1, Math.round(height * ratio));
+    const gap = 6;
+    canvas.width = (width + gap) * stops.length - gap;
+    let i = 0;
+    clip.onseeked = () => {
+      if (!canvas.isConnected) return release();
+      pen.drawImage(clip,(width + gap)*i,0,width,height);
+      if (++i < stops.length) clip.currentTime = clip.duration * stops[i];
+      else { canvas.hidden = false; release(); }
+    };
+    clip.currentTime = clip.duration * stops[0];
+  };
+  clip.src = canvas.dataset.src;
+}
+const posters = new IntersectionObserver(entries => {
+  for (const entry of entries) if (entry.isIntersecting) {
+    posters.unobserve(entry.target);
+    preview(entry.target.querySelector('canvas'));
+  }
+}, {rootMargin:'180px'});
+let layout = 'grid';
+function library() {
+  $('gallery').innerHTML = `<div class="cards ${layout}">${home.videos.map(tile).join('')}</div>`;
+  for (const canvas of $('gallery').querySelectorAll('canvas')) posters.observe(canvas.parentElement);
+  function setLayout(view) {
+    layout = view;
+    $('gallery').firstElementChild.className = 'cards ' + layout;
+    for (const id of ['list','grid']) $(id).setAttribute('aria-pressed',layout===id);
+  }
+  for (const id of ['list','grid']) $(id).onclick = () => setLayout(id);
+  setLayout(layout);
+}
+function emptyLibrary() {
+  $('gallery').innerHTML = `<section class="empty">
+    <div class="viewfinder" aria-hidden="true">
+      <div class="frame"><i></i><i></i><i></i><i></i></div>
+      <img src="/studio/camera.webp" width="960" height="806" alt="">
+    </div>
+    <h2>Start your first video</h2>
+    <form id="quickStart"><input aria-label="First video title" id="working" placeholder="Working title" autocomplete="off" maxlength="200">
+      ${newButton}</form>
+  </section>`;
+  $('quickStart').onsubmit = e => { e.preventDefault(); editVideo({}, $('working').value); };
+}
+function projectPage() {
+  const {project:p, videos} = home;
+  document.title = p.title + ' · Folio Studio';
+  $('app').innerHTML = `<div class="project">
+    <div class="project-head">
+      <h1>${esc(p.title)}</h1>
+      <button class="folder" id="folder" title="Copy project folder" aria-label="Copy project folder">
+        ${icon('folder')}<span dir="ltr">${esc(home.root.replace(/^\/Users\/[^/]+\//,'~/'))}</span>${icon('copy')}
+      </button>
+      ${p.brief ? `<p class="brief">${esc(p.brief)}</p>` : ''}
+    </div>
+    <details id="jobQueue"></details>
+    <div class="tabs">
+      <button id="videos">${icon('videos')}Videos <span>${videos.length}</span></button>
+      <button id="calendar">${icon('calendar')}Calendar</button>
+      <div class="actions" id="tools"></div>
+    </div>
+    <div id="gallery"></div></div>`;
+  $('folder').onclick = () => run(async () => {
+    await navigator.clipboard.writeText(home.root);
+    notice('Project folder copied.');
+  });
+  let workingTitle = '';
+  function show(tab) {
+    if ($('working')) workingTitle = $('working').value;
+    posters.disconnect();
+    const schedule = tab === 'calendar';
+    for (const id of ['videos','calendar']) $(id).setAttribute('aria-pressed',id===tab);
+    $('gallery').replaceChildren();
+    $('tools').innerHTML = (videos.length && !schedule ?
+      `<div class="switch"><button id="grid" aria-label="Grid view" title="Grid view">${icon('grid')}</button>
+        <button id="list" aria-label="List view" title="List view">${icon('list')}</button></div>` : '') +
+      (videos.length || schedule ? newButton : '');
+    if ($('new')) $('new').onclick = () => editVideo({}, workingTitle);
+    if (schedule) calendar();
+    else if (videos.length) library();
+    else { emptyLibrary(); $('working').value = workingTitle; }
+  }
+  $('videos').onclick = () => show('videos');
+  $('calendar').onclick = () => show('calendar');
+  show(location.hash === '#calendar' ? 'calendar' : 'videos');
+}
+
+// A local switcher for video titles, IDs and production stages.
+function finder() {
+  const entries = [
+    {label:home.project.title, note:'All videos', icon:'folder', href:'/studio/'},
+    {label:'Calendar', note:'Project', icon:'calendar', href:'/studio/#calendar'},
+    ...(video ? home.stages.map(s => ({label:s.label, note:'Stage', icon:s.id, href:href(video,s.id)})) : []),
+    ...home.videos.map(v => ({label:v.title, note:v.id, icon:'videos', href:href(v.id)})),
+  ];
+  dialog('Search Studio', `<input type="search" id="query" aria-label="Search" autocomplete="off" placeholder="Search ${video ? 'videos and stages' : 'videos'}">
+    <div id="results"></div>`);
+  const query = $('query');
+  const links = () => [...$('results').querySelectorAll('a')];
+  function filter() {
+    const search = query.value.toLowerCase().trim();
+    const results = entries.filter(row => (row.label+' '+row.note).toLowerCase().includes(search));
+    $('results').innerHTML = results.map(row => `<a href="${row.href}">${icon(row.icon)}<b>${esc(row.label)}</b><span>${esc(row.note)}</span></a>`).join('') || '<p>No matches in this project.</p>';
+  }
+  query.oninput = filter;
+  $('results').onclick = e => {
+    const link = e.target.closest('a');
+    if (!link || video) return;
+    if (link.pathname === '/studio/' && !link.search) {
+      e.preventDefault(); modal.close();
+      $(link.hash ? 'calendar' : 'videos').click();
+    }
+  };
+  const arrows = e => {
+    const step = {ArrowDown:1, ArrowUp:-1}[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const choices = [query,...links()];
+    choices[(choices.indexOf(document.activeElement)+step+choices.length)%choices.length].focus();
+  };
+  query.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); links()[0]?.click(); } else arrows(e); };
+  $('results').onkeydown = arrows;
+  filter();
+  query.focus();
+}
+
+function status(row) {
+  if (!row?.current) return 'Not started';
+  return row.stale ? 'Inputs changed' : statuses[row.current.status];
+}
+function direction() {
+  const scene = target.startsWith('scene/');
+  const current = ctx.items[target]?.current;
+  const config = {...current?.outputs.config};
+  const custom = scene ? {identity:'Visual identity and on-screen details', recipe:'Recreation steps, camera, light and render settings'}
+    : target === 'release' ? {title:'Release title', description:'Description', tags:'Tags', assets:'Artwork and footage rights', music:'Music rights', voices:'Voice permissions'}
+    : target === 'audio' ? {provider:'Provider or recording', sync:'Timing, caption and sync checks'} : {};
+  let markup = '';
+  for (const [k,label] of Object.entries(custom)) {
+    if (typeof config[k] !== 'string' && config[k] != null) continue;
+    const value = config[k] ?? (k === 'provider' ? (ctx.video.voice || home.project.voice) : '');
+    markup += ['title','tags','provider'].includes(k) ? input(label,'cfg-'+k,value) : area(label,'cfg-'+k,value,2);
+    delete config[k];
+  }
+  const configName = scene ? 'Elements and scene configuration' : 'Configuration and file references';
+  return markup + `<details${scene ? ' open' : ''}><summary>${configName}</summary>
+    ${area('Portable JSON object','config',Object.keys(config).length ? pretty(config) : '',5)}</details>`;
+}
+function nextCut() {
+  if (ctx.jobs?.version) return ctx.jobs.version;
+  const numbers = (ctx.review?.versions || []).map(v => parseInt(v.version.slice(1),10));
+  return 'v' + (Math.max(0, ...numbers.filter(n => Number.isSafeInteger(n + 1))) + 1);
+}
+function buildStatus() {
+  const build = ctx.review?.build;
+  if (!build) return '';
+  const profile = build.profile === 'master' ? 'Master' : 'Review cut';
+  const freshness = build.stale ? 'Saved inputs changed. Render again.' : 'Saved inputs match.';
+  return `<p class="tip${build.stale ? ' alert' : ''}"><b>${profile} ${esc(ctx.review.active)}</b> · ${esc(size(build))} · ${esc(build.fps)} fps · ${freshness}</p>`;
+}
+function renderSource() {
+  const {channel, episode, recordings} = ctx.jobs?.inputs || {};
+  const bundled = !channel && ctx.review?.bundled;
+  const missing = !channel && !bundled;
+  const needTakes = missing && !recordings && !ctx.items.audio.current?.outputs.config?.recordings;
+  const flags = bundled ? '--source-version ' + shell(ctx.review.active)
+    : '--channel ' + shell(channel || '/path/to/channel') + (episode ? ' --episode ' + shell(episode) : '');
+  return {
+    flags:flags + (recordings || needTakes ? ' --recordings ' + shell(recordings || '/path/to/takes') : ''),
+    guide:needTakes ? 'Replace both paths with your channel folder and recordings aligned to the script.'
+      : missing ? 'Replace the channel path.' : 'If the script changed, supply matching takes with --recordings.',
+  };
+}
+function localCommands() {
+  const rd = ctx.review;
+  const render = target === 'assembly';
+  const intro = render
+    ? `Save first. Rendering runs local code, so use only trusted Folio sources. ${renderSource().guide}`
+    : 'Save first. The CLI checks the master and copies the package to a new folder beside the project. Read the warnings in delivery.json and check picture, sound, captions and rights before publishing.';
+  if (!render && (rd?.build?.profile !== 'master' || rd.build.stale)) return '';
+  return `<details class="studio-cli">
+    <summary>${render ? 'Render a cut' : 'Local delivery and QA'} · CLI</summary>
+    <p>${intro} Run from the Folio checkout in a terminal.</p>
+    <code id="studioCommand"></code>
+    <div class="row"><button type="button" id="copyCommand">${icon('copy')}Copy ${render ? 'render' : 'delivery'} command</button></div>
+  </details>`;
+}
+function showCommand() {
+  const rd = ctx.review;
+  const project = shell(home.root) + ' ' + shell(video);
+  const profile = $('renderProfile');
+  const code = $('studioCommand');
+  if (profile) {
+    const source = renderSource().flags;
+    const update = () => {
+      const selected = profile.value === 'master' ? 'master' : 'review';
+      code.textContent = `node src/cli.mjs studio render ${project} --version ${nextCut()} --profile ${selected} ${source}`;
+    };
+    profile.addEventListener('change', update);
+    $('studioJobs').addEventListener('versionchange', update);
+    update();
+  } else {
+    const update = () => {
+      const folder = $('deliveryDirectory')?.textContent || home.root + '-' + video + '-' + rd.active;
+      code.textContent = `node src/cli.mjs studio deliver ${project} --version ${shell(rd.active)} --dir ${shell(folder)}`;
+    };
+    $('deliverySuffix')?.addEventListener('input', update);
+    update();
+  }
+  $('copyCommand').onclick = () => run(async () => {
+    await navigator.clipboard.writeText(code.textContent);
+    notice('Command copied.');
+  }, $('copyCommand'));
+}
+function reviewPanel() {
+  const rd = ctx.review;
+  const cut = rd?.versions.find(c => c.version === rd.active);
+  const desk = v => '/?project=' + encodeURIComponent(video) + '&version=' + encodeURIComponent(v);
+  return `<section class="cut">
+    ${rd ? `${cut?.video_rel ? `<video controls playsinline preload="metadata" aria-label="Active cut" src="${media(video,cut)}"></video>` : ''}
+      <div class="row"><h3>Cut ${esc(rd.active)}</h3><a class="button" href="${desk(rd.active)}">Open Review Desk ${icon('upRight')}</a></div>
+      ${buildStatus()}
+      <p>${rd.watcher.active ? 'Listener active' : 'Agent offline'} · ${rd.versions.map(v => `<a href="${desk(v.version)}">${esc(v.version)}</a>`).join(' / ')}</p>
+      ${rd.watcher.active ? '' : '<p>Submitted notes stay in the review inbox until an editor or worker picks them up.</p>'}
+      ${rd.rounds.slice().reverse().map(r => `<div class="checklist"><strong><a href="${desk(r.version)}&round=${esc(r.id)}">${esc(r.id)}</a> · ${esc(r.status.replace('_',' '))}</strong>
+        ${r.worker?.status === 'failed' ? `<p class="alert">Worker stopped during ${esc(r.worker.step)}. Check the terminal and any new cut before using --resume ${esc(r.id)}.</p>` : ''}
+        ${r.notes.map(n => `<div class="request"><span>${['approved','addressed'].includes(n.status) ? '✓' : '○'}</span>
+          <div><a href="${desk(n.addressedIn || r.version)}&round=${esc(r.id)}">${esc(n.text)}</a> · ${esc(n.status)}
+          ${n.replies.length ? '<p>'+esc(n.replies.at(-1).text)+'</p>' : ''}</div></div>`).join('')}</div>`).join('')}` : '<h2>Bring in the first cut</h2>'}
+    <details ${!rd || ctx.candidates.length ? 'open' : ''}><summary>Register a cut</summary>
+    <p>Place an MP4 in this video’s cuts folder and refresh. Use the CLI for a Folio bundle with scene timings and sources.</p>
+    <code>${esc(ctx.directory)}/cuts/</code>
+    ${ctx.candidates.length ? `<form id="cutForm" class="pair"><label>New cut<select name="name">${ctx.candidates.map(file=>option(file,file)).join('')}</select></label>
+      ${input('Version','version',nextCut(),'required')}<button>Register cut</button></form>` : ''}
+    </details>
+    <button id="refresh">${icon('refresh')}Refresh cuts and requests</button></section>`;
+}
+
+function newScene() {
+  if (!clean()) return;
+  dialog('Add a scene', `<form id="sceneForm">
+    ${input('Scene ID','scene','','placeholder="opening-shot" required')}
+    ${area('What should happen on screen?','text','',4)}
+    <button class="primary">Add scene</button></form>`);
+  submit($('sceneForm'), async ({scene,text}) => {
+    const key = 'scene/' + scene;
+    await change({action:'save',target:key,base:0,outputs:{text}});
+    location.assign(href(video,key));
+  });
+}
+function discussion() {
+  const comments = ctx.items[target]?.comments || [];
+  $('discussion').innerHTML = comments.map(c => `<div class="message">
+    <b>${esc(c.author)}</b> · ${c.version ? 'v'+c.version : 'Before v1'}
+    <p>${esc(c.text)}</p></div>`).join('') || '<p>Share a suggestion or ask a question about this stage.</p>';
+}
+function showAssignment() {
+  if (!clean()) return;
+  const {assignment:a} = ctx;
+  const command = `node src/cli.mjs studio context ${shell(home.root)} ${shell(video)} --target ${shell(target)} --agent ${shell(a.agent)}`;
+  const prompt = `From the Folio checkout, run the following command to read the project, the video, the current stages, review references and discussion. Work on ${target} for “${ctx.video.title}” only. Use base ${a.base}. Follow the assignment in the returned JSON.\n\n${command}`;
+  dialog('Hand off this stage', `<p>Share this with ${esc(a.agent)} in a session that has access to these files. This does not start a model.</p>
+    ${area('Prompt','prompt',prompt,7)}
+    <button class="primary" id="copy">Copy prompt</button>
+    <details><summary>Inspect context JSON</summary><pre>${esc(pretty(ctx))}</pre></details>`);
+  $('copy').onclick = () => run(async () => {
+    const box = modal.querySelector('textarea');
+    box.select();
+    await navigator.clipboard.writeText(box.value);
+    notice('Prompt copied.');
+  });
+}
+function comparison(entry, canvasId) {
+  const out = entry.outputs;
+  return `<div class="comparison"><h3>v${entry.version} · ${esc(entry.agent)}</h3>
+    <p>${esc(statuses[entry.status])} · ${esc(new Date(entry.created).toLocaleString())}</p>
+    <p>${esc(entry.summary)}</p>
+    ${out.board ? `<canvas class="storyboard-paper" id="${canvasId}"></canvas>` : ''}
+    <pre>${esc(out.text)}</pre>${out.config ? '<pre>'+esc(pretty(out.config))+'</pre>' : ''}</div>`;
+}
+async function compare() {
+  if (!clean()) return;
+  const current = ctx.items[target].current;
+  const n = current.version;
+  dialog('Compare revisions', `<label>Earlier version<select id="earlier">${Array.from({length:n-1},(_,i) =>
+    option(n-1-i,'v'+(n-1-i))).join('')}</select></label><div id="diff"></div>
+    <p>Restoring creates a new draft for this item. Previous versions and other work are preserved.</p>
+    <button id="restore" class="primary" disabled>Restore as new version</button>`, true);
+  async function select() {
+    const version = Number($('earlier').value);
+    $('restore').disabled = true;
+    const old = await request({video,target,version});
+    if (!$('earlier') || Number($('earlier').value) !== version) return;
+    $('diff').innerHTML = comparison(old,'old') + comparison(current,'current');
+    for (const [name,entry] of [['old',old],['current',current]]) {
+      const canvas = $(name);
+      if (!canvas) continue;
+      canvas.width = 640;
+      canvas.height = Math.min(1800,Math.round(640 * (ctx.video.height || 9) / (ctx.video.width || 16)));
+      renderBoard(canvas, entry.outputs.board);
+    }
+    $('restore').disabled = false;
+    $('restore').onclick = () => run(async () => {
+      await change({action:'save', target, base:n, restore:version});
+      modal.close(); await load(); notice('Restored v' + version + ' as a new draft.');
+    }, $('restore'));
+  }
+  $('earlier').onchange = () => run(select);
+  await select();
+}
+
+function videoPage() {
+  const {video:v, items, assignment:a} = ctx;
+  const row = items[target], cur = row?.current, out = cur?.outputs;
+  const scenes = Object.keys(items).filter(k => k.startsWith('scene/'));
+  const scene = target.startsWith('scene/');
+  const active = scene ? 'scenes' : target;
+  const index = home.stages.findIndex(s => s.id === active);
+  const label = scene ? target.slice(6) : home.stages[index].label;
+  const previous = cur?.version || 0;
+  const next = home.stages[index+1];
+  const steps = home.stages.map(s => {
+    const r = items[s.id];
+    const state = r.stale ? 'stale' : r.current?.status || '';
+    return `<a class="step ${state}" href="${href(video,s.id)}" title="${status(r)}" ${s.id === active ? 'aria-current="step"' : ''}>
+        ${icon(s.id)}${s.label}<i aria-label="${status(r)}">${state==='ready' ? icon('check') : state==='failed' ? '!' : ''}</i>
+      </a>`;
+  }).join('');
+  document.title = v.title + ' · ' + label + ' · Folio Studio';
+  $('app').innerHTML = `<div class="production">
+    <aside class="rail">
+      <a class="all-videos" href="/studio/">${icon('back')}All videos</a>
+      <small>Production</small><nav aria-label="Production stages" class="steps">${steps}</nav>
+    </aside>
+    <section class="workspace">
+      <div class="row title">
+        <div><h1>${esc(v.title)}</h1>
+          <div class="format">${v.format === 'unset' ? 'Format undecided' : esc(formats[v.format]) + ' · ' + size(v)}${v.finish ? ' · Due '+date(v.finish) : ''}</div>
+        </div>
+        <div class="actions">
+          <button id="spec" title="Video settings" aria-label="Video settings">${icon('settings')}<span>Video settings</span></button>
+          <button id="focus"></button>
+        </div>
+      </div>
+      <details id="jobQueue"></details>
+      <div class="split"><div class="editor">
+        <div class="row stage-bar">
+          <div class="actions"><h2>${esc(label)}</h2>${cur ? '<span class="pill">v'+previous+'</span>' : ''}</div>
+          <div class="actions">
+            ${previous > 1 ? '<button id="compare" title="Compare revisions">'+icon('history')+' Compare</button>' : ''}
+            <button id="save" class="primary" form="editor" title="Save revision (${shortcut}S)">${icon('save')}Save revision</button>
+          </div>
+        </div>
+        <p class="guide">${esc(a.guide)}</p>
+        ${row?.stale ? '<p class="alert">Inputs changed. Check this revision against the latest upstream work.</p>' : ''}
+        ${active === 'scenes' ? `<nav class="scene-tabs"><a ${scene ? '' : 'aria-current="page"'} href="${href(video,'scenes')}">Shot order</a>
+          ${scenes.map(key => `<a ${target===key ? 'aria-current="page"' : ''} href="${href(video,key)}">${esc(key.slice(6))}${items[key].stale ? ' · Revisit' : ''}</a>`).join('')}
+          <button id="newScene" aria-label="＋ Scene">${icon('plus')} Scene</button></nav>` : ''}
+        ${target === 'assembly' || target === 'release' ? buildStatus() : ''}
+        <section id="studioJobs" aria-label="Local jobs" hidden></section>
+        ${target === 'review' ? reviewPanel() : ''}
+        ${target === 'release' ? '<p class="alert">'+ (v.release ? 'Planned release · '+date(v.release) : 'Set a release date in Video settings') +'. Scheduling does not publish the video.</p>' : ''}
+        ${target === 'assembly' || target === 'release' ? localCommands() : ''}
+        <form id="editor">
+          <div id="board" ${target !== 'visuals' ? 'hidden' : ''}></div>
+          ${area(target === 'script' ? 'Script text' : 'Direction and notes','text',out?.text,target === 'script' ? 13 : target === 'visuals' ? 3 : 7)}
+          ${direction()}
+          <div class="revision">
+            <div class="row"><h3>Revision</h3><span id="saved" role="status">${cur ? 'Saved ' + esc(date(cur.created.slice(0,10))) : 'New stage'}</span></div>
+            ${cur?.summary ? '<p class="summary">'+esc(cur.summary)+'</p>' : ''}
+            <div class="pair">${input('Contributor or model','agent',a.agent,'required')}
+              <label>Status<select name="status">${options(statuses,cur?.status || 'draft')}</select></label></div>
+            ${input('Revision summary','summary','','placeholder="What changed in this version?"')}
+          </div>
+        </form>
+      </div>
+      <div class="side">
+        <section><h3>${icon('person')}Handoff</h3>
+          <p>Assigned to <b>${esc(a.agent)}</b></p>
+          <button class="all" id="handoff" aria-label="Prepare handoff ↗">Prepare handoff ${icon('upRight')}</button>
+          <details><summary>Inputs and constraints</summary>
+            <p>${esc(home.project.brief || 'No project brief yet.')}</p>
+            <p>${esc(home.project.compute || 'No compute limits specified.')}</p>
+            ${Object.entries(a.inputs).map(([key,num]) => `<p><a href="${href(video,key)}">${esc(key)} · ${num ? 'v'+num : 'unstarted'}</a></p>`).join('')}
+            <code>${esc(ctx.directory)}</code></details>
+        </section>
+        <section><h3>${icon('discussion')}Discussion</h3><div id="discussion"></div>
+          <form id="comment">${input('Name','author','Human','required')}${area('Comment','text','',3)}
+          <button>Add comment</button></form>
+        </section>
+        ${next ? `<a class="next-stage" href="${href(video,next.id)}">Next · ${next.label} ${icon('right')}</a>` : ''}
+      </div></div>
+    </section></div>`;
+  const selected = document.querySelector('.step[aria-current]');
+  const stepsNav = selected.parentElement;
+  stepsNav.scrollLeft = selected.offsetLeft - (stepsNav.clientWidth - selected.clientWidth)/2;
+  const showFocus = () => {
+    const active = document.body.classList.contains('focusing');
+    const toggle = $('focus');
+    toggle.title = active ? 'Exit focus mode (Esc)' : 'Focus mode';
+    toggle.setAttribute('aria-label', toggle.title);
+    toggle.setAttribute('aria-pressed', active);
+    toggle.innerHTML = icon(active ? 'shrink' : 'focus');
+  };
+  showFocus();
+  $('focus').onclick = () => {
+    document.body.classList.toggle('focusing');
+    showFocus();
+  };
+  $('spec').onclick = () => editVideo(v);
+  $('handoff').onclick = showAssignment;
+  if ($('newScene')) $('newScene').onclick = newScene;
+  if ($('compare')) $('compare').onclick = () => run(compare);
+  if ($('refresh')) $('refresh').onclick = () => { if (clean()) run(load); };
+  if ($('cutForm')) {
+    $('cutForm').oninput = () => { $('cutForm').dataset.edited = 'true'; };
+    submit($('cutForm'), async data => {
+      if (!clean()) return;
+      await change({action:'cut', ...data}); await load();
+    });
+  }
+  const markDirty = () => {
+    dirty = true;
+    $('saved').textContent = 'Unsaved changes';
+    $('save').classList.add('unsaved');
+  };
+  let board = out?.board;
+  if (target === 'visuals') disposeBoard = mountBoard($('board'), board, next => { board = next; markDirty(); }, v.width ? v : undefined);
+  $('editor').oninput = markDirty;
+  submit($('editor'), async data => {
+    const config = data.config.trim() ? JSON.parse(data.config) : {};
+    if (!config || typeof config !== 'object' || Array.isArray(config)) throw Error('Configuration must be a JSON object.');
+    for (const [k,val] of Object.entries(data)) if (k.startsWith('cfg-') && val.trim()) config[k.slice(4)] = val;
+    const outputs = {text:data.text, board, config:Object.keys(config).length ? config : undefined};
+    await change({action:'save', target, base:previous, inputs:a.inputs, agent:data.agent, summary:data.summary, status:data.status, outputs});
+    dirty = false;
+    await load(); notice('Saved ' + label + ' · v' + (previous+1));
+  });
+  discussion();
+  submit($('comment'), async data => {
+    const saved = await change({action:'comment',target,base:previous,...data});
+    (items[target] ??= {comments:[]}).comments.push(saved);
+    $('comment').elements.text.value = '';
+    discussion();
+  });
+}
+const shortcut = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+window.addEventListener('keydown', e => {
+  if (!home || modal.open || e.isComposing) return;
+  if (e.key === 'Escape' && document.body.classList.contains('focusing')) $('focus')?.click();
+  if (!(e.metaKey || e.ctrlKey)) return;
+  const key = e.key.toLowerCase();
+  if (key === 'k') { e.preventDefault(); finder(); }
+  if (key === 's' && $('save')) {
+    e.preventDefault();
+    if (dirty) $('save').click();
+  }
+});
+// Completing a background render must never replace work typed during a read.
+function canRefresh(snapshot) {
+  return ctx === snapshot && !dirty && !modal.open && !$('save').disabled &&
+    !$('comment').elements.text.value && $('comment').elements.author.value === 'Human' &&
+    !$('cutForm')?.dataset.edited;
+}
+async function load(ifCurrent) {
+  if (ifCurrent && !canRefresh(ifCurrent)) return false;
+  const [project, current] = await Promise.all([request(), video ? request({video,target}) : null]);
+  if (ifCurrent && !canRefresh(ifCurrent)) return false;
+  const suffix = ifCurrent && $('deliverySuffix')?.value;
+  disposeJobs?.();
+  home = project; ctx = current;
+  disposeBoard?.(); disposeBoard = null;
+  $('app').removeAttribute('aria-busy');
+  $('settings').innerHTML = icon('settings')+'<span>Project settings</span>';
+  $('settings').onclick = editProject;
+  $('find').innerHTML = icon('search')+'<span>Search</span><kbd>'+shortcut+'K</kbd>';
+  $('find').onclick = finder;
+  $('crumbs').hidden = !video;
+  $('crumbs').innerHTML = '<a href="/studio/">'+esc(home.project.title)+'</a>' + (video ? icon('next')+'<span>'+esc(ctx.video.title)+'</span>' : '');
+  if (video) videoPage();
+  else projectPage();
+  const params = {jobs:'1', queue:'1'};
+  if (video) params.video = video;
+  disposeJobs = mountJobs($('studioJobs'), {ctx, home, queuePanel:$('jobQueue'), target, esc, href, clean, notice,
+    poll:() => request(params, null, AbortSignal.timeout(10000)), change, refresh:() => load(current)});
+  if ($('studioCommand')) showCommand();
+  if (suffix && $('deliverySuffix')) {
+    $('deliverySuffix').value = suffix;
+    $('deliverySuffix').dispatchEvent(new Event('input'));
+  }
+  return true;
+}
+load().catch(error => {
+  $('app').innerHTML = '<section class="blank"><h2>Could not open this workspace</h2><p>'+esc(error.message)+'</p><a href="/studio/">Back to project</a></section>';
+});

@@ -1,0 +1,25 @@
+{
+  "revision": "f1890d9f152c896d250a77557a5751a93d494776",
+  "landSource": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/f1890d9f152c896d250a77557a5751a93d494776/geojson/ne_10m_land.geojson",
+  "landSHA256": "1ac90796408bc6ad6911d69448485d3c4dbf2190370080368a09976e1c9f7416",
+  "citiesSource": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/f1890d9f152c896d250a77557a5751a93d494776/geojson/ne_10m_populated_places_simple.geojson",
+  "citiesSHA256": "fd3fa867a320cbd5c5b6bb5bc550afeec2939fb2cef688e508007282a55ac42f",
+  "cityCoordinates": {
+    "Tallinn": [
+      24.728041,
+      59.433877
+    ],
+    "Helsinki": [
+      24.932457,
+      60.163804
+    ]
+  },
+  "landClipDegrees": [
+    17.5,
+    55.5,
+    32.5,
+    64.5
+  ],
+  "simplificationDegrees": 0.001,
+  "roundingDegrees": 0.0001
+}

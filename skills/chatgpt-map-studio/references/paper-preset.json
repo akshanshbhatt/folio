@@ -1,0 +1,189 @@
+{
+  "name": "Editorial engraved-paper study",
+  "source": "https://x.com/treyscalez/status/2124805520263422440",
+  "scope": "Numeric study of the cited author’s example. Choose or replace each group when directing a different film. Sample strait.py uses a separate contemporary vector treatment.",
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  },
+  "palette": {
+    "board": "#EFEBE3",
+    "ink": "#1D1C20",
+    "highlight": "#EDBD2E",
+    "paper": "#F1EDE4"
+  },
+  "surface": {
+    "mapWidthPx": 7200,
+    "projection": "Longitude scaled by cosine of the middle latitude, with linear latitude",
+    "sourceBufferDeg": 25,
+    "chaikinPasses": 3,
+    "mipLevels": 4,
+    "mipChoice": "floor(log2(1/zoom)+0.15), clamped to available levels",
+    "seaShoreOffsetsPx": [
+      8,
+      19,
+      32,
+      48
+    ],
+    "seaLineSpacingPx": 22,
+    "landHatchPx": 22,
+    "focusCrossHatchPx": 13,
+    "coastWidthPx": 6,
+    "borderWidthPx": 4,
+    "borderDashPx": [
+      22,
+      18
+    ],
+    "graticuleDeg": 10,
+    "compassRoses": 1,
+    "featurePaintOpacity": 0.9,
+    "featurePaintRevealFrames": 16
+  },
+  "lettering": {
+    "geography": "Libre Caslon; oceans italic",
+    "title": {
+      "type": "Libre Caslon",
+      "px": 68,
+      "sheetWidthPx": 560,
+      "rotationDeg": -1.2,
+      "charsPerFrame": 1
+    },
+    "notes": {
+      "type": "Permanent Marker",
+      "pxRange": [
+        58,
+        84
+      ],
+      "charsPerFrame": 1.3
+    },
+    "tags": {
+      "type": "Special Elite",
+      "pxRange": [
+        22,
+        26
+      ]
+    },
+    "letterPieces": {
+      "families": [
+        "Caslon Bold",
+        "Anton",
+        "Special Elite"
+      ],
+      "intervalFrames": [
+        3,
+        4
+      ]
+    }
+  },
+  "pictureClock": {
+    "artHoldFrames": 2,
+    "cameraHoldFrames": 2,
+    "paperNoiseCycleFrames": 8,
+    "paperDisplacementPx": 1.5,
+    "paperRotationDeg": 0.4,
+    "entryScale": [
+      1.1,
+      0.98,
+      1
+    ],
+    "voiceStartFrame": 4,
+    "beatLeadFrames": 6,
+    "tailSeconds": 1.3,
+    "cameraMoveFrames": [
+      16,
+      26
+    ],
+    "exampleZooms": {
+      "home": 0.6,
+      "bothShores": 0.32,
+      "event": 1.35,
+      "secondEvent": 1.15,
+      "consequence": 0.7
+    },
+    "moveFrequency": "about one camera move per one to three sentences",
+    "zoomInterpolation": "logarithmic",
+    "motionEase": "smoothstep"
+  },
+  "ink": {
+    "strokeWidthPx": [
+      5,
+      6
+    ],
+    "feltSpacingPx": 1.6,
+    "feltWidthVariance": 0.15,
+    "crayonWidthRatio": 0.32,
+    "crayonDropout": 0.35,
+    "maskMerge": "maximum",
+    "seedCount": 3,
+    "seedPeriodFrames": 8,
+    "revealFrames": [
+      8,
+      15
+    ],
+    "arrowHeadPx": 26,
+    "arrowHeadAngleRad": 0.48,
+    "routeDashPx": [
+      27,
+      19
+    ],
+    "crossStrokePx": 20,
+    "crossFrames": 6,
+    "highlightPx": [
+      26,
+      34
+    ],
+    "travelWobbleDeg": 4
+  },
+  "paperPieces": {
+    "halftoneDotPx": 5,
+    "halftoneAngle": 45,
+    "halftoneMix": 0.34,
+    "contrast": 1.25,
+    "edgePx": 7,
+    "shadowOffsetPx": [
+      5,
+      7
+    ],
+    "shadowBlurPx": 6,
+    "shadowOpacity": 0.32,
+    "finish": [
+      "cloud noise",
+      "fibres",
+      "creases",
+      "grain",
+      "vignette",
+      "dust with eight-frame changes"
+    ]
+  },
+  "audio": {
+    "alignment": "Word timestamps with occurrence index; if unavailable, use detected spans plus syllabic estimates and mark timings approximate",
+    "fallbackSilenceDb": -35,
+    "fallbackSilenceSeconds": 0.15,
+    "perAction": [
+      "paper impact",
+      "marker friction",
+      "typing",
+      "scribble",
+      "camera swish"
+    ],
+    "sfxPeakVsVoice": 0.32,
+    "mergeWithinFrames": 3,
+    "referencePeakDb": -0.3,
+    "aacKbps": 192
+  },
+  "review": {
+    "boardFrames": [
+      10,
+      12
+    ],
+    "output": "H.264 CRF 16 for the reference; test the host's delivery limits"
+  },
+  "referenceExclusions": [
+    "photos of people",
+    "logos",
+    "burned subtitles",
+    "glassy UI"
+  ],
+  "options": "For a different brand, choose original typography, palette and material. A graphic layer can step on twos while the camera samples at the full delivery FPS. User-supplied captions, credible source photography, audio, aspect and quality choices remain configurable. The optional Python example does not consume this design brief automatically."
+}

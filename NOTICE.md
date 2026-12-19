@@ -11,8 +11,16 @@ The project’s software license is available in [LICENSE](LICENSE).
 
 ## Example media
 
+The [Studio camera illustration](src/studio-ui/camera.webp) is rendered from the [Blender source](tools/studio-camera.py) included in this repository. The browser uses the finished image directly.
+
+The [Studio](docs/diagrams/studio.png) and [Review Desk](docs/diagrams/review-desk.png) screenshots show the sketch and rendered shot from the bundled [rolling-wheel demo](src/studio-demo.mjs).
+
 The interview example contains a fictional dialogue generated for this repository with eSpeak NG, two synthesized knocks and a measured transcript. The renderer example reuses the first second of this recording. Its HTML and Blender scenes are original examples. The rolling-wheel reference take is a new synthetic reading of the public starter script with Kokoro v1.0. No model weights ship with these recordings. [Interview source](examples/studio-session/material/make-recording.py) · [Voice fixture](docs/cue-direction.md)
 
 The history film's reference FLAC is an original Kokoro reading of its script. Its accompanying timing file records measured sample boundaries. The history example includes brief attributed passages with links and source locators in its selection file. Its proposed artwork is an original instructional diagram. [History sources and rights notes](examples/history-desk/material/selection.json)
 
 The two-episode kitchen pilot includes original vector-style character and prop drawings, an authored animatic, a synthetic voice take and generated room tone. The example guide identifies the supplied materials and how to replace the voice with a recording. [Kitchen pilot](examples/kitchen-series/README.md)
+
+The motion studio's Tallinn–Helsinki map includes public-domain Natural Earth land and city points, an original Kokoro narration and its measured timing. The standalone ChatGPT map skill includes a separate Natural Earth extract for the Strait of Gibraltar. Each ChatGPT package redistributes DM Sans with its original license. The mechanism examples use original procedural artwork and synthesized sounds. [Gulf data and source checksums](examples/motion-studio/gulf/geography.json) · [Strait data and sampling method](skills/chatgpt-map-studio/references/data.md) · [Natural Earth terms](https://www.naturalearthdata.com/about/terms-of-use/)
+
+The optional Anatomy Reveal initializer obtains Ann Nguyen's upstream scaffold at an explicit commit and retains the upstream notices in the initialized project. [Attribution and setup](docs/anatomy-reveal.md)

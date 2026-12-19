@@ -1,0 +1,32 @@
+{
+  "version":1, "width":640, "height":360, "duration":2, "fps":60,
+  "background":{"type":"linear","from":[0,0],"to":[640,360],"stops":[[0,"#102e35"],[1,"#0b1c25"]]},
+  "palette":{"rim":"#79958b","shadow":"#132d33","brass":"#e2b76d","teal":"#77b5ab"},
+  "symbols":{
+    "vane":{"type":"path","d":"M20 -11 C42 -39 82 -43 103 -26 C88 -8 68 -4 47 -3 L22 6 Z",
+      "fill":{"type":"linear","from":[20,-32],"to":[93,0],"stops":[[0,"#b2d2bd"],[0.58,"$teal"],[1,"#3b736c"]]},
+      "stroke":"#bad0b6","strokeWidth":1.2},
+    "bolt":{"type":"group","children":[
+      {"type":"circle","radius":5,"fill":"#658278"},{"type":"line","points":[[-2.5,1],[2.5,-1]],"stroke":"#183137","strokeWidth":1.4}]}
+  },
+  "layers":[
+    {"id":"housing","type":"group","x":320,"y":180,"children":[
+      {"type":"circle","radius":138,"fill":"#263f44","stroke":"$rim","strokeWidth":2},
+      {"type":"circle","radius":116,"fill":"$shadow","stroke":"#8b9c87","strokeWidth":2},
+      {"type":"circle","radius":108,"fill":null,"stroke":"#496361","strokeWidth":1},
+      {"type":"instance","symbol":"bolt","x":90,"y":90},
+      {"type":"instance","symbol":"bolt","x":-90,"y":90},
+      {"type":"instance","symbol":"bolt","x":90,"y":-90},
+      {"type":"instance","symbol":"bolt","x":-90,"y":-90}]},
+    {"id":"wheel","type":"group","x":320,"y":180,
+      "rotate":[{"at":0,"value":0},{"at":2,"value":360,"ease":"linear"}],
+      "children":[
+        {"type":"instance","symbol":"vane","rotate":0},{"type":"instance","symbol":"vane","rotate":60},
+        {"type":"instance","symbol":"vane","rotate":120},{"type":"instance","symbol":"vane","rotate":180},
+        {"type":"instance","symbol":"vane","rotate":240},{"type":"instance","symbol":"vane","rotate":300},
+        {"type":"circle","radius":26,"fill":"#65857a","stroke":"#acc1aa","strokeWidth":2},
+        {"type":"circle","radius":14,"fill":"#234244"},
+        {"id":"index","type":"circle","x":88,"y":-22,"radius":4,"fill":"$brass"}]},
+    {"id":"fixed-index","type":"path","x":320,"y":180,"d":"M120 -3 L132 -8 L132 2 Z","fill":"$brass"}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "land": "#f8f9fa",
+  "water": "#bcd9ed",
+  "shoreline": "#607d92",
+  "grid": "#476986",
+  "landLabel": "#263642",
+  "waterLabel": "#345b76",
+  "measurement": "#842447",
+  "halo": "#ffffff"
+}

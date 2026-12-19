@@ -6,6 +6,7 @@ import {validate} from './model.mjs';
 import {voiceSession,wav,pcm,phrases} from './speech.mjs';
 import {captions,subtitleText} from './subtitles.mjs';
 import {loadComponent,sizes} from './stage.mjs';
+import {studioMasterSize} from './render-size.mjs';
 import {plugins} from './extensions.mjs';
 import {encodeShot} from './video.mjs';
 import {ensureShot,publishBundle} from './integrity.mjs';
@@ -41,7 +42,8 @@ class EncodedAudioLevelError extends Error {
     this.levels=levels;
   }
 }
-export function verifyMovie(file,expected) {
+export function verifyMovie(file,expected,checkpoint) {
+  checkpoint?.();
   const info=probe(file), video=info.streams.find(t=>t.codec_type==='video'),audio=info.streams.find(t=>t.codec_type==='audio');
   if(!video||!audio||info.streams.length!==2)throw Error('Expected one video stream and one audio stream');
   const ratio=value=>{const [n,d]=String(value).split('/').map(Number);return n/d;};
@@ -53,12 +55,15 @@ export function verifyMovie(file,expected) {
   if(!Number.isFinite(nominal)||!Number.isFinite(average)||Math.abs(nominal-expected.fps)>.01||Math.abs(average-expected.fps)>.01)throw Error('Wrong encoded frame rate');
   if(!Number.isFinite(pictureSeconds)||!Number.isFinite(audioSeconds)||Math.abs(pictureSeconds-seconds)>.5/expected.fps||Math.abs(audioSeconds-seconds)>1/expected.fps+.025)throw Error('Audio/video duration mismatch');
   for(const stream of [video,audio])if(!Number.isFinite(Number(stream.start_time))||Math.abs(Number(stream.start_time))>1/expected.fps)throw Error('Unexpected stream start time');
+  checkpoint?.();
   ff(['-xerror','-threads','4','-i',file,'-map','0:v:0','-map','0:a:0','-f','null','-']);
+  checkpoint?.();
   const m=measure(file);
+  checkpoint?.();
   if(!Number.isFinite(m.integratedLUFS)||!Number.isFinite(m.truePeakDBTP)||m.truePeakDBTP>maxTruePeak||Math.abs(m.integratedLUFS-targetIntegrated)>allowedLoudnessError)throw new EncodedAudioLevelError(m);
   return {...expected,seconds:Number(video.duration),audioSeconds:Number(audio.duration),codec:video.codec_name,...m,fullDecode:true};
 }
-function masterMovie({movie,list,narration,levels,title,expected}) {
+function masterMovie({movie,picture,narration,levels,title,expected,onProgress,checkpoint}) {
   const {frames,fps}=expected;
   let attenuation=0,ceiling=-2;
   const corrections=[];
@@ -68,9 +73,12 @@ function masterMovie({movie,list,narration,levels,title,expected}) {
       ':measured_thresh='+levels.threshold+':offset='+levels.offset+
       ',aresample=48000,apad,atrim=end_sample='+Math.round(frames/fps*48000)+',asetpts=N/SR/TB'+
       (attenuation?',volume=-'+attenuation+'dB':'');
-    ff(['-f','concat','-safe','0','-i',list,'-i',narration,'-map','0:v','-map','1:a','-c:v','copy','-af',filter,'-ar','48000','-c:a','aac','-b:a','160k','-metadata','title='+title,'-movflags','+faststart',movie]);
+    onProgress?.({phase:'encoding',message:corrections.length?'Correcting audio peaks':'Combining picture and sound'});
+    checkpoint?.();
+    ff([...picture,'-i',narration,'-map','0:v','-map','1:a','-c:v','copy','-af',filter,'-ar','48000','-c:a','aac','-b:a','160k','-metadata','title='+title,'-movflags','+faststart',movie]);
+    onProgress?.({phase:'verifying',message:'Checking the encoded film and audio levels'});
     try {
-      const qc=verifyMovie(movie,expected);
+      const qc=verifyMovie(movie,expected,checkpoint);
       if(corrections.length)qc.audioRemaster=corrections;
       return qc;
     }catch(error) {
@@ -91,10 +99,24 @@ function masterMovie({movie,list,narration,levels,title,expected}) {
     }
   }
 }
-export async function render({channel,e,brand,profile='review',subs='sidecar',cache,out,recordings,voiceWorker,quiet=false,trackDefinitions=false}) {
+export async function render({channel,e,brand,profile='review',subs='sidecar',cache,out,recordings,voiceWorker,
+  quiet=false,trackDefinitions=false,onProgress,checkpoint,inputs=inputFiles(channel)}) {
+  checkpoint?.();
+  onProgress?.({phase:'preparing',message:'Checking render settings and components'});
   validate(e,channel);
   if(!['master','review'].includes(profile)||!['none','sidecar','burn','both'].includes(subs)) throw Error('Choose master/review and none/sidecar/burn/both');
-  const fps=profile==='master'?60:30, [width,height]=sizes(e.format,profile);
+  const fps=profile==='master'?60:30;
+  const [width,height]=(profile==='master'&&studioMasterSize(e)) || sizes(e.format,profile);
+  // The stage, media overlays and captions share a 16:9 or 9:16 canvas.
+  // Draw at the smallest even, exact-aspect size that covers the fitted image.
+  const [x,y]=e.format==='short'?[9,16]:[16,9];
+  const scale=2*Math.ceil(Math.min(width/x,height/y)/2);
+  const canvasWidth=x*scale, canvasHeight=y*scale;
+  // Proofs carry a visible label. Keep ordinary non-Studio shot keys stable.
+  const pictureContext=(e.proofOf||e.studio?.schema===1)?[Boolean(e.proofOf)]:[];
+  // A stage plug-in receives the whole episode (including title and question).
+  // Its picture can change even if the individual shot stayed the same.
+  if(e.studio?.schema===1 && brand.plugins?.stage?.[brand.stage])pictureContext.push(e);
   const burn=['burn','both'].includes(subs), side=['sidecar','both'].includes(subs);
   const runtime=inputFiles(ROOT);
   for(const module of ['motion','stage','video','extensions','webplate'])moduleHash(join(ROOT,'src',module+'.mjs'),runtime);
@@ -108,7 +130,7 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
   const session=voiceSession({cache:join(cache,'voice'),brand,recordings,workerConfig:voiceWorker});
   const tmp=mkdtempSync(join(folder,'.build-'));
   try{
-    const inputs=inputFiles(channel), moduleKeys=new Map();
+    const moduleKeys=new Map();
     if(trackDefinitions){inputs.watchJSON(join(channel,'episodes',e.id+'.json'),e);inputs.watchJSON(join(channel,'brand.json'),brand);}
     const paintedBrand=stageBrand(channel,brand,inputs);
     const checkInputs=()=>{runtime.check();inputs.check();};
@@ -116,10 +138,15 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
     const extKey=digest(...pluginFiles.map(f=>moduleHash(inside(channel,f),inputs)));
     const soundtrack=[], subsAll=[], timeline=[], pictures=[], keys=[], archivedTiming=[];
     const samplesPerFrame=24000/fps; let total=0;
+    const shotsReady=completed=>onProgress?.({phase:'shots',unit:'shots',completed,total:e.shots.length,
+      message:completed===e.shots.length?'Shots ready':'Preparing shots and narration'});
+    shotsReady(0);
     for(const [index,original] of e.shots.entries()) {
+      checkpoint?.();
       const shot={...original};
       delete shot.resolvedActions;
       const voice=await session.cue(e,shot), lead=shot.lead??.12, hold=shot.hold??.45;
+      checkpoint?.();
       if(shot.motionAt){
         const {sentence,edge='start',offset=0}=shot.motionAt;
         const span=measuredSentences(shot,voice,phrases(shot.voice))[sentence-1];
@@ -159,16 +186,23 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
       }
       const componentKey=external?shot.component:moduleKeys.get(shot.component);
       const assetKey=inputs.digestFiles((shot.params?.dependencies||[]).map(f=>inside(channel,f)));
-      const key=digest(pictureCore,componentKey,extKey,assetKey,paintedBrand,e.format,e.shots.length,shot,index,shot.refs.map(k=>e.sources.find(s=>s.id===k).title),width,height,fps,frames,burn?cues:null,mediaKey);
+      const key=digest(pictureCore,componentKey,extKey,assetKey,paintedBrand,e.format,e.shots.length,shot,index,shot.refs.map(k=>e.sources.find(s=>s.id===k).title),width,height,fps,frames,burn?cues:null,mediaKey,...pictureContext);
       const output=join(shotCache,key+'.mp4');
       if(!quiet) process.stderr.write(e.id+'  '+(index+1)+'/'+e.shots.length+'  '+shot.heading+'\n');
       const draw=await loadComponent(channel,brand,shot.component);
-      await ensureShot({output,channel,brand:paintedBrand,e,shot,index,draw,width,height,fps,profile,frames,cues,burn,plugins:await plugins(channel,brand,shot)},async options=>{await encodeShot(options);checkInputs();});
+      const onFrames=onProgress && ((completed,total)=>onProgress({
+        phase:'drawing',unit:'frames',completed,total,
+        message:'Drawing shot '+(index+1)+' of '+e.shots.length+' · '+shot.id,
+      }));
+      await ensureShot({output,channel,brand:paintedBrand,e,shot,index,draw,width:canvasWidth,height:canvasHeight,
+        fps,profile,frames,cues,burn,onFrames,checkpoint,plugins:await plugins(channel,brand,shot)},
+      async options=>{await encodeShot(options);checkInputs();});
       const directed = shot.resolvedActions ? {objects:shot.objects ?? {},actions:shot.resolvedActions.map(event => ({
         ...event,filmStartFrame:total+event.startFrame,filmEndFrame:total+event.endFrame
       }))} : {};
       timeline.push({id:shot.id,startFrame:total,frames,...directed,motionStart:total/fps+(shot.motionStart||0),voiceStart:total/fps+lead,voiceEnd:total/fps+lead+raw/24000,heading:shot.heading,direction:shot.direction,component:shot.component,refs:shot.refs});
       pictures.push(output);keys.push(key);total+=frames;
+      shotsReady(index+1);
     }
     if(e.format==='short' && total/fps>180) throw Error('Portrait short exceeds three minutes: '+e.id);
     const bytes=Buffer.concat(soundtrack), narration=join(tmp,'narration.wav');
@@ -178,17 +212,33 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
     const hash=digest(e,brand,profile,subs,narrationMode,projectHashes,keys,digest(bytes),subsAll,archivedTiming,readFileSync(new URL(import.meta.url))).slice(0,20);
     const expected={profile,subtitleMode:subs};
     checkInputs();
+    onProgress?.({phase:'checking-cache',message:'Looking for a matching verified render'});
+    checkpoint?.();
     const reusable=await publishBundle({folder,input:hash,expected,checkInputs});
+    checkpoint?.();
     if(reusable)return reusable;
+    onProgress?.({phase:'assembling',message:'Assembling shots and measuring narration'});
     // All concat paths are generated hex keys; a workspace directory may contain quotes.
     const quote=p=>"'"+p.replaceAll("'","'\\''")+"'";
     const list=join(tmp,'shots.ffconcat');
     write(list,'ffconcat version 1.0\n'+pictures.map(p=>'file '+quote(p)).join('\n')+'\n');
     const levels=measure(narration);
+    checkpoint?.();
     if(!Number.isFinite(levels.integratedLUFS)) throw Error('Narration is silent');
     const movie=join(tmp,'film.mp4');
-    const qc=masterMovie({movie,list,narration,levels,title:e.title,expected:{width,height,fps,frames:total}});
+    let picture=['-f','concat','-safe','0','-i',list];
+    const fitted=join(tmp,'fitted.mp4');
+    if(canvasWidth!==width||canvasHeight!==height){
+      // Fit once, before any AAC correction passes. Ordinary masters and
+      // review cuts keep the original stream-copy path.
+      const filter=`scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,format=yuv444p,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p`;
+      ff([...picture,'-an','-filter_threads','2','-vf',filter,'-c:v','libx264','-preset','ultrafast','-crf','15','-threads','4',fitted]);
+      picture=['-i',fitted];
+    }
+    const qc=masterMovie({movie,picture,narration,levels,title:e.title,expected:{width,height,fps,frames:total},onProgress,checkpoint});
+    if(exists(fitted))rmSync(fitted);
     rmSync(list);
+    onProgress?.({phase:'packaging',message:'Saving the poster, timeline and project files'});
     ff(['-ss',String(Math.min(1,total/fps/2)),'-i',movie,'-frames:v','1',join(tmp,'poster.png')]);
     if(side) {write(join(tmp,'captions.srt'),subtitleText(subsAll));write(join(tmp,'captions.vtt'),subtitleText(subsAll,true));}
     write(join(tmp,'script.md'),'# '+e.title+'\n\n'+e.shots.map(s=>s.voice).join('\n\n')+'\n');
@@ -198,11 +248,17 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
     write(join(tmp,'timeline.json'),{fps,revision:hash,shots:timeline,captions:subsAll});
     write(join(tmp,'qc.json'),{revision:hash,inputDigest:hash,runtimeSources,profile,subtitleMode:subs,editorialStatus:'review-cut',narration:narrationMode,...qc});
     const source=join(tmp,'project');write(join(source,'brand.json'),brand);write(join(source,'episodes',e.id+'.json'),e);
-    for(const dir of brand.modules)cpSync(inside(channel,dir),inside(source,dir),{recursive:true,dereference:true});
+    for(const dir of brand.modules){
+      checkpoint?.();
+      cpSync(inside(channel,dir),inside(source,dir),{recursive:true,dereference:true});
+    }
     for(const path of Object.keys(projectHashes)){
+      checkpoint?.();
       const file=path.slice('project/'.length),dest=inside(source,file);
       if(!exists(dest)){mkdirSync(dirname(dest),{recursive:true});cpSync(inside(channel,file),dest,{dereference:true});}
     }
+    onProgress?.({phase:'verifying',message:'Verifying and saving the render bundle'});
+    checkpoint?.();
     return await publishBundle({folder,input:hash,tmp,expected,checkInputs,projectHashes});
   }finally{session.close();rmSync(tmp,{recursive:true,force:true});}
 }
