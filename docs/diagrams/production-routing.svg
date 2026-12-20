@@ -3,8 +3,8 @@
   font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#f6f5ee">
   <title id="title">How Folio brings a film together</title>
   <desc id="description">A person, command or configured agent takes a stage. Model APIs help with writing.
-    Voice takes, separate audio tracks and pictures meet at assembly. Folio has Blender and HyperFrames
-    adapters. Remotion, Three.js and Manim need exported media or your own code. A person can request
+    Voice takes, separate audio tracks and pictures meet at assembly. Folio has Blender, Remotion and HyperFrames
+    adapters. Three.js and Manim need exported media or your own code. A person can request
     revisions before preparing the cover and local delivery.</desc>
   <style>
     .head {font-size:25px;font-weight:650;letter-spacing:-.6px}
@@ -73,15 +73,16 @@
     <text x="105" y="151">Writing models</text>
     <text x="105" y="239">Voice</text>
     <text x="105" y="327">Sound mix</text>
-    <text x="105" y="415">Picture renderers</text>
+    <text x="105" y="407">Picture renderers</text>
     <text x="105" y="503">File or custom code</text>
   </g>
   <g class="detail">
     <text x="105" y="179">GPT · Claude · Gemini</text>
     <text x="105" y="267">Takes · Kokoro · ElevenLabs</text>
     <text x="105" y="355">Dialogue · effects · music</text>
-    <text x="105" y="443">Folio · Blender · HyperFrames</text>
-    <text x="105" y="531">Remotion · Three.js · Manim</text>
+    <text x="105" y="432">Folio · Blender</text>
+    <text x="105" y="454">HyperFrames · Remotion</text>
+    <text x="105" y="531">Three.js · Manim</text>
   </g>
   <g stroke="#191922" stroke-width="2.5" stroke-linejoin="round">
     <!-- Choices for one writing assignment. -->

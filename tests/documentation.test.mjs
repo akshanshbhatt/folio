@@ -30,9 +30,9 @@ test('the production diagrams are self-contained and name the renderer exampleâ€
     assert.doesNotMatch(svg, /<(?:script|image|foreignObject)\b|href="(?!#)|url\((?!#)/i);
   }
   const routing = readFileSync(join(ROOT, 'docs/diagrams/production-routing.svg'), 'utf8');
-  const {stages} = json(join(ROOT, 'examples/renderers/workflow.json'));
+  const stages = ['workflow.json', 'remotion.json'].flatMap(file => json(join(ROOT, 'examples/renderers', file)).stages);
   const renderers = stages.filter(s => s.inputs.cues?.stage === 'timing').map(s => s.owner.command.at(-1));
-  for (const [name, label] of [['native', 'Folio'], ['blender', 'Blender'], ['hyperframes', 'HyperFrames']]) {
+  for (const [name, label] of [['native', 'Folio'], ['blender', 'Blender'], ['hyperframes', 'HyperFrames'], ['remotion', 'Remotion']]) {
     assert.ok(renderers.includes(name), `Missing example for ${name}`);
     assert.ok(routing.includes(label), `Missing renderer ${label}`);
   }

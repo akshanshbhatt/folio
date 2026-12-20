@@ -22,6 +22,8 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Production tools and examples
 
+- The optional [Remotion adapter](docs/renderers.md#set-up-remotion) renders a named React composition from declared assets, props and measured cues. The [example](examples/renderers/remotion.json) combines a verified silent plate with narration and captions.
+
 - [Motion and maps](docs/motion-studio.md) add editable scenes, camera and animation tracks, geographic data, native workflow plates, a tool catalog and decoded movie checks. The [map starter](docs/map-studio.md) includes a narrated Gulf of Finland study.
 - [Mixing](docs/sound-mix.md), [word-level captions](docs/word-captions.md) and an [optional ElevenLabs voice worker](docs/voice.md#connect-elevenlabs) extend the sound and text tools. The interview editor uses an integral frame clock and brand-aware waveform markers.
 - Briefs carry channel colors and an optional viewer plan. The starter uses a grayscale palette. Existing productions can keep their own theme.

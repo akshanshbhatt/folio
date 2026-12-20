@@ -28,6 +28,7 @@ Check the skip count and reasons in the test output.
 
 - Browser tests use `playwright-core`. Folio checks common macOS and Linux browser locations. Set `FOLIO_BROWSER` to the full path of a local Chrome or Chromium executable if needed. Playback tests need H.264 and AAC support.
 - The optional [renderer tests](docs/renderers.md) use `FOLIO_HYPERFRAMES_BIN` and `FOLIO_BLENDER_BIN` for the respective executables. HyperFrames also needs its supported Chromium runtime. Set both variables to exercise the full handoff with `node --test tests/adapters.test.mjs tests/performance-handoff.test.mjs`.
+- The [Remotion tests](docs/renderers.md#set-up-remotion) need `FOLIO_REMOTION_ROOT` pointing to a prepared installation, including a browser. Run `node --test tests/remotion.test.mjs` to verify the React example, props and cue timing.
 
 For a manual [Studio revision](docs/studio.md#try-a-real-revision), create a disposable project. Reuse the printed directory to reopen it with `studio serve`.
 

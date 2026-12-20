@@ -1,12 +1,12 @@
 # External visual renderers
 
-Folio can send an authored scene to HyperFrames or Blender and use its rendered MP4 as the picture in a narrated shot. The native vector renderer shares that same shot clock. An import adapter accepts a local movie or still from a camera, drawing program, or video generator. Folio can also use a compatible local media file directly in a `media` shot.
+Folio can send an authored scene to Remotion, HyperFrames or Blender and use its rendered MP4 as the picture in a narrated shot. The native vector renderer shares that same shot clock. An import adapter accepts a local movie or still from a camera, drawing program, or video generator. Folio can also use a compatible local media file directly in a `media` shot.
 
 [Compare Folio, Remotion and HyperFrames](renderer-comparison.md) · [Choose models, voice, sound and picture tools separately](production.md#choose-a-backend)
 
 ## Run a renderer workflow
 
-The example lights a contact in HTML and moves a mechanical slider in Blender. Its timing stage resolves a phrase in the supplied performance against its alignment. The native example draws a signal moving along a rail. All three renderers read that one shot clock. The final edit stages combine the selected picture with the performance and captions. From the repository root, run the stage you want.
+The example lights a contact in HTML and moves a mechanical slider in Blender. Its timing stage resolves a phrase in the supplied performance against its alignment. The native example draws a signal moving along a rail. All three renderers read that one shot clock. The [Remotion workflow](#set-up-remotion) reads the same performance in a separate run. The final edit stages combine the selected picture with the performance and captions. From the repository root, run the stage you want.
 
 ```sh
 node src/cli.mjs workflow run examples/renderers/workflow.json --stage native-cut
@@ -23,11 +23,53 @@ All adapters use FFmpeg and FFprobe on the local PATH. Install the optional tool
 | Scene | Local renderer | Adapter command |
 | --- | --- | --- |
 | [Native vector scene](motion-scene.md#use-a-native-scene-in-a-workflow) | Folio with its installed Node dependencies | `folio-visual native` |
+| React composition | [Remotion](#set-up-remotion) with React and a local browser | `folio-visual remotion` |
 | HTML composition | HyperFrames CLI and its supported headless Chromium runtime | `folio-visual hyperframes` |
 | Blender project or scene-building script | Blender executable | `folio-visual blender` |
 | Existing movie or still image | FFmpeg | `folio-visual import` |
 
 The integration tests have run with HyperFrames **0.9.97** and Blender versions **4.5.11 LTS** and **5.3.1**. To pin the HTML renderer locally, install `hyperframes@0.9.97` in your tool directory and set `FOLIO_HYPERFRAMES_BIN` to its executable. `FOLIO_BLENDER_BIN` can point at the binary inside an installed Blender app. You can also specify `settings.executable` for either renderer. Each call runs a local CLI. Use local composition assets to keep the render self-contained. The example needs no account, remote script, or stock image. [HyperFrames CLI](https://hyperframes.heygen.com/packages/cli) · [Blender background rendering](https://docs.blender.org/manual/en/latest/advanced/command_line/render.html)
+
+## Set up Remotion
+
+Remotion is optional. The [React example](../examples/renderers/remotion.json) runs separately so the original workflow still works with its existing tools. The following commands install a matching set of packages and the Remotion browser outside the Folio checkout. For an existing installation, point `FOLIO_REMOTION_ROOT` at the directory containing its `node_modules` instead.
+
+```sh
+export FOLIO_REMOTION_ROOT="$HOME/.local/share/folio/remotion"
+mkdir -p "$FOLIO_REMOTION_ROOT"
+(
+  cd "$FOLIO_REMOTION_ROOT" &&
+  npm init -y &&
+  npm install --save-exact remotion@4.0.550 @remotion/renderer@4.0.550 @remotion/bundler@4.0.550 react@19 react-dom@19 &&
+  node -e "require('@remotion/renderer').ensureBrowser().then(console.log)"
+)
+```
+
+The adapter checks the configured root first. Without that variable it uses a checkout installation if present, then the default directory above. It never installs packages or a browser during a render. To choose an existing compatible browser, set `FOLIO_REMOTION_BROWSER_BIN` to its executable. Use only trusted code and assets. An entry point can import code and request network resources.
+
+Check [Remotion’s license](https://www.remotion.dev/docs/license/faq) for your use. Supply a key when applicable through `REMOTION_PRIVATE_LICENSE_KEY` in the operator’s environment. Keep it out of project files. The adapter uses production mode by default. The following [development render](https://www.remotion.dev/docs/telemetry) uses the supplied recording and writes a local MP4, captions and timeline.
+
+```sh
+FOLIO_REMOTION_TEST=1 node src/cli.mjs workflow run examples/renderers/remotion.json --stage remotion-cut
+```
+
+Find the voiced movie in the last stage’s `artifacts.movie.path`. The [React contact](../examples/renderers/pulse.jsx) lights up on frames 6 through 17 at 24 fps, just like the [HTML version](../examples/renderers/pulse.html). Run `node --test tests/remotion.test.mjs` with `FOLIO_REMOTION_ROOT` set to exercise the optional integration.
+
+### Pass a React composition to a stage
+
+| Field | Value |
+| --- | --- |
+| `inputs.composition` | A trusted `.jsx`, `.tsx`, `.js` or `.ts` entry calling `registerRoot()`. Folio stages it as `index` with the original extension. |
+| `settings.compositionId` | The exact registered composition ID. |
+| `inputs.props` | Optional JSON object file. Folio reserves the top-level `folio` property. |
+| `inputs.cues`, `settings.shot` | A timeline and the ID of one shot. Required to synchronize the composition with that take. |
+| `settings.assets` | Map declared input roles to relative destinations. For example, map a stylesheet to `art/style.css` for a relative import or an image to `public/photo.png` for `staticFile('photo.png')`. |
+| `settings.width`, `settings.height`, `settings.fps` | Optional expected dimensions in even pixels and expected frame rate. The shot clock takes precedence and conflicting rates fail. |
+| `outputs.video` | A new MP4 path. The adapter mutes composition audio. Mix sound in the edit stage. |
+
+The composition receives the supplied props plus `folio`. With cues this includes `id`, `fps`, `frames`, `duration`, `startFrame`, `objects` and `actions`. Width, height and motion settings are included when supplied. Use [calculateMetadata](https://www.remotion.dev/docs/calculate-metadata) to set `durationInFrames`, frame rate and dimensions. Use `useCurrentFrame()` to evaluate actions in shot-local frames, including `startFrame` and excluding `endFrame`.
+
+The adapter checks composition metadata before rendering and verifies the encoded stream afterward. A missing runtime, wrong composition or timing mismatch fails the stage. Fix the issue and run it again. Bump the workflow owner’s `version` when changing the installed toolchain so the workflow refreshes its cached output.
 
 ## Use an adapter on its own
 
@@ -45,7 +87,7 @@ A workflow command passes a JSON request over stdin. From a terminal, `--request
 folio-visual hyperframes --request contacts-request.json
 ```
 
-In a checkout you can substitute `node adapters/visual.mjs` for `folio-visual`. All four adapters verify stream dimensions and duration before publishing. An existing standalone output is preserved. Workflow runs use fresh output paths for new revisions.
+In a checkout you can substitute `node adapters/visual.mjs` for `folio-visual`. The adapters inspect the returned stream before publishing. An existing standalone output is preserved. Workflow runs use fresh output paths for new revisions.
 
 ## Hand off measured action times
 

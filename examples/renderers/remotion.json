@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "id": "react-contacts",
+  "stages": [
+    {
+      "id": "timing",
+      "useBrand": false,
+      "inputs": {"direction": "direction.json", "alignment": "alignment.json", "take": "performance.wav"},
+      "owner": {
+        "type": "command", "command": ["node", "../../tools/workflow/cue-sheet.mjs"],
+        "version": "1", "settings": {"fps": 24, "size": [320, 180]}
+      },
+      "outputs": {
+        "cues": {"path": "timing.json", "validate": "json"},
+        "edl": {"path": "edit.json", "validate": "json"}
+      }
+    },
+    {
+      "id": "contacts",
+      "needs": ["timing"],
+      "inputs": {"composition": "pulse.jsx", "cues": {"stage": "timing", "output": "cues"}},
+      "owner": {
+        "type": "command", "command": ["node", "../../adapters/visual.mjs", "remotion"],
+        "version": "1", "settings": {"compositionId": "FolioPulse", "shot": "contacts", "width": 320, "height": 180}
+      },
+      "outputs": {"video": "plates/contacts.mp4"}
+    },
+    {
+      "id": "remotion-cut",
+      "needs": ["timing", "contacts"],
+      "inputs": {
+        "edl": {"stage": "timing", "output": "edl"},
+        "plate": {"stage": "contacts", "output": "video"},
+        "performance": "performance.wav"
+      },
+      "owner": {"type": "command", "command": ["python3", "../../tools/workflow/edit.py"], "version": "2"},
+      "outputs": {
+        "movie": {"path": "remotion-cut.mp4"},
+        "captions": {"path": "captions.vtt"},
+        "timeline": {"path": "timeline.json", "validate": "json"}
+      }
+    }
+  ]
+}

@@ -4,7 +4,7 @@ import {copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync
 import {dirname, extname, isAbsolute, join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const roles = {native: 'scene', hyperframes: 'composition', blender: 'scene', import: 'media'};
+const roles = {native: 'scene', hyperframes: 'composition', remotion: 'composition', blender: 'scene', import: 'media'};
 const adapterDir = dirname(fileURLToPath(import.meta.url));
 
 function run(command, args, options = {}) {
@@ -34,7 +34,7 @@ function inputFile(request, role, base) {
   return path;
 }
 
-function readCues(request, base) {
+function readCues(request, base, kind) {
   if (!request.inputs?.cues) return null;
   const timeline = JSON.parse(readFileSync(inputFile(request, 'cues', base), 'utf8'));
   const shots = timeline.shots?.filter(s => !request.settings?.shot || s.id === request.settings.shot);
@@ -60,8 +60,17 @@ function readCues(request, base) {
     }
     return {...event, ...bounds};
   });
-  return {id: shot.id, fps: timeline.fps, frames: shot.frames, duration: shot.frames / timeline.fps,
+  const resolved = {id: shot.id, fps: timeline.fps, frames: shot.frames, duration: shot.frames / timeline.fps,
     objects: shot.objects ?? {}, actions};
+  if (kind === 'remotion') {
+    resolved.startFrame = offset;
+    for (const key of ['motionStart', 'motion']) {
+      if (shot[key] === undefined) continue;
+      if (!Number.isFinite(shot[key]) || shot[key] < 0) throw Error('Invalid shot ' + key);
+      resolved[key] = shot[key];
+    }
+  }
+  return resolved;
 }
 
 // Only expand numeric cue tokens. Leave all other HTML, including JS templates, intact.
@@ -151,12 +160,12 @@ function importMedia({source, settings, output, cues}) {
 async function main() {
   const [kind, flag, filename, ...extra] = process.argv.slice(2);
   if (kind === '--help' || kind === '-h') {
-    console.log('Usage: folio-visual native|hyperframes|blender|import [--request FILE.json]\n' +
+    console.log('Usage: folio-visual native|hyperframes|remotion|blender|import [--request FILE.json]\n' +
       'Read a workflow request from stdin or a file. Set outputs.video to a new MP4 path.');
     return;
   }
   if (!Object.hasOwn(roles, kind) || extra.length || (flag !== undefined && (flag !== '--request' || !filename)))
-    throw Error('Usage: visual.mjs native|hyperframes|blender|import [--request FILE.json]');
+    throw Error('Usage: visual.mjs native|hyperframes|remotion|blender|import [--request FILE.json]');
   const base = filename ? dirname(resolve(filename)) : process.cwd();
   const request = JSON.parse(readFileSync(filename ? resolve(filename) : 0, 'utf8'));
   const settings = request.settings ?? {};
@@ -169,7 +178,7 @@ async function main() {
     if (settings[key] !== undefined && (!Number.isFinite(settings[key]) || (key === 'start' ? settings[key] < 0 : settings[key] <= 0)))
       throw Error('Invalid ' + key);
   }
-  const cues = readCues(request, base);
+  const cues = readCues(request, base, kind);
   if (cues && settings.fps && settings.fps !== cues.fps) throw Error('Output fps must match the selected timeline');
   mkdirSync(dirname(dest), {recursive: true});
   const root = mkdtempSync(join(dirname(dest), '.visual-'));
@@ -177,7 +186,13 @@ async function main() {
     const project = join(root, 'project'), output = join(root, 'plate.mp4');
     mkdirSync(project);
     const ctx = {request, source, base, root, project, output, settings, cues};
-    if (kind === 'native') {
+    let composition;
+    if (kind === 'remotion') {
+      const {remotion} = await import('./remotion.mjs');
+      stageAssets(request, base, project);
+      const props = Object.hasOwn(request.inputs, 'props') ? inputFile(request, 'props', base) : null;
+      composition = await remotion(ctx, props);
+    } else if (kind === 'native') {
       stageAssets(request, base, project);
       const {nativeMotion} = await import('./native-motion.mjs');
       await nativeMotion(ctx);
@@ -186,6 +201,15 @@ async function main() {
     }
     const media = probe(output);
     if (!(Number(media.duration) > 0)) throw Error('Render produced an empty plate');
+    if (kind === 'remotion') {
+      const [n, d] = media.avg_frame_rate.split('/').map(Number);
+      if (media.width !== composition.width || media.height !== composition.height ||
+          Number(media.nb_frames) !== composition.durationInFrames || !(Math.abs(n / d - composition.fps) < .001))
+        throw Error('Remotion output differs from the selected composition dimensions or timing');
+      const audio = run('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index',
+        '-of', 'csv=p=0', output], {capture: true});
+      if (audio.trim()) throw Error('Remotion must render a silent plate');
+    }
     if (kind === 'import' && settings.duration !== undefined) {
       const [n, d] = media.avg_frame_rate.split('/').map(Number);
       if (Math.abs(Number(media.duration) - settings.duration) > d / n + 1e-6)

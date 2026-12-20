@@ -6,7 +6,7 @@ A creator has a week to make the next episode. The writer changes a line, a voic
 
 [Choose a backend](#choose-a-backend) · [Follow a handoff](#follow-a-handoff) · [Trace an exception](#trace-an-exception) · [Compare Remotion and HyperFrames](renderer-comparison.md)
 
-![Folio production routing. The brief leads to a shot plan and an owner for each stage. Writing, voice, mixing and picture tools contribute separately to a cut. Remotion, Three.js and Manim need files or custom code. Review and revisions lead to a local package.](diagrams/production-routing.svg)
+![Folio production routing. The brief leads to a shot plan and an owner for each stage. Writing, voice, mixing and picture tools contribute separately to a cut. Three.js and Manim need files or custom code. Review and revisions lead to a local package.](diagrams/production-routing.svg)
 
 Solid lines show paths Folio ships, including adapters that need a separate installation or account. The dashed line shows examples that need an export or code of your own. This is a production plan across Folio’s tools. The Studio render button runs the [native pipeline](studio.md#render-from-saved-stages).
 
@@ -43,12 +43,12 @@ Take the job of writing a scene. **Writer** is the role. **Claude Code** is one 
 | Motion graphics, maps, diagrams | **Built in.** [Folio scenes](motion-studio.md), [maps](map-studio.md) and authored browser components. | Local scene data, named objects, camera tracks and cues. |
 | 3D scenes | **Bundled adapter.** [Blender](renderers.md#hand-off-measured-action-times) runs separately on a trusted scene or script. | The Blender source owns geometry, animation and lighting. The script can read Folio’s cue file. |
 | Timed HTML | **Bundled adapter.** The [HyperFrames CLI](renderers.md#run-a-renderer-workflow) renders HTML with declared assets. | The HTML project owns its elements. Folio can supply numeric cue times and frame boundaries. |
-| React compositions | **File or custom command.** Render in [Remotion](renderer-comparison.md#remotion-as-a-backend), then pass the result to Folio. | Keep JSX, assets and input props in the Remotion project. |
+| React compositions | **Bundled adapter.** The [Remotion adapter](renderers.md#set-up-remotion) renders a named composition with input props and measured cues. | Keep JSX, assets and input props in the Remotion project. |
 | Browser 3D | **Authored code or file.** A [Three.js](https://github.com/mrdoob/three.js) scene could run inside a [local web component](../src/webplate.mjs) with bundled dependencies and a time-driven `drawPlate()`, or supply a rendered clip. | Your scene code owns the camera and materials. The local web renderer blocks HTTP and HTTPS requests. |
 | Mathematical animation | **File or custom command.** Render a [Manim scene](https://docs.manim.community/en/stable/tutorials/quickstart.html) separately. | Keep the Python scene and data beside the render. |
 | Shot from a generator, editor or camera | **Import.** Supply a compatible [movie or still](renderers.md#bring-your-own-generated-media). Direct service calls need your own adapter. | Keep prompts, model settings, original assets and project files where possible. A movie alone exposes pixels. |
 
-There is no dedicated Remotion, Three.js or Manim adapter in this checkout. The visual import adapter makes a **silent** picture for assembly. To review an already mixed movie, [register the MP4](studio.md#bring-in-an-existing-workflow-or-render) directly. A scene manifest adds source links and stable scene IDs.
+There is no dedicated Three.js or Manim adapter in this checkout. The visual import adapter makes a **silent** picture for assembly. To review an already mixed movie, [register the MP4](studio.md#bring-in-an-existing-workflow-or-render) directly. A scene manifest adds source links and stable scene IDs.
 
 ## Follow a handoff
 

@@ -43,11 +43,9 @@ node src/cli.mjs workflow run "$w" --stage blender-cut
 
 ## Remotion as a backend
 
-**Today, bring an export or write a command.** Folio ships no Remotion renderer or Player integration. Keep the React source. Render the composition using the [Remotion CLI](https://www.remotion.dev/docs/cli/render) and [register the finished movie](interactive-review.md#review-your-own-mp4), or [import its picture](renderers.md#bring-your-own-generated-media) and mix the sound separately.
+**Working today with a separate installation.** The [Remotion adapter](renderers.md#set-up-remotion) stages the React entry point and declared assets. It passes the same props, including Folio’s resolved shot clock, to [`selectComposition()`](https://www.remotion.dev/docs/renderer/select-composition) and [`renderMedia()`](https://www.remotion.dev/docs/renderer/render-media). It checks dimensions, timing and a silent picture before accepting the result. The artist keeps the React source. Playback in Folio uses rendered movies. The Remotion Player and hosted rendering services remain separate.
 
-**Proposed adapter.** Start with one recurring title sequence. Declare the composition ID, pinned source bundle, assets, props, output size and cue file as stage inputs. Map Folio’s measured times to frame props. Resolve the composition with [`selectComposition()`](https://www.remotion.dev/docs/renderer/select-composition) and pass the same input props to [`renderMedia()`](https://www.remotion.dev/docs/renderer/render-media). Validate duration, frame count and dimensions before accepting the result. Record the renderer version and retain the source and props for the next edit.
-
-A timing check for this adapter would use the same 12 visible frames as the HTML light.
+The [React example](../examples/renderers/remotion.json) and HTML example illuminate the same contact for 12 frames. The [test](../tests/remotion.test.mjs) checks each decoded frame and the timing of the caption.
 
 | At 24 fps | Interval covering frames 6 through 17 |
 | --- | --- |
@@ -55,7 +53,7 @@ A timing check for this adapter would use the same 12 visible frames as the HTML
 | [HyperFrames 0.9.97 frame window](https://github.com/heygen-com/hyperframes/blob/v0.9.97/packages/producer/src/services/render/frameWindow.ts#L4-L47) | 0.25 s to 0.75 s, end excluded |
 | [Remotion render range](https://www.remotion.dev/docs/renderer/render-media#framerange) | `[6, 17]`, both endpoints included |
 
-These are equivalent time windows. Folio’s current HyperFrames path supplies the cue inside the full shot. Partial export and a Remotion round trip remain untested in Folio.
+These are equivalent time windows. Both adapters render the full shot. Folio supplies the cue within it. Neither adapter requests a partial export.
 
 ## What would prove the next step?
 
