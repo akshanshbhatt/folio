@@ -1,6 +1,7 @@
 import {join} from 'node:path';
 import {startReviewServer} from './review-server.mjs';
 import {ReviewError} from './review-engine.mjs';
+import {localPath, realFile} from './project-file.mjs';
 import {changeStudio, getStudio, openStudio, revision, studioContext, studioCutIndex} from './studio.mjs';
 import {registerStudioCut} from './studio-cuts.mjs';
 import {controlJob, jobHistory, jobService, jobSettings, jobSource, nextVersion, projectQueue} from './studio-jobs.mjs';
@@ -36,6 +37,31 @@ export async function startStudioServer(folder, port = 8766, options = {}) {
       const result = await registerStudioCut(root, video, {version:op.version,
         file:join(directory, 'cuts', op.name), expectedVersion:review?.active ?? null});
       return {version:result.version};
+    },
+    asset(videoId, rel) {
+      let clean;
+      try { clean = localPath(rel, 'Studio asset'); }
+      catch { throw new ReviewError('Unknown studio asset.', 404); }
+      if (!clean.startsWith('assets/') && !clean.startsWith('cuts/')) {
+        throw new ReviewError('Unknown studio asset.', 404);
+      }
+      let ctx;
+      try { ctx = studioContext(root, videoId); }
+      catch { throw new ReviewError('Unknown studio asset.', 404); }
+      const thumb = ctx.items.thumbnail?.current?.outputs.config ?? {};
+      const release = ctx.items.release?.current?.outputs.config ?? {};
+      // Stage configuration is editable. Never serve scripts or HTML at Studio's origin.
+      const allowed = (/\.(png|jpe?g|webp)$/i.test(clean) && [thumb.file, thumb.primary_cover, release.cover_file].includes(clean))
+        || (/\.mp4$/i.test(clean) && (release.master_file === clean || ctx.review?.versions.some(v => v.video_rel === clean)))
+        || (/\.srt$/i.test(clean) && release.captions_srt === clean)
+        || (/\.vtt$/i.test(clean) && release.captions_vtt === clean)
+        || (/\.json$/i.test(clean) && release.release_json === clean);
+      if (!allowed) throw new ReviewError('Unknown studio asset.', 404);
+      let file;
+      try { file = realFile(ctx.directory, clean); }
+      catch { throw new ReviewError('Studio asset not found.', 404); }
+      if (file !== join(ctx.directory, clean)) throw new ReviewError('Unknown studio asset.', 404);
+      return file;
     },
   };
   const result = await startReviewServer({storeDir, port, studio});

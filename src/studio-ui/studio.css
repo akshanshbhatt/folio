@@ -410,6 +410,42 @@ dialog code { margin-top:5px }
 .studio-cli a { text-decoration:underline; text-underline-offset:3px }
 .studio-cli .row { margin-top:10px; flex-wrap:wrap }
 .studio-cli select { width:auto; padding:7px 10px; font-size:13px }
+.upload-pack {
+  display:grid; gap:16px; margin-bottom:20px; padding:18px;
+  border:1px solid var(--line); border-radius:9px; background:var(--surface);
+}
+.upload-pack h3 { margin:0; font-size:16px }
+.upload-pack .row { flex-wrap:wrap }
+.upload-pack .ready-pill { color:var(--ok); border-color:#4b745d; background:#23352b }
+.upload-media { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start }
+.thumb-frame {
+  display:block; flex:0 0 auto; max-width:100%; border-radius:8px;
+  border:1px solid var(--line); background:#070708; padding:4px;
+}
+.thumb-frame img { display:block; max-width:min(240px,100%); max-height:360px; width:auto; height:auto; border-radius:6px }
+.thumb-preview .thumb-frame img { max-width:min(300px,100%); max-height:460px }
+.upload-media-meta { flex:1 1 220px; min-width:0; display:grid; gap:10px; align-content:start }
+.upload-media-meta .actions { flex-wrap:wrap }
+.upload-media-meta code { overflow-wrap:anywhere }
+.upload-files { display:flex; flex-wrap:wrap; gap:8px }
+.upload-file { justify-content:flex-start; text-align:left; gap:9px; padding:8px 12px; max-width:100% }
+.upload-file span { display:grid; gap:1px; min-width:0 }
+.upload-file b { font-size:13px; color:var(--text) }
+.upload-file small { font:11px var(--mono); color:var(--muted); text-transform:none; letter-spacing:0; overflow-wrap:anywhere }
+.upload-field { display:grid; gap:7px; border-top:1px solid var(--line); padding-top:13px; min-width:0 }
+.upload-field small { color:var(--muted); text-transform:uppercase; letter-spacing:.04em; font-size:11px; font-weight:600 }
+.upload-value {
+  padding:11px 13px; border-radius:7px; border:1px solid var(--line); background:#111214;
+  color:var(--text); font-size:14px; line-height:1.55; overflow-wrap:anywhere;
+}
+.upload-value.multiline { white-space:pre-wrap; max-height:240px; overflow-y:auto }
+.upload-variants { display:grid; gap:8px }
+.upload-variant {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;
+  padding:9px 12px; border-radius:7px; border:1px solid var(--line); background:#111214; font-size:14px;
+}
+.upload-variant span { flex:1 1 180px; min-width:0; overflow-wrap:anywhere }
+.copy-btn { padding:5px 10px; font-size:12px; min-height:30px }
 
 /* On smaller screens keep the current stage in view and scroll across stages. */
 @media (max-width:1080px) {

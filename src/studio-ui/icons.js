@@ -21,6 +21,7 @@ const paths = {
   review:'M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9Zm-2 5 6 4-6 4Z',
   thumbnail:'M3 4h18v16H3zm0 13 6-6 6 6m-2-2 3-3 5 5M17 8a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 1 1 2.4 0Z',
   release:'M4 15v5h16v-5M12 3v13M6 9l6-6 6 6',
+  download:'M4 15v5h16v-5M12 3v13M6 10l6 6 6-6',
   person:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 20c0-8 16-8 16 0',
   discussion:'M21 14a4 4 0 0 1-4 4H9l-5 3v-5a5 5 0 0 1-1-3V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4ZM8 9h8m-8 4h5',
   history:'M3 4v6h6M4 10a8.5 8.5 0 1 1 1.3 7M12 7v5l3 2',

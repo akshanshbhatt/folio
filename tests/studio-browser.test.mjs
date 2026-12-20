@@ -4,6 +4,7 @@ import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {ROOT, json} from '../src/common.mjs';
+import {stamp} from '../src/project-file.mjs';
 import {runReviewWorker} from '../src/studio-worker.mjs';
 import {inspectBundle} from '../src/integrity.mjs';
 import {createStudioDemo} from '../src/studio-demo.mjs';
@@ -37,6 +38,14 @@ test('Studio saves a sketch, submits a frame request and returns a rerendered pr
   });
   assert.deepEqual(samples, [255, 255, 255]);
   await page.getByRole('link', {name: original.video.title}).click();
+  // A native proof lives under renders/ and must never be advertised as a master.
+  await stage(/Release/);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('link', {name:/Active cut/}).click(),
+  ]);
+  assert.equal(download.suggestedFilename(), 'film.mp4');
+  assert.deepEqual(stamp(await download.path()), stamp(join(original.directory, original.items.assembly.current.outputs.config.video)));
   await stage(/Script/);
   assert.equal(await page.getByLabel('Script text').inputValue(), original.items.script.current.outputs.text);
 

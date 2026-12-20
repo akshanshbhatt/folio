@@ -100,6 +100,14 @@ Choose a title in **Videos** to open its production stages. For a registered cut
 - **Release** records planned title, description, tags and separate notes on assets, music and voice rights. The thumbnail stage holds direction and file references. People remain responsible for approvals, rights checks and publication.
 - **Assembly** and **Release** run [local jobs](#browser-jobs). Their **CLI** sections also let you copy commands. The render command includes the server's selected channel, episode and recordings where supplied, or the active bundle version when available. Check the paths and replace any placeholders before running it from the checkout. Reload Studio after a CLI render to see the active cut.
 
+## Prepare an upload package
+
+Save a video-relative path such as `assets/cover.png` in **Thumbnail** to preview and download your artwork. In **Release**, save the title, description, tags and pinned comment to get individual **Copy** buttons. The package shows the saved revision. Check the version and [delivery checks](#delivery-checks) before sharing anything.
+
+Studio links the registered active cut even when it is a review proof. To supply separate files, use the Release configuration fields `master_file` (MP4), `cover_file` (PNG, JPEG or WebP), `captions_srt`, `captions_vtt` and `release_json`. Put these files under the video's `assets/` or `cuts/` folder and use relative paths without symbolic links. A saved Thumbnail takes precedence over `cover_file`. Optional `ab_titles` accepts a list of title variants.
+
+These are local shortcuts. A supplied master path or `ready_to_upload` flag does not verify a master, change the delivery receipt or publish anything.
+
 ## Browser jobs
 
 ### Choose the render source

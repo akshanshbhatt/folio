@@ -6,7 +6,7 @@
 import {createServer} from 'node:http';
 import {randomBytes} from 'node:crypto';
 import {createReadStream, statSync} from 'node:fs';
-import {extname, join} from 'node:path';
+import {basename, extname, join} from 'node:path';
 import {URL} from 'node:url';
 import {ROOT} from './common.mjs';
 import {ReviewError, ReviewStore} from './review-engine.mjs';
@@ -55,7 +55,7 @@ function sendJson(res, status, data, headOnly = false) {
   else res.end(buf);
 }
 
-function sendFile(req, res, filePath, allowRanges = false) {
+function sendFile(req, res, filePath, allowRanges = false, downloadName = null) {
   const st = statSync(filePath);
   const total = st.size;
   const typ = MIME[extname(filePath).toLowerCase()] || 'application/octet-stream';
@@ -89,6 +89,10 @@ function sendFile(req, res, filePath, allowRanges = false) {
 
   res.statusCode = partial ? 206 : 200;
   setSecurityHeaders(res, typ, Math.max(0, end - start + 1));
+  if (downloadName) {
+    const safe = downloadName.replace(/[^A-Za-z0-9._-]/g, '_');
+    res.setHeader('Content-Disposition', `attachment; filename="${safe}"`);
+  }
   if (allowRanges) res.setHeader('Accept-Ranges', 'bytes');
   if (partial) res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
   if (req.method === 'HEAD' || total === 0) {
@@ -199,6 +203,12 @@ export function createReviewServer({storeDir = null, studio = null} = {}) {
         if (parts.length === 3 && parts[0] === 'api' && parts[1] === 'review') {
           const ver = url.searchParams.get('version') || null;
           return sendJson(res, 200, {...store.getState(parts[2], ver), token, ...(studio ? {studio:true} : {})}, isHead);
+        }
+        if (studio && parts.length === 2 && parts[0] === 'studio-asset') {
+          const rel = url.searchParams.get('path') || '';
+          const filePath = studio.asset(parts[1], rel);
+          const downloadName = url.searchParams.get('download') === '1' ? basename(filePath) : null;
+          return sendFile(req, res, filePath, true, downloadName);
         }
         if (parts.length === 2 && parts[0] === 'review-media') {
           const rel = url.searchParams.get('path') || '';

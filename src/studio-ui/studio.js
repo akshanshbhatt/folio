@@ -124,6 +124,7 @@ function editVideo(v = {}, suggestedTitle = '') {
 const dateKey = d => [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 const duration = seconds => [Math.floor(seconds/60), String(Math.floor(seconds%60)).padStart(2,'0')].join(':');
 const media = (id, cut) => '/review-media/' + id + '?path=' + encodeURIComponent(cut.video_rel);
+const assetUrl = (id, rel, download = false) => '/studio-asset/' + encodeURIComponent(id) + '?path=' + encodeURIComponent(rel) + (download ? '&download=1' : '');
 const newButton = `<button class="primary" id="new" aria-label="＋ New video">${icon('plus')} New video</button>`;
 function calendar(month = new Date()) {
   const y = month.getFullYear(), m = month.getMonth(), today = dateKey(new Date());
@@ -326,13 +327,14 @@ function direction() {
   const current = ctx.items[target]?.current;
   const config = {...current?.outputs.config};
   const custom = scene ? {identity:'Visual identity and on-screen details', recipe:'Recreation steps, camera, light and render settings'}
-    : target === 'release' ? {title:'Release title', description:'Description', tags:'Tags', assets:'Artwork and footage rights', music:'Music rights', voices:'Voice permissions'}
+    : target === 'thumbnail' ? {file:'Thumbnail artwork path (under assets/)'}
+    : target === 'release' ? {title:'Release title', description:'Description', tags:'Tags', pinned_comment:'Pinned comment', assets:'Artwork and footage rights', music:'Music rights', voices:'Voice permissions'}
     : target === 'audio' ? {provider:'Provider or recording', sync:'Timing, caption and sync checks'} : {};
   let markup = '';
   for (const [k,label] of Object.entries(custom)) {
     if (typeof config[k] !== 'string' && config[k] != null) continue;
     const value = config[k] ?? (k === 'provider' ? (ctx.video.voice || home.project.voice) : '');
-    markup += ['title','tags','provider'].includes(k) ? input(label,'cfg-'+k,value) : area(label,'cfg-'+k,value,2);
+    markup += ['title','tags','provider','file'].includes(k) ? input(label,'cfg-'+k,value) : area(label,'cfg-'+k,value,k === 'description' ? 5 : 2);
     delete config[k];
   }
   const configName = scene ? 'Elements and scene configuration' : 'Configuration and file references';
@@ -404,6 +406,81 @@ function showCommand() {
     await navigator.clipboard.writeText(code.textContent);
     notice('Command copied.');
   }, $('copyCommand'));
+}
+function thumbnailPanel() {
+  const cfg = ctx.items.thumbnail?.current?.outputs.config ?? {};
+  const file = cfg.file || cfg.primary_cover || '';
+  if (!file || typeof file !== 'string') return '';
+  const dims = Array.isArray(cfg.dimensions) && cfg.dimensions.length === 2
+    ? `<p class="tip">${esc(cfg.dimensions[0])} × ${esc(cfg.dimensions[1])}</p>` : '';
+  return `<section class="upload-pack thumb-preview" aria-label="Thumbnail artwork">
+    <div class="upload-media">
+      <a class="thumb-frame" href="${assetUrl(video, file)}" target="_blank" rel="noopener">
+        <img src="${assetUrl(video, file)}" alt="Thumbnail preview">
+      </a>
+      <div class="upload-media-meta">
+        <h3>Thumbnail artwork</h3>
+        <code>${esc(file)}</code>
+        ${dims}
+        <div class="actions">
+          <a class="button" href="${assetUrl(video, file, true)}">${icon('download')}Download thumbnail</a>
+          <a class="button" href="${assetUrl(video, file)}" target="_blank" rel="noopener">Open full size ${icon('upRight')}</a>
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+function releasePanel(copyValues) {
+  const cfg = ctx.items.release?.current?.outputs.config ?? {};
+  const thumbCfg = ctx.items.thumbnail?.current?.outputs.config ?? {};
+  const thumbFile = [thumbCfg.file, thumbCfg.primary_cover, cfg.cover_file].find(f => typeof f === 'string' && f);
+  const activeCut = ctx.review?.versions?.find(c => c.version === ctx.review.active);
+  // Native renders can live outside cuts/. Use the registered media route for them.
+  const videoLink = typeof cfg.master_file === 'string' && cfg.master_file
+    ? {label:'Master video', rel:cfg.master_file}
+    : activeCut && {label:ctx.review.build?.profile === 'master' ? 'Master video' : 'Active cut',
+      rel:activeCut.video_rel, href:media(video, activeCut)};
+  const files = [
+    videoLink,
+    thumbFile && {label:'Thumbnail / cover', rel:thumbFile},
+    cfg.captions_srt && {label:'Captions (.srt)', rel:cfg.captions_srt},
+    cfg.captions_vtt && {label:'Captions (.vtt)', rel:cfg.captions_vtt},
+    cfg.release_json && {label:'Metadata (.json)', rel:cfg.release_json},
+  ].filter(f => typeof f?.rel === 'string' && f.rel);
+  const titleText = cfg.title || cfg.primary_title || '';
+  const descText = cfg.description || '';
+  const tagsText = Array.isArray(cfg.tags) ? cfg.tags.join(', ') : (cfg.tags || '');
+  const pinnedText = cfg.pinned_comment || '';
+  const abTitles = Array.isArray(cfg.ab_titles) ? cfg.ab_titles.filter(Boolean) : [];
+  if (!thumbFile && !files.length && !titleText && !descText && !tagsText && !pinnedText && !abTitles.length) return '';
+  const copyBtn = (label, value) => {
+    const id = copyValues.push(value) - 1;
+    return `<button type="button" class="copy-btn" data-copy-id="${id}" data-copy-label="${esc(label)}">${icon('copy')}Copy</button>`;
+  };
+  const field = (label, value, multiline = false) => !value ? '' : `<div class="upload-field">
+    <div class="row"><small>${esc(label)}</small>${copyBtn(label, value)}</div>
+    <div class="upload-value${multiline ? ' multiline' : ''}">${esc(value)}</div></div>`;
+  const abMarkup = abTitles.length ? `<div class="upload-field"><small>A/B title ideas</small>
+    <div class="upload-variants">${abTitles.map((t, i) => `<div class="upload-variant">
+      <span>${esc(t)}</span>${copyBtn('Title variant ' + (i + 1), t)}</div>`).join('')}</div></div>` : '';
+  return `<section class="upload-pack" aria-label="Upload package">
+    <div class="row"><h3>Upload package</h3>${cfg.ready_to_upload ? '<span class="pill ready-pill">Ready to upload</span>' : ''}</div>
+    ${thumbFile || files.length ? `<div class="upload-media">
+      ${thumbFile ? `<a class="thumb-frame" href="${assetUrl(video, thumbFile)}" target="_blank" rel="noopener">
+        <img src="${assetUrl(video, thumbFile)}" alt="Thumbnail preview"></a>` : ''}
+      <div class="upload-media-meta">
+        <small>Download files</small>
+        <div class="upload-files">${files.map(f => `<a class="button upload-file" download="${esc(f.rel.split('/').pop())}" href="${f.href || assetUrl(video, f.rel, true)}">
+          ${icon('download')}<span><b>${esc(f.label)}</b><small>${esc(f.rel.split('/').pop())}</small></span></a>`).join('')}
+        </div>
+      </div>
+    </div>` : ''}
+    ${field('Title', titleText)}
+    ${abMarkup}
+    ${field('Description', descText, true)}
+    ${field('Tags', tagsText)}
+    ${field('Pinned comment', pinnedText)}
+  </section>`;
 }
 function reviewPanel() {
   const rd = ctx.review;
@@ -519,6 +596,7 @@ function videoPage() {
         ${icon(s.id)}${s.label}<i aria-label="${status(r)}">${state==='ready' ? icon('check') : state==='failed' ? '!' : ''}</i>
       </a>`;
   }).join('');
+  const copyValues = [];
   document.title = v.title + ' · ' + label + ' · Folio Studio';
   $('app').innerHTML = `<div class="production">
     <aside class="rail">
@@ -550,6 +628,8 @@ function videoPage() {
           ${scenes.map(key => `<a ${target===key ? 'aria-current="page"' : ''} href="${href(video,key)}">${esc(key.slice(6))}${items[key].stale ? ' · Revisit' : ''}</a>`).join('')}
           <button id="newScene" aria-label="＋ Scene">${icon('plus')} Scene</button></nav>` : ''}
         ${target === 'assembly' || target === 'release' ? buildStatus() : ''}
+        ${target === 'thumbnail' ? thumbnailPanel() : ''}
+        ${target === 'release' ? releasePanel(copyValues) : ''}
         <section id="studioJobs" aria-label="Local jobs" hidden></section>
         ${target === 'review' ? reviewPanel() : ''}
         ${target === 'release' ? '<p class="alert">'+ (v.release ? 'Planned release · '+date(v.release) : 'Set a release date in Video settings') +'. Scheduling does not publish the video.</p>' : ''}
@@ -605,6 +685,13 @@ function videoPage() {
   if ($('newScene')) $('newScene').onclick = newScene;
   if ($('compare')) $('compare').onclick = () => run(compare);
   if ($('refresh')) $('refresh').onclick = () => { if (clean()) run(load); };
+  for (const btn of document.querySelectorAll('[data-copy-id]')) {
+    btn.onclick = () => run(async () => {
+      const val = copyValues[Number(btn.dataset.copyId)] ?? '';
+      await navigator.clipboard.writeText(val);
+      notice('Copied ' + (btn.dataset.copyLabel || 'text') + '.');
+    }, btn);
+  }
   if ($('cutForm')) {
     $('cutForm').oninput = () => { $('cutForm').dataset.edited = 'true'; };
     submit($('cutForm'), async data => {

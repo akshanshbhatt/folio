@@ -6,6 +6,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Studio and review
 
+- Studio's [upload package](docs/studio.md#prepare-an-upload-package) previews artwork, copies publishing text and links local video, caption and metadata files.
 - [Studio](docs/studio.md) groups videos into a project with settings, a production calendar, scripts, sketches, scenes, comments and release details. The CLI and browser share the same files. Discover projects, search, edit settings, compare revisions and restore earlier work as a new draft.
 - [Review Desk](docs/interactive-review.md) registers local MP4s and native bundles. Pin one frame, select a region freehand or by rectangle, annotate a range or audio track, submit a round and approve or reopen individual replies on a later cut.
 - The [worker interface](docs/studio.md#review-worker-contract) can hand submitted notes to an explicit local command. The included example handles one timing request. Unattended creative edits require an adapter supplied by the operator.
