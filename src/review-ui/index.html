@@ -82,9 +82,9 @@
             <button class="tool" data-tool="arrow" title="Arrow (A)">Arrow</button>
           </div>
           <div class="color-group" role="group" aria-label="Stroke color">
-            <button class="swatch active" data-color="#EC6749" title="Vermilion"></button>
-            <button class="swatch" data-color="#F5B73B" title="Amber"></button>
-            <button class="swatch" data-color="#4CE0E8" title="Cyan"></button>
+            <button class="swatch active" data-color="#EC6749" title="Vermilion" aria-pressed="true"></button>
+            <button class="swatch" data-color="#F5B73B" title="Amber" aria-pressed="false"></button>
+            <button class="swatch" data-color="#4CE0E8" title="Cyan" aria-pressed="false"></button>
           </div>
           <button id="undoShapeBtn" class="btn tiny ghost" title="Undo a mark or move">Undo</button>
           <button id="clearShapeBtn" class="btn tiny ghost" title="Clear marks">Clear</button>
@@ -109,6 +109,7 @@
               <span id="zoomLabel">1×</span>
             </label>
             <button id="toggleTranscriptBtn" aria-expanded="false" aria-controls="transcriptDrawer" class="btn tiny ghost">Transcript</button>
+            <button id="shortcutsBtn" class="btn tiny ghost" aria-haspopup="dialog" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
           </div>
         </div>
 
@@ -176,13 +177,13 @@
 
         <div id="shapeSummary" class="shape-summary"></div>
 
-        <textarea id="commentInput" rows="3" maxlength="4000" aria-label="Note text" placeholder="What should change here?"></textarea>
+        <textarea id="commentInput" rows="3" maxlength="4000" aria-label="Note text" aria-keyshortcuts="N" aria-describedby="saveKeys saveAction exitKeys exitAction" placeholder="What should change here?"></textarea>
 
         <div class="composer-actions">
           <span id="draftHint" class="draft-hint"></span>
           <div class="composer-btns">
             <button id="cancelEditBtn" class="btn tiny ghost hidden">Cancel</button>
-            <button id="saveCommentBtn" class="btn accent" title="Save note (⌘ / Ctrl + Enter)">Add note</button>
+            <button id="saveCommentBtn" class="btn accent" aria-keyshortcuts="Meta+Enter Control+Enter" title="Save note (⌘ / Ctrl + Enter)">Add note</button>
           </div>
         </div>
       </div>
@@ -204,6 +205,28 @@
     </aside>
   </main>
 
+  <dialog id="shortcuts" aria-labelledby="shortcutsTitle">
+    <form method="dialog">
+      <h2 id="shortcutsTitle">Keyboard shortcuts</h2>
+      <button class="btn tiny" autofocus>Close</button>
+    </form>
+    <dl>
+      <dt>N</dt><dd>Pause and write a note</dd>
+      <dt>Enter</dt><dd>Start a note on the picture or add a line while typing</dd>
+      <dt id="saveKeys">⌘ / Ctrl + Enter</dt><dd id="saveAction">Save one note and return to the picture</dd>
+      <dt id="exitKeys">Esc</dt><dd id="exitAction">Keep your draft and return to the picture</dd>
+      <dt>Space</dt><dd>Play or pause on the picture</dd>
+      <dt>← / →</dt><dd>Step one frame</dd>
+      <dt>I / O</dt><dd>Set the start or end of a range</dd>
+      <dt>Shift + P</dt><dd>Place a pin in the center of the picture</dd>
+      <dt>Shift + arrows</dt><dd>Nudge the selected mark</dd>
+      <dt>V / L / P</dt><dd>Select, Freeform, Pin</dd>
+      <dt>D / R / A</dt><dd>Draw, Box, Arrow</dd>
+      <dt>Delete</dt><dd>Remove the selected mark</dd>
+      <dt>?</dt><dd>Show keyboard shortcuts</dd>
+    </dl>
+    <p>Tab to a button and press Enter or Space to use it. Choose <strong>Submit review</strong> separately when the round is ready.</p>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

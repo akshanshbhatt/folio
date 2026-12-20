@@ -206,6 +206,87 @@ test('review desk in a browser: annotate a cut, submit, check the revision and a
   assert.deepEqual(errors, []);
 });
 
+test('Review Desk keyboard notes preserve lines and drafts, restore picture focus and respect native controls', async t => {
+  const desk = await reviewDesk(t);
+  if (!desk) return;
+  const {root, cli, page, url, store, input, note, atFrame, errors} = desk;
+  registerCut(root, cli, 'v1', 1);
+  await page.goto(url);
+  await atFrame(0);
+  const press = key => page.keyboard.press(key);
+  const focused = selector => page.locator(selector + ':focus').waitFor();
+  await press('n');
+  await focused('#commentInput');
+  await page.keyboard.type('Keep the title?');
+  await press('Enter');
+  await page.keyboard.type('Move it up.');
+  const text = 'Keep the title?\nMove it up.';
+  assert.equal(await input.inputValue(), text);
+  await page.keyboard.press('ArrowLeft');
+  await atFrame(0);
+  for (const flags of [{isComposing:true}, {repeat:true}]) {
+    await input.dispatchEvent('keydown', {key:'Enter', ctrlKey:true, ...flags});
+  }
+  await press('Escape');
+  await focused('#overlay');
+  assert.equal(await input.inputValue(), text);
+  assert.deepEqual(store.getState('demo').rounds, []);
+
+  await press('?');
+  await page.getByRole('dialog', {name:'Keyboard shortcuts'}).waitFor();
+  await press('ArrowRight');
+  await atFrame(0);
+  await press('Escape');
+  await focused('#overlay');
+  await press('Enter');
+  await focused('#commentInput');
+  await press('Meta+Enter');
+  await note('c001').waitFor();
+  await focused('#overlay');
+  assert.equal(store.getState('demo').rounds[0].comments[0].text, text);
+  await press('ArrowRight');
+  await atFrame(1);
+  await note('c001').press('Space');
+  await atFrame(0);
+  await press('Tab');
+  await focused('[data-act=edit]');
+  await press('Space');
+  await focused('#commentInput');
+  await input.fill('Put it above the frame.');
+  await press('Control+Enter');
+  await focused('#overlay');
+  const [round] = store.getState('demo').rounds;
+  assert.equal(round.status, 'draft');
+  assert.equal(round.comments.length, 1);
+  assert.equal(round.comments[0].text, 'Put it above the frame.');
+  await page.locator('.tl-marker').press('Space');
+  await focused('.tl-marker');
+  await page.locator('#nextFrameBtn').press('Space');
+  await atFrame(1);
+  await page.locator('#zoomSlider').press('ArrowRight');
+  assert.equal(await page.locator('#zoomSlider').inputValue(), '1.5');
+  await atFrame(1);
+  await page.locator('#overlay').press('Shift+P');
+  await press('Shift+ArrowDown');
+  await press('Shift+ArrowLeft');
+  await atFrame(1);
+  await press('Enter');
+  await focused('#commentInput');
+  await page.keyboard.type('Keep this point visible.');
+  await press('Shift+ArrowLeft');
+  await press('Control+Enter');
+  await focused('#overlay');
+  const pin = store.getState('demo').rounds[0].comments[1];
+  assert.equal(pin.frame, 1);
+  assert.deepEqual(pin.shapes.map(({type,x,y}) => [type,x,y]), [['pin',0.49,0.51]]);
+  await press('Space');
+  await page.waitForFunction(() => !document.querySelector('video').paused);
+  await press('n');
+  await focused('#commentInput');
+  assert.ok(await page.locator('video').evaluate(video => video.paused));
+  assert.deepEqual(errors, []);
+});
+
 test('Freeform regions survive reload and Select moves, targets and deletes marks on the paused frame', async t => {
   const desk = await reviewDesk(t);
   if (!desk) return;

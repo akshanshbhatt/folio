@@ -101,6 +101,19 @@ strong { font-weight: 600; }
 .btn.approve { background: #62ce9317; border-color: #62ce9355; color: var(--green); }
 .btn.reopen { background: #ec674917; border-color: #ec674955; color: var(--accent); }
 .btn[aria-expanded="true"] { background: var(--hover); border-color: var(--amber); color: var(--amber); }
+#shortcutsBtn { min-width: 28px; }
+#shortcuts {
+  width: min(428px, calc(100vw - 32px)); max-height: 90dvh; box-sizing: border-box;
+  background: var(--panel); color: var(--text); padding: 18px;
+  border: 1px solid var(--edge); border-radius: 10px;
+}
+#shortcuts::backdrop { background: #050609ab; }
+#shortcuts form { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#shortcuts h2 { margin: 0; font-size: 18px; }
+#shortcuts dl { display: grid; grid-template-columns: minmax(70px, 30%) 1fr; gap: 10px 14px; font-size: 13px; }
+#shortcuts dt { color: var(--amber); font-weight: 550; }
+#shortcuts dd { margin: 0; }
+#shortcuts p { margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
 
 .workspace {
   display: grid; grid-template-columns: minmax(0, 1fr) clamp(346px, 28vw, 430px);

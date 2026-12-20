@@ -49,6 +49,16 @@ Press **Space** or use the play button to play and pause. Drag the ruler or eith
 | **Audio** | Choose narration, music, SFX or mix. Shift-drag the sound track for an interval or open Transcript and click Note next to a line. |
 | **Global** | Give feedback about the whole cut, such as pacing or typography. |
 
+### Review with the keyboard
+
+Press **?** outside a field or use the **?** button beside Transcript for a shortcut list. **Tab** and **Shift + Tab** move between controls. On a focused button or note card, **Enter** or **Space** activates it. On the picture, **Space** controls playback.
+
+1. Press **N** to pause and focus the note box. **Enter** on the picture also works. To pinpoint a detail first, press **Shift + P** to place a centered pin, nudge it with **Shift + arrow keys**, then press **Enter**.
+2. Type your note. **Enter** adds a line. **Esc** returns to the picture and keeps the unfinished draft. Press **N** to resume.
+3. Press **⌘ + Enter** on Mac or **Ctrl + Enter** to add or update the note and return to the picture. You can step to the next frame immediately. The round stays editable until you choose **Submit review**.
+
+To review an interval, press **I** at the start and **O** at the end, then **N**. Choose **Audio** and press **Esc** before setting the interval to target the sound track.
+
 ### Mark one frame
 
 - **Pin** (`P`) places a point. **Freeform** (`L`) lets you trace around an area. Release to close the outline and shade the selection. **Draw** (`D`) leaves the stroke open.

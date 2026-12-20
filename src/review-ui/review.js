@@ -178,13 +178,14 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
       button.className = 'btn tiny';
       button.textContent = 'f' + frame;
       button.title = 'Return to the note at ' + fmtTc(saved.t);
-      button.onclick = () => {
+      button.onclick = ev => {
         if (draft.edit || (draft.scope !== 'frame' && (hasDraft() || hasRange()))) {
           toast('Finish or discard this note first.');
           return;
         }
         draft.scope = 'frame';
         seekTo(saved.t);
+        if (ev.detail === 0) el.commentInput.focus();
       };
       el.pendingFrames.appendChild(button);
     }
@@ -675,6 +676,7 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
   }
 
   function renderTimelineMarkers() {
+    const focusedMarker = document.activeElement?.dataset.marker;
     el.videoMarkersLayer.replaceChildren();
     el.audioMarkersLayer.replaceChildren();
     const dur = currentDuration();
@@ -697,17 +699,20 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
         layer.appendChild(span);
       }
     }
-    for (const {layer, t, comments} of groups.values()) {
+    for (const [key, {layer, t, comments}] of groups) {
       const i = comments.findIndex(c => c.comment_id === state.selectedCommentId);
       const current = comments[Math.max(i, 0)];
       const m = document.createElement('button');
       const status = ['addressed', 'approved'].includes(current.status) ? 'addressed' : current.scope;
       m.className = `tl-marker ${status} ${i >= 0 ? 'active' : ''}`;
+      m.dataset.marker = key;
       m.style.left = `clamp(12px, ${t / dur * 100}%, 100% - 12px)`;
       m.textContent = comments.length > 1 ? `${comments.length}×` : current.comment_id.replace(/^c0*/, '');
       m.title = comments.map(c => `${c.comment_id} · ${c.text}`).join('\n');
+      m.setAttribute('aria-label', `Jump to note at ${fmtTc(t)} · ${comments[(i + 1) % comments.length].text}`);
       m.onclick = () => focusComment(comments[(i + 1) % comments.length]);
       layer.appendChild(m);
+      if (key === focusedMarker) m.focus({preventScroll: true});
     }
   }
 
@@ -874,9 +879,9 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     const away = !video.paused || (draft.t != null && frameAt(draft.t) !== frameAt(now()));
     const frameHint = away && draft.shapes.length ? `Click the timestamp to return to the marks on frame ${frameAt(draft.t)}.`
       : state.tool === 'lasso' ? 'Trace around a region. Release to close the selection.'
-      : picked ? 'Drag to move, Delete to remove, or Enter to write a note.'
+      : picked ? 'Drag or use Shift + arrows to move. Delete removes the mark. Enter writes a note.'
       : draft.shapes.length ? `${draft.shapes.length} ${draft.shapes.length === 1 ? 'mark' : 'marks'} on frame ${frameAt(draft.t)} only. Press Enter to write a note.`
-      : state.tool === 'pin' ? 'Click to drop a pin on this frame only.'
+      : state.tool === 'pin' ? 'Click to drop a pin or press Shift + P for a centered pin.'
       : state.tool === 'select' ? 'Drag a box or use Freeform to outline a region. Click a mark to select it.'
       : 'Drag on the picture to mark this frame.';
     el.shapeSummary.textContent = ({
@@ -891,7 +896,7 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     el.draftHint.textContent = state.localError ? 'Browser storage unavailable'
       : draft.edit ? (editable ? `Editing ${draft.edit.comment_id}` : 'Original changed. Save as a new note.')
       : fresh ? `Adds to the ${state.version} draft`
-      : hasDraft() ? 'Draft saved in this browser' : '⌘ / Ctrl + Enter to save';
+      : hasDraft() ? 'Draft saved locally · ⌘ / Ctrl + Enter to save note' : 'N to write · ⌘ / Ctrl + Enter to save';
     el.cancelEditBtn.classList.toggle('hidden', !hasDraft() && !hasRange() && draft.t == null && !global);
     el.cancelEditBtn.textContent = draft.edit ? 'Cancel' : 'Discard';
     el.saveCommentBtn.textContent = editable ? 'Update note' : 'Add note';
@@ -989,7 +994,11 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
       `;
 
       card.onkeydown = ev => {
-        if (ev.target === card && ev.key === 'Enter') focusComment(c);
+        if (ev.target !== card || ev.isComposing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          if (!ev.repeat) focusComment(c);
+        }
       };
       card.onclick = ev => {
         const button = ev.target.closest('[data-act]');
@@ -1084,7 +1093,7 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     revealSelection();
   }
 
-  async function saveComment() {
+  async function saveComment(keyboard = false) {
     const text = el.commentInput.value.trim();
     if (!text || state.busy) return;
     const payload = {version: state.version, scope: draft.scope, text};
@@ -1093,14 +1102,21 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     if (draft.scope === 'frame') payload.shapes = draft.shapes;
     if (draft.scope === 'audio') payload.audio_kind = draft.audioKind;
     if (hasRange()) payload.t_end = draft.end;
+    let saved = false;
     await perform(async () => {
       el.saveCommentBtn.textContent = 'Saving…';
       const {round, comment} = await post('comment', payload);
       resetDraft();
       state.filter = 'all';
       applyRound(round, comment.comment_id);
+      saved = true;
       toast(`Saved ${comment.comment_id} in ${round.round_id}`);
     });
+    // perform() makes the composer inert while the server exports the frame.
+    // Restore keyboard focus unless the reviewer moved to another control.
+    if (keyboard && document.activeElement === document.body) {
+      (saved ? el.overlay : el.commentInput).focus();
+    }
   }
 
   el.submitRoundBtn.onclick = () => {
@@ -1204,7 +1220,10 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
   for (const b of document.querySelectorAll('.swatch')) {
     b.onclick = () => {
       state.color = b.dataset.color;
-      for (const s of document.querySelectorAll('.swatch')) s.classList.toggle('active', s === b);
+      for (const s of document.querySelectorAll('.swatch')) {
+        s.classList.toggle('active', s === b);
+        s.setAttribute('aria-pressed', s === b);
+      }
     };
   }
   for (const b of document.querySelectorAll('.ak-btn')) b.onclick = () => {
@@ -1278,7 +1297,11 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     highlightActiveTranscript(now());
   };
 
-  el.saveCommentBtn.onclick = saveComment;
+  el.shortcutsBtn.onclick = () => {
+    pause();
+    el.shortcuts.showModal();
+  };
+  el.saveCommentBtn.onclick = ev => saveComment(ev.detail === 0);
   el.cancelEditBtn.onclick = resetDraft;
   el.commentInput.addEventListener('input', () => {
     if (draft.scope !== 'global' && draft.t == null) {
@@ -1289,8 +1312,14 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     saveDraft();
   });
   el.commentInput.addEventListener('keydown', ev => {
-    if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') { ev.preventDefault(); saveComment(); }
-    if (ev.key === 'Escape') el.commentInput.blur();
+    if (ev.defaultPrevented || ev.isComposing || ev.keyCode === 229 || ev.altKey) return;
+    if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') {
+      ev.preventDefault();
+      if (!ev.repeat) saveComment(true);
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault();
+      el.overlay.focus();
+    }
   });
 
   el.refreshBtn.onclick = () => perform(refresh);
@@ -1309,17 +1338,46 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
 
   new ResizeObserver(syncOverlaySize).observe(el.videoWrap);
   new ResizeObserver(renderTimeline).observe(el.timelineScroll);
+  const nudges = {ArrowLeft: [-0.01, 0], ArrowRight: [0.01, 0], ArrowUp: [0, -0.01], ArrowDown: [0, 0.01]};
   window.addEventListener('keydown', ev => {
-    if (!state.data || state.busy || ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing) return;
-    if (['TEXTAREA', 'INPUT', 'SELECT'].includes(ev.target.tagName)) return;
-    if (ev.code === 'Space') { ev.preventDefault(); el.playBtn.click(); }
-    else if (ev.key === 'Enter' && ev.target === el.overlay) { ev.preventDefault(); el.commentInput.focus(); }
+    if (!state.data || state.busy || el.shortcuts.open || ev.defaultPrevented ||
+        ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing || ev.keyCode === 229) return;
+    const target = ev.target instanceof Element ? ev.target : document.body;
+    if (target.matches('textarea, input, select') || target.isContentEditable) return;
+    if (ev.key === ' ' && target.closest('button, summary, a')) return;
+    if (ev.shiftKey && target === el.overlay && state.markIndex != null && Object.hasOwn(nudges, ev.key)) {
+      ev.preventDefault();
+      if (state.drawing || video.seeking || el.clearShapeBtn.disabled) return;
+      const i = state.markIndex;
+      const moved = translateMark(draft.shapes[i], ...nudges[ev.key]);
+      updateMarks(draft.shapes.with(i, moved), i);
+    }
+    else if (ev.key === 'ArrowLeft') { ev.preventDefault(); stepFrame(-1); }
+    else if (ev.key === 'ArrowRight') { ev.preventDefault(); stepFrame(1); }
+    else if (ev.key === ' ') {
+      ev.preventDefault();
+      if (!ev.repeat) el.playBtn.click();
+    }
+    else if (ev.repeat) return;
+    else if (ev.key === '?') { ev.preventDefault(); el.shortcutsBtn.click(); }
+    else if (ev.shiftKey && ev.key.toLowerCase() === 'p') {
+      ev.preventDefault();
+      if (state.drawing || video.seeking || video.readyState < 2) return;
+      if (draft.scope !== 'frame' && (hasDraft() || hasRange())) return toast('Finish this note before marking a frame.');
+      chooseTool('select');
+      el.overlay.focus();
+      finishShape({type:'pin', x:0.5, y:0.5, color:state.color});
+    }
+    else if (ev.key.toLowerCase() === 'n' || (ev.key === 'Enter' && [el.overlay, document.body].includes(target))) {
+      ev.preventDefault();
+      pause();
+      switchFrameDraft(now());
+      el.commentInput.focus();
+    }
     else if (['Delete', 'Backspace'].includes(ev.key) && state.markIndex != null) {
       ev.preventDefault();
       el.clearShapeBtn.click();
     }
-    else if (ev.key === 'ArrowLeft') { ev.preventDefault(); stepFrame(-1); }
-    else if (ev.key === 'ArrowRight') { ev.preventDefault(); stepFrame(1); }
     else if (ev.key === 'Escape') chooseTool('select');
     else {
       const key = ev.key.toLowerCase();
