@@ -6,6 +6,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Studio and review
 
+- [Keyboard controls](docs/studio.md#keyboard-controls) cover forms, action search, storyboard drawing and job submission. [Review Desk](docs/interactive-review.md#review-with-the-keyboard) adds keyboard pins, note shortcuts and help. Newly generated viewing catalogs support keyboard search.
 - [Standouts](docs/studio.md#mark-standout-videos) lets you mark videos that performed better than usual. Record notes and tags in Studio or the CLI, then compare recurring tags across marked videos in the browser.
 - Studio's [upload package](docs/studio.md#prepare-an-upload-package) previews artwork, copies publishing text and links local video, caption and metadata files.
 - [Studio](docs/studio.md) groups videos into a project with settings, a production calendar, scripts, sketches, scenes, comments and release details. The CLI and browser share the same files. Discover projects, search, edit settings, compare revisions and restore earlier work as a new draft.

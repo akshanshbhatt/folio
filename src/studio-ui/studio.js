@@ -16,11 +16,15 @@ const date = s => new Date(s + 'T12:00:00').toLocaleDateString(undefined, {day:'
 const option = (key, value, selected) => '<option value="' + esc(key) + '"' + (key === selected ? ' selected' : '') + '>' + esc(value) + '</option>';
 const options = (data, selected) => Object.entries(data).map(([k,v]) => option(k,v,selected)).join('');
 const input = (label, name, value, attrs='') => '<label>' + esc(label) + '<input name="' + name + '" value="' + esc(value) + '" ' + attrs + '></label>';
-const area = (label, name, value, rows=3) => '<label>' + esc(label) + '<textarea name="' + name + '" rows="' + rows + '">' + esc(value) + '</textarea></label>';
+// HTML consumes the first line break after <textarea>. Keep authored ones.
+const area = (label, name, value, rows=3, attrs='') => '<label>' + esc(label) + '<textarea name="' + name + '" rows="' + rows + '" ' + attrs + '>\n' + esc(value) + '</textarea></label>';
 const shell = s => "'" + s.replaceAll("'", "'\\''") + "'";
 const fields = form => Object.fromEntries(new FormData(form));
 const modal = $('modal');
-let home, ctx, token, timer, dirty = false, disposeBoard, disposeJobs;
+const shortcut = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+const composing = e => e.isComposing || e.keyCode === 229;
+let home, ctx, token, timer, dirty = false, sketch, disposeJobs;
+let edits = 0, board;
 let standouts;
 const savingPerformance = new Set();
 
@@ -32,7 +36,7 @@ function notice(message) {
   clearTimeout(timer);
   timer = setTimeout(() => { box.hidden = true; }, 5500);
 }
-modal.onclose = () => document.body.append($('toast'));
+modal.onclose = () => { if (!modal.open) document.body.append($('toast')); };
 function dialog(title, body, wide = false) {
   document.body.append($('toast'));
   modal.classList.toggle('wide', wide);
@@ -43,15 +47,39 @@ function dialog(title, body, wide = false) {
 }
 async function run(action, button) {
   if (button?.disabled) return;
+  const focused = button === document.activeElement;
   if (button) button.disabled = true;
   try { return await action(); }
   catch (e) { notice(e.message); }
-  finally { if (button) button.disabled = false; }
+  finally {
+    if (button) button.disabled = false;
+    if (focused && document.activeElement === document.body) {
+      const control = button.isConnected ? button : $(button.id);
+      control?.focus({preventScroll:true});
+    }
+  }
 }
 function submit(form, action) {
+  // The stage's submit button lives in the sticky header, outside the form.
+  // Use the same submitter, validation and in-flight guard for clicks and keys.
+  const button = [...form.elements].find(control => control.type === 'submit');
+  button.setAttribute('aria-keyshortcuts', 'Meta+Enter Control+Enter');
+  if (form.querySelector('textarea')) {
+    button.insertAdjacentHTML('beforeend', `<kbd aria-hidden="true" class="submit-key">${shortcut}Enter</kbd>`);
+  }
+  form.onkeydown = e => {
+    if (e.defaultPrevented || composing(e) || e.altKey || e.shiftKey || e.key !== 'Enter') return;
+    const modified = e.metaKey || e.ctrlKey;
+    const single = e.target.matches('input:not([type]), input[type=text], input[type=number]');
+    if (!single && !(modified && e.target.matches('textarea, input, select, canvas'))) return;
+    e.preventDefault();
+    if (e.repeat || button.disabled) return;
+    if (form.id === 'editor' && !dirty && ctx.items[target]?.current) return notice('No unsaved changes.');
+    form.requestSubmit(button);
+  };
   form.onsubmit = event => {
     event.preventDefault();
-    run(() => action(fields(form)), event.submitter);
+    run(() => action(fields(form)), button);
   };
 }
 async function request(params = {}, body, signal) {
@@ -102,7 +130,10 @@ function editVideo(v = {}, suggestedTitle = '') {
   const form = $('videoForm');
   const dimensions = () => {
     $('dimensions').hidden = form.elements.format.value !== 'custom';
-    for (const e of $('dimensions').querySelectorAll('input')) e.required = !$('dimensions').hidden;
+    for (const e of $('dimensions').querySelectorAll('input')) {
+      e.disabled = $('dimensions').hidden;
+      e.required = !e.disabled;
+    }
   };
   form.elements.format.onchange = dimensions;
   dimensions();
@@ -115,7 +146,10 @@ function editVideo(v = {}, suggestedTitle = '') {
     if (suggestedTitle) form.elements.title.oninput();
   }
   submit(form, async data => {
-    data.height = Number(data.height); data.width = Number(data.width);
+    if (data.format === 'custom') {
+      data.height = Number(data.height);
+      data.width = Number(data.width);
+    }
     const saved = await change({action:v.id ? 'spec' : 'add', data, base:v.revision});
     if (!v.id) location.assign(href(saved.id));
     else { modal.close(); await load(); }
@@ -151,9 +185,12 @@ function calendar(month = new Date()) {
     </div>
     <div class="agenda">${events.map(e => `<div><time datetime="${e.day}">${date(e.day)}</time>${eventLink(e)}</div>`).join('')}</div>
     <p class="tip">Set due dates and planned releases in Video settings. Scheduling here doesn’t publish a video.</p>`;
-  $('prev').onclick = () => calendar(new Date(y,m-1,1));
-  $('next').onclick = () => calendar(new Date(y,m+1,1));
-  $('today').onclick = () => calendar();
+  for (const [id,when] of [['prev',new Date(y,m-1,1)],['next',new Date(y,m+1,1)],['today',today]]) {
+    $(id).onclick = () => {
+      calendar(id === 'today' ? new Date() : when);
+      $(id).focus({preventScroll:true});
+    };
+  }
 }
 
 // A performance edit is independent of the stage editor. Keep the current
@@ -334,26 +371,61 @@ function projectPage() {
   show(tabs.includes(initial) ? initial : 'videos');
 }
 
-// A local switcher for video titles, IDs and production stages.
+function focusEditor() {
+  if (video) return $('editor').elements.text.focus();
+  const destination = document.querySelector('#working, #gallery .card h2 a, #browseVideos, #today');
+  (destination || $('videos')).focus();
+}
+// Keep the switcher limited to navigation and opening actions. Saves and
+// other changes still need a separate, explicit confirmation.
 function finder() {
+  if (document.activeElement === document.body) $('find').focus({preventScroll:true});
+  const actions = [
+    ['Project settings','settings',editProject],
+    ['Project queue','list',() => {
+      $('jobQueue').open = true;
+      $('jobQueue').querySelector('summary').focus();
+    }],
+    ['Keyboard shortcuts','keyboard',keyboardHelp],
+  ];
+  if (video) actions.push(
+    ['Edit stage text','script',focusEditor],
+    ['Add comment','discussion',() => {
+      if (document.body.classList.contains('focusing')) $('focus').click();
+      $('comment').elements.text.focus();
+    }],
+    ['Video settings','settings',() => editVideo(ctx.video)],
+    ['Add scene','scenes',newScene],
+    ['Toggle focus mode','focus',() => { $('focus').click(); focusEditor(); }],
+  );
+  else actions.push(['New video','plus',() => editVideo({}, workingTitle)]);
   const entries = [
     {label:home.project.title, note:'All videos', icon:'folder', href:'/studio/'},
     ...(standouts ? [{label:'Standouts', note:'Performance', icon:'check', href:'/studio/#standouts'}] : []),
     {label:'Calendar', note:'Project', icon:'calendar', href:'/studio/#calendar'},
     ...(video ? home.stages.map(s => ({label:s.label, note:'Stage', icon:s.id, href:href(video,s.id)})) : []),
     ...home.videos.map(v => ({label:v.title, note:v.id, icon:'videos', href:href(v.id)})),
+    ...actions.map(([label,icon],index) => ({label,icon,index,note:'Action'})),
   ];
-  dialog('Search Studio', `<input type="search" id="query" aria-label="Search" autocomplete="off" placeholder="Search ${video ? 'videos and stages' : 'videos'}">
+  dialog('Search Studio', `<input type="search" id="query" aria-label="Search" autocomplete="off" placeholder="Search videos, stages and actions">
     <div id="results"></div>`);
   const query = $('query');
-  const links = () => [...$('results').querySelectorAll('a')];
+  const links = () => [...$('results').children].filter(item => item.matches('a, button'));
   function filter() {
     const search = query.value.toLowerCase().trim();
     const results = entries.filter(row => (row.label+' '+row.note).toLowerCase().includes(search));
-    $('results').innerHTML = results.map(row => `<a href="${row.href}">${icon(row.icon)}<b>${esc(row.label)}</b><span>${esc(row.note)}</span></a>`).join('') || '<p>No matches in this project.</p>';
+    $('results').innerHTML = results.map(row => {
+      const content = `${icon(row.icon)}<b>${esc(row.label)}</b><span>${esc(row.note)}</span>`;
+      return row.href ? `<a href="${row.href}">${content}</a>` : `<button data-action="${row.index}">${content}</button>`;
+    }).join('') || '<p>No matches in this project.</p>';
   }
   query.oninput = filter;
   $('results').onclick = e => {
+    const action = e.target.closest('button');
+    if (action) {
+      modal.close();
+      return actions[Number(action.dataset.action)][2]();
+    }
     const link = e.target.closest('a');
     if (!link || video) return;
     if (link.pathname === '/studio/' && !link.search) {
@@ -362,13 +434,19 @@ function finder() {
     }
   };
   const arrows = e => {
+    if (composing(e) || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const step = {ArrowDown:1, ArrowUp:-1}[e.key];
     if (!step) return;
     e.preventDefault();
     const choices = [query,...links()];
     choices[(choices.indexOf(document.activeElement)+step+choices.length)%choices.length].focus();
   };
-  query.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); links()[0]?.click(); } else arrows(e); };
+  query.onkeydown = e => {
+    if (e.key !== 'Enter') return arrows(e);
+    if (composing(e) || e.altKey) return;
+    e.preventDefault();
+    if (!e.repeat) links()[0]?.click();
+  };
   $('results').onkeydown = arrows;
   filter();
   query.focus();
@@ -566,7 +644,7 @@ function newScene() {
   if (!clean()) return;
   dialog('Add a scene', `<form id="sceneForm">
     ${input('Scene ID','scene','','placeholder="opening-shot" required')}
-    ${area('What should happen on screen?','text','',4)}
+    ${area('What should happen on screen?','text','',4,'required')}
     <button class="primary">Add scene</button></form>`);
   submit($('sceneForm'), async ({scene,text}) => {
     const key = 'scene/' + scene;
@@ -586,10 +664,10 @@ function showAssignment() {
   const command = `node src/cli.mjs studio context ${shell(home.root)} ${shell(video)} --target ${shell(target)} --agent ${shell(a.agent)}`;
   const prompt = `From the Folio checkout, run the following command to read the project, the video, the current stages, review references and discussion. Work on ${target} for “${ctx.video.title}” only. Use base ${a.base}. Follow the assignment in the returned JSON.\n\n${command}`;
   dialog('Hand off this stage', `<p>Share this with ${esc(a.agent)} in a session that has access to these files. This does not start a model.</p>
-    ${area('Prompt','prompt',prompt,7)}
-    <button class="primary" id="copy">Copy prompt</button>
+    <form id="promptForm">${area('Prompt','prompt',prompt,7)}
+    <button class="primary" id="copy">Copy prompt</button></form>
     <details><summary>Inspect context JSON</summary><pre>${esc(pretty(ctx))}</pre></details>`);
-  $('copy').onclick = () => run(async () => {
+  submit($('promptForm'), async () => {
     const box = modal.querySelector('textarea');
     box.select();
     await navigator.clipboard.writeText(box.value);
@@ -715,7 +793,7 @@ function videoPage() {
             <code>${esc(ctx.directory)}</code></details>
         </section>
         <section><h3>${icon('discussion')}Discussion</h3><div id="discussion"></div>
-          <form id="comment">${input('Name','author','Human','required')}${area('Comment','text','',3)}
+          <form id="comment">${input('Name','author','Human','required')}${area('Comment','text','',3,'required')}
           <button>Add comment</button></form>
         </section>
         ${next ? `<a class="next-stage" href="${href(video,next.id)}">Next · ${next.label} ${icon('right')}</a>` : ''}
@@ -754,51 +832,158 @@ function videoPage() {
     $('cutForm').oninput = () => { $('cutForm').dataset.edited = 'true'; };
     submit($('cutForm'), async data => {
       if (!clean()) return;
-      await change({action:'cut', ...data}); await load();
+      await change({action:'cut', ...data});
+      await load();
+      if (document.activeElement === document.body) document.querySelector('.cut .button')?.focus();
+      notice('Registered ' + data.version + '.');
     });
   }
   const markDirty = () => {
+    edits++;
     dirty = true;
     $('saved').textContent = 'Unsaved changes';
     $('save').classList.add('unsaved');
   };
-  let board = out?.board;
-  if (target === 'visuals') disposeBoard = mountBoard($('board'), board, next => { board = next; markDirty(); }, v.width ? v : undefined);
+  if (!dirty) board = out?.board;
+  if (target === 'visuals') sketch = mountBoard($('board'), board, next => { board = next; markDirty(); }, v.width ? v : undefined);
   $('editor').oninput = markDirty;
   submit($('editor'), async data => {
-    const config = data.config.trim() ? JSON.parse(data.config) : {};
-    if (!config || typeof config !== 'object' || Array.isArray(config)) throw Error('Configuration must be a JSON object.');
+    let config;
+    try {
+      config = data.config.trim() ? JSON.parse(data.config) : {};
+      if (!config || typeof config !== 'object' || Array.isArray(config)) throw Error('Use a JSON object.');
+    } catch (error) {
+      const field = $('editor').elements.config;
+      field.closest('details').open = true;
+      field.focus();
+      throw Error('Check the configuration. ' + error.message);
+    }
     for (const [k,val] of Object.entries(data)) if (k.startsWith('cfg-') && val.trim()) config[k.slice(4)] = val;
     const outputs = {text:data.text, board, config:Object.keys(config).length ? config : undefined};
+    const submitted = edits;
     await change({action:'save', target, base:previous, inputs:a.inputs, agent:data.agent, summary:data.summary, status:data.status, outputs});
-    dirty = false;
+    if (submitted === edits) dirty = false;
     await load(); notice('Saved ' + label + ' · v' + (previous+1));
   });
   discussion();
   submit($('comment'), async data => {
     const saved = await change({action:'comment',target,base:previous,...data});
     (items[target] ??= {comments:[]}).comments.push(saved);
-    $('comment').elements.text.value = '';
+    const field = $('comment').elements.text;
+    if (field.value === data.text) field.value = '';
     discussion();
+    notice('Comment added.');
   });
 }
-const shortcut = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+function keyboardHelp() {
+  if (document.activeElement === document.body) $('shortcuts').focus({preventScroll:true});
+  const rows = [
+    [shortcut+'Enter', 'Confirm the current form or post a comment'],
+    ['Enter', 'Confirm a single-line field or start a new line in a text area'],
+    [shortcut+'S', 'Save a stage revision or the open settings'],
+    [shortcut+'K', 'Find a video, stage or action'],
+    ['↑ ↓', 'Choose a search result, then press Enter to open it'],
+    ['← →', 'Move between project tabs or stages'],
+    ['Tab / Shift+Tab', 'Move to the next or previous control'],
+    ['Esc', 'Close a dialog or leave focus mode'],
+    ['?', 'Show shortcuts outside text fields'],
+  ];
+  dialog('Keyboard shortcuts', `<dl class="key-list">${rows.map(([keys, action]) =>
+    `<dt><kbd>${keys}</kbd></dt><dd>${action}</dd>`).join('')}</dl>
+    <h3>Storyboard</h3><p>On the canvas, use the arrows to move. Hold Shift for larger steps. Space or Enter starts and finishes a stroke. Esc cancels it.</p>
+    <h3>Local jobs</h3><p>${shortcut}Enter starts or retries a job from its settings. Enter in Delivery suffix starts delivery. Select the trust checkbox with Space before rendering.</p>`);
+}
+
+// Move focus only. Navigation and edits still require explicit activation.
+function moveFocus(e) {
+  const group = e.target.closest('.steps, .scene-tabs, .tabs, .tag-options');
+  if (!group || !e.target.matches('button, a')) return;
+  const items = [...group.querySelectorAll(':scope > a, :scope > button:enabled')];
+  const index = items.indexOf(e.target);
+  if (index < 0) return;
+  const next = {ArrowLeft:index-1, ArrowRight:index+1, Home:0, End:items.length-1};
+  if (group.matches('.steps')) Object.assign(next,{ArrowUp:index-1,ArrowDown:index+1});
+  if (!Object.hasOwn(next,e.key)) return;
+  e.preventDefault();
+  items[(next[e.key]+items.length)%items.length].focus();
+}
 window.addEventListener('keydown', e => {
-  if (!home || modal.open || e.isComposing) return;
-  if (e.key === 'Escape' && document.body.classList.contains('focusing')) $('focus')?.click();
-  if (!(e.metaKey || e.ctrlKey)) return;
+  if (!home || e.defaultPrevented || composing(e) || e.altKey || !(e.target instanceof Element)) return;
+  if (!e.metaKey && !e.ctrlKey) {
+    if (!e.shiftKey) moveFocus(e);
+    if (modal.open || e.repeat) return;
+    if (e.key === '?' && !e.target.matches('input, textarea, select, [contenteditable]')) {
+      e.preventDefault();
+      keyboardHelp();
+    }
+    if (e.key === 'Escape' && document.body.classList.contains('focusing')) $('focus')?.click();
+    return;
+  }
+  if (e.shiftKey) return;
   const key = e.key.toLowerCase();
-  if (key === 'k') { e.preventDefault(); finder(); }
-  if (key === 's' && $('save')) {
+  if (key === 'k' && !modal.open) {
     e.preventDefault();
-    if (dirty) $('save').click();
+    if (!e.repeat) finder();
+  }
+  if (key === 's') {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (modal.open) {
+      const form = modal.querySelector('#projectForm, #videoForm, #sceneForm, #performanceForm');
+      if (form) form.querySelector('button.primary:enabled')?.click();
+    } else if (dirty) $('save')?.click();
   }
 });
 // Completing a background render must never replace work typed during a read.
 function canRefresh(snapshot) {
   return ctx === snapshot && !dirty && !modal.open && !savingPerformance.size && !$('save').disabled &&
+    !sketch?.pending &&
     !$('comment').elements.text.value && $('comment').elements.author.value === 'Human' &&
     !$('cutForm')?.dataset.edited;
+}
+// A save refreshes stage versions and job inputs. Capture other drafts at the
+// last possible moment, including anything typed while the request was pending.
+function rememberWork() {
+  const field = document.activeElement;
+  const {id, name, form, selectionStart, selectionEnd, selectionDirection, scrollTop} = field;
+  const drafts = new Map();
+  for (const key of ['comment', 'cutForm', 'editor']) {
+    const form = $(key);
+    if (!form || (key === 'editor' && !dirty) || (key === 'cutForm' && !form.dataset.edited)) continue;
+    drafts.set(key, fields(form));
+  }
+  const suffix = $('deliverySuffix')?.value;
+  const configOpen = document.querySelector('#editor details')?.open;
+  const queueOpen = $('jobQueue')?.open;
+  return () => {
+    for (const [key,data] of drafts) {
+      const form = $(key);
+      if (!form) continue;
+      if (key === 'cutForm') {
+        if (![...form.elements.name.options].some(o => o.value === data.name)) continue;
+        form.dataset.edited = 'true';
+      }
+      for (const [name,value] of Object.entries(data)) {
+        if (form.elements[name]) form.elements[name].value = value;
+      }
+      if (key === 'editor') form.dispatchEvent(new Event('input'));
+    }
+    if (suffix && $('deliverySuffix')) {
+      $('deliverySuffix').value = suffix;
+      $('deliverySuffix').dispatchEvent(new Event('input'));
+    }
+    if (configOpen) document.querySelector('#editor details').open = true;
+    if (queueOpen) $('jobQueue').open = true;
+    if (field.isConnected || modal.open) return;
+    const next = id ? $(id) : form && name ? $(form.id)?.elements[name]
+      : field.matches('canvas') ? document.querySelector('#board canvas') : null;
+    if (!next) return;
+    next.focus({preventScroll:true});
+    if (selectionStart != null) {
+      next.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+      next.scrollTop = scrollTop;
+    }
+  };
 }
 async function load(ifCurrent) {
   if (ifCurrent && !canRefresh(ifCurrent)) return false;
@@ -807,12 +992,20 @@ async function load(ifCurrent) {
   // Load the controls only when the API supports saving marks.
   const tools = project.performance && await import('./standouts.js');
   if (ifCurrent && !canRefresh(ifCurrent)) return false;
-  const suffix = ifCurrent && $('deliverySuffix')?.value;
+  // The canvas commits only on pen-up. A slow save can finish mid-stroke.
+  while (sketch?.pending) await sketch.pending;
+  const restore = rememberWork();
   disposeJobs?.();
   home = project; ctx = current;
   standouts = tools?.createStandouts({home, esc, href, formats, dialog, modal, submit, save:savePerformance});
-  disposeBoard?.(); disposeBoard = null;
+  sketch?.dispose(); sketch = null;
   $('app').removeAttribute('aria-busy');
+  $('skip').hidden = false;
+  $('skip').textContent = video ? 'Skip to stage editor' : 'Skip to project content';
+  $('skip').onclick = focusEditor;
+  $('shortcuts').innerHTML = icon('keyboard');
+  $('shortcuts').onclick = keyboardHelp;
+  $('find').setAttribute('aria-keyshortcuts', 'Meta+K Control+K');
   $('settings').innerHTML = icon('settings')+'<span>Project settings</span>';
   $('settings').onclick = editProject;
   $('find').innerHTML = icon('search')+'<span>Search</span><kbd>'+shortcut+'K</kbd>';
@@ -826,10 +1019,7 @@ async function load(ifCurrent) {
   disposeJobs = mountJobs($('studioJobs'), {ctx, home, queuePanel:$('jobQueue'), target, esc, href, clean, notice,
     poll:() => request(params, null, AbortSignal.timeout(10000)), change, refresh:() => load(current)});
   if ($('studioCommand')) showCommand();
-  if (suffix && $('deliverySuffix')) {
-    $('deliverySuffix').value = suffix;
-    $('deliverySuffix').dispatchEvent(new Event('input'));
-  }
+  restore();
   return true;
 }
 load().catch(error => {

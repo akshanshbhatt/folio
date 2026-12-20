@@ -53,15 +53,18 @@ test('browser jobs recover from render and delivery failures, reconnect, protect
   const button = name => page.getByRole('button',{name,exact:true});
   const trust = page.locator('#trustRender');
   const profile = page.getByLabel('Render profile');
+  const priority = page.getByLabel('Job priority');
+  const suffix = page.getByLabel('Delivery suffix');
   const text = page.locator('#editor [name=text]');
   const settled = async status => {
     await page.locator('#jobStatus[data-status=failed],#jobStatus[data-status=succeeded]').waitFor({timeout:120000});
     const box = page.locator('#jobStatus');
     assert.equal(await box.getAttribute('data-status'),status,await box.textContent());
   };
-  async function start(name) {
+  async function start(name, field, key) {
+    assert.equal(await button(name).isEnabled(),true);
     const response = page.waitForResponse(r => r.request().method()==='POST' && r.request().postDataJSON().action==='job');
-    await button(name).click();
+    await field.press(key);
     const ack = await response;
     assert.equal(ack.status(),200,await ack.text());
     return ack.json();
@@ -69,20 +72,29 @@ test('browser jobs recover from render and delivery failures, reconnect, protect
 
   await stage('assembly');
   assert.equal(await button('Start render').isDisabled(),true);
-  await trust.check();
-  const failed = await start('Start render');
+  await profile.press('Control+Enter');
+  await page.locator('#toast').filter({hasText:/trust/i}).waitFor();
+  assert.equal(await trust.isChecked(),false);
+  assert.equal(await page.locator(':focus').getAttribute('id'),'trustRender');
+  await page.keyboard.press('Space');
+  assert.equal(await trust.isChecked(),true);
+  for (const flags of [{repeat:true}, {isComposing:true}, {shiftKey:true}]) {
+    await trust.dispatchEvent('keydown', {key:'Enter', ctrlKey:true, ...flags});
+  }
+  assert.equal(history().length,0);
+  const failed = await start('Start render',trust,'Meta+Enter');
   await settled('failed');
   assert.match(await page.locator('#jobError').textContent(), /failed stage assembly/);
   assert.equal(studioContext(root,video).review.active,'v1');
   await page.locator('#editor [name=status]').selectOption('ready');
   await trust.check();
-  await button('Retry render').click();
+  await priority.press('Control+Enter');
   await page.locator('#toast').filter({hasText:/save/i}).waitFor();
   assert.equal(history().length,1,'A dirty editor must not start a job.');
   await page.locator('#save').click();
   await page.locator('.stage-bar .pill').filter({hasText:'v3'}).waitFor();
   await trust.check();
-  const retried = await start('Retry render');
+  const retried = await start('Retry render',priority,'Control+Enter');
   assert.equal(retried.retryOf,failed.id);
   await page.locator('#jobProgress').waitFor();
   await page.reload();
@@ -108,7 +120,7 @@ test('browser jobs recover from render and delivery failures, reconnect, protect
   await stage('assembly');
   await profile.selectOption('master');
   await trust.check();
-  const master = await start('Start render');
+  const master = await start('Start render',profile,'Control+Enter');
   assert.equal(master.version,'v3');
   await page.locator('#jobProgress').waitFor();
   await page.locator('.editor').getByText(/Master v3 · 360 × 640 · 60 fps/).waitFor({timeout:120000});
@@ -121,12 +133,18 @@ test('browser jobs recover from render and delivery failures, reconnect, protect
   const occupied = await path.textContent();
   assert.equal(occupied,root+'-'+video+'-v3');
   write(join(occupied,'keep.txt'),'Keep me');
-  const collision = await start('Start delivery');
+  await suffix.fill('invalid suffix');
+  await suffix.press('Enter');
+  assert.equal(await suffix.evaluate(el => el.matches(':invalid:focus')),true);
+  assert.equal(history().length,3,'Invalid suffix must not start delivery.');
+  await suffix.fill('');
+  const collision = await start('Start delivery',suffix,'Enter');
   await settled('failed');
+  assert.equal(await page.locator(':focus').getAttribute('id'),'deliverySuffix');
   assert.match(await page.locator('#jobError').textContent(),/new export directory/);
   assert.deepEqual(readdirSync(occupied),['keep.txt']);
   await page.reload();
-  await page.getByLabel('Delivery suffix').fill('second');
+  await suffix.fill('second');
   // Marking a video after the job form loads must preserve the pending
   // settings and leave the master eligible for delivery.
   await page.locator('.standout').click();
@@ -136,7 +154,7 @@ test('browser jobs recover from render and delivery failures, reconnect, protect
   await button('Edit notes').waitFor();
   assert.equal(studioContext(root,video).performance.standout,true);
   assert.equal(await path.textContent(),occupied+'-second');
-  const sent = await start('Retry delivery');
+  const sent = await start('Retry delivery',suffix,'Meta+Enter');
   assert.equal(sent.retryOf,collision.id);
   await settled('succeeded');
   await button('Copy delivery path').waitFor();

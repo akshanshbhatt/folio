@@ -36,6 +36,9 @@ button:disabled { opacity:.55; cursor:default }
 .primary:active { background:#e7aa2c }
 .icon { width:17px; height:17px; flex:none; display:inline-block; vertical-align:middle }
 :focus-visible { outline:2px solid var(--amber); outline-offset:3px }
+.skip { position:fixed; z-index:12; background:var(--layer); left:12px; top:10px; transform:translateY(-150%) }
+.skip:focus { transform:none }
+:is(dialog,.editor) :is(input,textarea,select,summary,button,a) { scroll-margin-block:90px 18px }
 h1,h2,h3 { font-weight:630; line-height:1.18; letter-spacing:-.038em }
 h1 { font-size:clamp(34px,3.5vw,50px); letter-spacing:-.042em }
 h2 { font-size:23px }
@@ -46,6 +49,10 @@ p b { color:var(--text) }
 h1,h2,h3,p,code,pre,a,b { overflow-wrap:anywhere }
 code,pre { display:block; font:12px/1.65 var(--mono); white-space:pre-wrap; padding:12px; background:#101114; border:1px solid var(--line); border-radius:6px; color:var(--secondary) }
 kbd { font:500 11px var(--mono); letter-spacing:-.03em; border:1px solid #393b42; color:var(--muted); padding:3px 5px; border-radius:4px }
+.submit-key { font-size:11px; color:inherit; opacity:.78; border-color:currentColor; padding:2px 4px }
+.key-list { display:grid; grid-template-columns:auto minmax(0,1fr); gap:12px 16px; margin:0 0 22px; align-items:baseline; font-size:14px }
+.key-list dd { margin:0; color:var(--secondary) }
+.key-list kbd { font-size:12px; color:var(--text); white-space:nowrap }
 .row,.actions { display:flex; align-items:center; gap:10px }
 .row { justify-content:space-between }
 .row>*,.pair>*,form,label,details { min-width:0 }
@@ -64,6 +71,7 @@ kbd { font:500 11px var(--mono); letter-spacing:-.03em; border:1px solid #393b42
 .bar-actions { margin-left:auto; display:flex; align-items:center; flex:none; gap:14px }
 .bar-actions button { color:var(--secondary); font-weight:500; background:transparent; border-color:transparent; padding:6px 10px }
 .bar-actions button:hover { color:var(--text); background:var(--layer) }
+#shortcuts .icon { width:20px; height:20px }
 #find { color:var(--muted) }
 #find kbd { margin-left:5px }
 #settings { position:relative }
@@ -223,8 +231,8 @@ dialog code { margin-top:5px }
 #close .icon { width:20px; height:20px }
 #copy { margin:16px 0 }
 #results { margin-top:12px }
-#results a { display:flex; align-items:center; gap:12px; padding:11px 10px; border-radius:6px; font-size:14px }
-#results a:hover,#results a:focus { background:var(--hover) }
+#results :is(a,button) { display:flex; width:100%; align-items:center; justify-content:flex-start; gap:12px; padding:11px 10px; border-radius:6px; font-size:14px; background:none; border:none; text-align:left; font-weight:400 }
+#results :is(a,button):is(:hover,:focus) { background:var(--hover) }
 #results b { font-weight:520 }
 #results .icon { color:var(--muted) }
 #results span { margin-left:auto; color:var(--muted); font-size:13px; text-align:right }
@@ -511,6 +519,7 @@ dialog code { margin-top:5px }
   .production { --space:var(--gutter) }
 }
 @media (max-width:700px) {
+  .stage-bar .submit-key { display:none }
   .bar { height:57px; gap:10px; padding:0 var(--gutter) }
   .bar-actions { gap:9px }
   .logo { font-size:19px }
@@ -580,6 +589,10 @@ dialog code { margin-top:5px }
   #results span { max-width:36% }
 }
 @media (max-width:375px) {
+  .bar-actions { gap:4px }
+  .bar-actions button { padding-inline:6px }
+  #settings:before { display:none }
+  .key-list { gap:10px; font-size:13px }
   .tabs>button { font-size:13px; gap:4px }
   .viewfinder { height:155px }
   .empty h2 { font-size:22px }

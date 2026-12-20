@@ -101,6 +101,7 @@
 
 .storyboard .storyboard-paper {
   display: block;
+  scroll-margin-block: 80px;
   width: auto;
   height: auto;
   max-width: 100%;
@@ -112,6 +113,31 @@
 }
 
 .storyboard .storyboard-paper[aria-disabled="true"] { cursor: not-allowed; }
+.storyboard-surface { position: relative; max-width: 100%; }
+.sketch-cursor {
+  display: none;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  height: 15px;
+  width: 15px;
+  border: 2px solid #101113;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px white, inset 0 0 0 1px white;
+}
+.sketch-cursor.drawing { background: var(--amber); }
+.sketch-help {
+  display: none;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+.sketch-help [role=status] { color: var(--amber); font-variant-numeric: tabular-nums; }
+.storyboard-paper:focus-visible + .sketch-cursor { display: block; }
+.storyboard:has(canvas:focus-visible) .sketch-help { display: flex; }
+.storyboard:has(canvas:focus-visible) .storyboard-empty { display: none; }
 .storyboard-empty:not([hidden]) {
   position: absolute;
   display: grid;

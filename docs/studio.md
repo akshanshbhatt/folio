@@ -84,9 +84,25 @@ node src/cli.mjs studio rename "$P" sunrise --base 2 --title "First light"
 
 Choose a title in **Videos** to open its production stages. For a registered cut, the preview opens **Final review**. Studio samples frames from the cut in your browser and keeps the project folder unchanged. Switch between grid and list views with the controls next to **New video**.
 
-- Press **⌘K** on Mac or **Ctrl+K** elsewhere to search video titles and folder IDs. Inside a video, you can also search its stages. Use the arrow keys and Enter to open a result.
-- Choose **Focus mode** beside **Video settings** to hide both side panels. Press **Esc** to bring them back. A sketch or text edit stays in place.
-- Use **⌘S** or **Ctrl+S** to save a changed stage as a new revision. Comments have their own **Add comment** button.
+### Keyboard controls
+
+Press **?** outside a text field or choose the keyboard icon in the header to see shortcuts. Use **⌘** on Mac or **Ctrl** on Windows and Linux. The first **Tab** on a newly opened page reveals a shortcut to the project content or stage editor.
+
+| Keys | Action |
+| --- | --- |
+| **Enter** | Confirm a single-line text field. In a text area, insert a line break. |
+| **⌘/Ctrl + Enter** | Submit the form you're editing, including project and video settings, a scene, a stage revision, a discussion comment, performance notes or a cut registration. In the handoff prompt it copies the text. |
+| **⌘/Ctrl + S** | Save a changed stage. Inside project, video, scene or performance dialogs, save the open form. |
+| **⌘/Ctrl + K** | Search videos, IDs, stages and actions. Use **↑** or **↓** to choose a result and **Enter** to open it. Try `Edit stage text`, `Add comment`, `Project queue` or `New video`. |
+| **Tab** / **Shift + Tab** | Move forward or back through controls. Press **Space** to toggle a checkbox or activate a focused button. |
+| **←** / **→**, **Home** / **End** | Move focus along the project tabs, stage links, scene links or tag choices. The stage list also takes **↑** and **↓**. Press **Enter** to open the selection. |
+| **Esc** | Close the current dialog or exit **Focus mode**. The focus button beside **Video settings** hides the side panels. |
+
+For instance, while drafting a script, press **⌘/Ctrl + K**, search for `Add comment` and press **Enter**. Type a comment and press **⌘/Ctrl + Enter** to post it. Your script stays unsaved. You can return with `Edit stage text` and save the revision separately.
+
+**Sketching.** Tab to the storyboard canvas in **Visual ideas**. The arrow keys move the pen by 1% of the picture. Hold **Shift** for 10% steps. Press **Space** or **Enter** to start a stroke, move and press again to finish. **Esc** cancels the current stroke. Leaving the canvas or saving finishes it. Use **⌘/Ctrl + Z** to undo and **⌘/Ctrl + Shift + Z** to redo.
+
+**Local jobs.** From render profile, trust, job priority or delivery suffix, **⌘/Ctrl + Enter** activates the displayed start, queue or retry action. Plain **Enter** in the delivery suffix also starts delivery. For renders, use **Space** to explicitly confirm trust first. See [queue reordering](#set-priorities-and-reorder-jobs) and [keyboard review](interactive-review.md#review-with-the-keyboard).
 
 ### Project and stage controls
 

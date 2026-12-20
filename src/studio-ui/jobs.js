@@ -39,7 +39,7 @@ function mountQueue({queuePanel:panel, home, href, esc, notice}, model, send) {
   panel.innerHTML = `<summary>${icon('history')} Project queue · <span></span></summary>
     <p class="queue-empty">No jobs waiting or running.</p>
     <div class="queue-guide">
-      <p id="queueOrder">Drag onto a waiting job to match its priority, or onto a priority to join the end of that group.</p>
+      <p id="queueOrder">Use Priority and the move buttons. Drag onto a waiting job to match its priority or onto a group to join the end.</p>
       <div class="queue-bands" role="group" aria-label="Waiting jobs by priority">
         ${Object.entries(levels).map(([level,name]) =>
           `<div data-level="${level}" title="Drop at the end of ${name} priority">${name} <span></span></div>`).join('')}
@@ -167,6 +167,7 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
   const available = render ? jobs?.source : jobs?.directory && review?.build?.profile === 'master' && !review.build.stale;
   const stage = name => href(video.id, name);
   const get = id => panel.querySelector('#' + id);
+  const shortcut = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘Enter' : 'Ctrl+Enter';
   let stale = false, watching = model.history.find(live)?.id;
 
   // Keep controls separate from the part updated by the progress poll.
@@ -190,7 +191,8 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
   panel.innerHTML = `${settings()}
     ${kind && available ? `<div class="job-submit">
       <label for="jobPriority">Job priority<select id="jobPriority">${priorities}</select></label>
-      <button type="button" id="startJob">Start</button></div>` : ''}
+      <button type="button" id="startJob" aria-keyshortcuts="Meta+Enter Control+Enter">Start</button></div>
+      <p id="jobShortcut"><kbd>${shortcut}</kbd> from job settings to ${render ? 'render.' : 'deliver. Enter also works in Delivery suffix.'}</p>` : ''}
     <p id="jobDuplicate" hidden></p>
     <p id="jobIssue" class="alert" role="alert" hidden></p>
     <p id="jobNetwork" role="status" hidden>Unable to check progress. Reconnecting…</p>
@@ -323,7 +325,22 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
     issue.hidden = false;
   }
   reload.onclick = refreshSettings;
-  if (start) start.onclick = () => {
+  if (start) for (const field of [profile, trust, suffix, priority].filter(Boolean)) {
+    field.setAttribute('aria-describedby', [field.getAttribute('aria-describedby'), 'jobShortcut'].filter(Boolean).join(' '));
+    field.onkeydown = event => {
+      if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          event.altKey || event.shiftKey || (field !== suffix && !event.metaKey && !event.ctrlKey)) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (trust && !trust.disabled && !trust.checked) {
+        trust.focus();
+        notice('Confirm you trust this source before rendering.');
+        return;
+      }
+      start.click();
+    };
+  }
+  if (start) start.onclick = async () => {
     if (start.disabled || !clean() || (suffix && !suffix.reportValidity())) return;
     const op = {action:'job', kind, base:jobs.base, priority:priority.value};
     if (render) Object.assign(op, {trusted:trust.checked, profile:profile.value});
@@ -331,7 +348,13 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
     const attempt = retry();
     if (attempt) op.retry = attempt.id;
     issue.hidden = true;
-    send(op);
+    // The submit locks these controls during the round trip. Return to the
+    // same field, or the next available setting, unless the user moved on.
+    const focus = document.activeElement;
+    await send(op);
+    if (panel.isConnected && panel.contains(focus) && document.activeElement === document.body) {
+      (focus.disabled ? profile || suffix : focus).focus();
+    }
   };
   return {
     draw, refreshSettings,

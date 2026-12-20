@@ -65,7 +65,10 @@ export function mountBoard(container, initial, onChange, {width = 16, height = 9
       </div>
     </div>
     <div class="storyboard-frame">
-      <canvas class="storyboard-paper" tabindex="0" aria-label="Storyboard"></canvas>
+      <div class="storyboard-surface">
+        <canvas class="storyboard-paper" tabindex="0" role="application" aria-label="Storyboard" aria-describedby="sketchKeys"></canvas>
+        <span class="sketch-cursor" aria-hidden="true"></span>
+      </div>
       <div class="storyboard-empty" aria-hidden="true">
         <svg viewBox="0 0 48 34">
           <path d="M2 26c-2-7 18-11 18-6 0 3-12 5-11 9 1 5 14-1 20 0"/>
@@ -74,9 +77,15 @@ export function mountBoard(container, initial, onChange, {width = 16, height = 9
         Sketch a shot
       </div>
     </div>
+    <div class="sketch-help">
+      <span id="sketchKeys">Arrows move · Shift moves faster · Space or Enter starts or ends a stroke · Esc cancels</span>
+      <span role="status"></span>
+    </div>
     <div class="storyboard-limit" role="status"></div>`;
   container.replaceChildren(board);
   const canvas = board.querySelector('canvas');
+  const cursor = board.querySelector('.sketch-cursor');
+  const position = board.querySelector('.sketch-help [role=status]');
   const empty = board.querySelector('.storyboard-empty');
   const limit = board.querySelector('.storyboard-limit');
   const controls = Object.fromEntries([...board.querySelectorAll('[data-action]')].map(b => [b.dataset.action, b]));
@@ -117,12 +126,72 @@ export function mountBoard(container, initial, onChange, {width = 16, height = 9
   controls.undo.onclick = () => restore(index - 1);
   controls.redo.onclick = () => restore(index + 1);
   controls.clear.onclick = () => { if (!active) commit([]); };
+
+  // Keep the keyboard cursor outside the canvas so it never appears in a sketch.
+  const arrows = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]};
+  let x = 50, y = 50;
+  function showCursor() {
+    cursor.style.left = x + '%';
+    cursor.style.top = y + '%';
+    const drawing = active?.id === 'keyboard';
+    cursor.classList.toggle('drawing', drawing);
+    position.textContent = (drawing ? 'Drawing' : 'Pen up') + ' · ' + x + '%, ' + y + '%';
+  }
+  function begin(id) {
+    active = {id, stroke:{color, points:[]}};
+    active.finished = new Promise(resolve => { active.done = resolve; });
+    empty.hidden = true;
+  }
+  function finish(cancel = false) {
+    const {stroke, done} = active;
+    active = null;
+    if (cancel) refresh();
+    else commit([...history[index], stroke]);
+    showCursor();
+    done();
+  }
+  canvas.onfocus = showCursor;
+  canvas.onblur = () => { if (active?.id === 'keyboard') finish(); };
   board.onkeydown = ev => {
-    if ((!ev.metaKey && !ev.ctrlKey) || ev.altKey) return;
-    const key = ev.key.toLowerCase();
-    if (key !== 'z' && key !== 'y') return;
+    if (ev.defaultPrevented || ev.altKey || ev.isComposing || ev.keyCode === 229) return;
+    if (ev.metaKey || ev.ctrlKey) {
+      const key = ev.key.toLowerCase();
+      // Finish the stroke before Studio reads the stage for a shortcut save.
+      if (active && !ev.shiftKey && !ev.repeat && (key === 's' || key === 'enter')) finish();
+      if (key !== 'z' && key !== 'y') return;
+      ev.preventDefault();
+      if (active?.id === 'keyboard') finish();
+      restore(index + (key === 'y' || ev.shiftKey ? 1 : -1));
+      return;
+    }
+    if (ev.target !== canvas || (active && active.id !== 'keyboard')) return;
+    if (ev.key === 'Escape' && active) {
+      ev.preventDefault();
+      finish(true);
+      return;
+    }
+    const delta = arrows[ev.key];
+    if (!delta && (ev.shiftKey || ![' ', 'Enter'].includes(ev.key))) return;
     ev.preventDefault();
-    restore(index + (key === 'y' || ev.shiftKey ? 1 : -1));
+    if (delta) {
+      const step = ev.shiftKey ? 10 : 1;
+      const nextX = Math.min(100, Math.max(0, x + step * delta[0]));
+      const nextY = Math.min(100, Math.max(0, y + step * delta[1]));
+      if (x === nextX && y === nextY) return;
+      x = nextX;
+      y = nextY;
+    } else {
+      if (ev.repeat || full()) return;
+      if (active) return finish();
+      begin('keyboard');
+    }
+    if (active) {
+      const {points} = active.stroke;
+      points.push([x / 100, y / 100]);
+      if (pointCount + points.length >= maxPoints) return finish();
+      drawStroke(canvas.getContext('2d'), active.stroke, Math.max(0, points.length - 2));
+    }
+    showCursor();
   };
 
   function extend(ev) {
@@ -143,25 +212,23 @@ export function mountBoard(container, initial, onChange, {width = 16, height = 9
     if (points.length > start) drawStroke(canvas.getContext('2d'), active.stroke, Math.max(0, start - 1));
   }
   canvas.onpointerdown = ev => {
-    if (active || full() || !ev.isPrimary || ev.button !== 0) return;
+    if (!ev.isPrimary || ev.button !== 0) return;
+    if (active?.id === 'keyboard') finish();
+    if (active || full()) return;
     canvas.focus({preventScroll: true});
     canvas.setPointerCapture(ev.pointerId);
-    active = {id: ev.pointerId, stroke: {color, points: []}};
-    empty.hidden = true;
+    begin(ev.pointerId);
     extend(ev);
   };
   canvas.onpointermove = extend;
   canvas.onpointerup = ev => {
     if (active?.id !== ev.pointerId) return;
     extend(ev);
-    const {stroke} = active;
-    active = null;
-    commit([...history[index], stroke]);
+    finish();
   };
   canvas.onpointercancel = canvas.onlostpointercapture = ev => {
     if (active?.id !== ev.pointerId) return;
-    active = null;
-    refresh();
+    finish(true);
   };
 
   function resize() {
@@ -174,8 +241,11 @@ export function mountBoard(container, initial, onChange, {width = 16, height = 9
   resize();
   const observer = new ResizeObserver(resize);
   observer.observe(board);
-  return () => {
-    observer.disconnect();
-    board.remove();
+  return {
+    get pending() { return active?.finished; },
+    dispose() {
+      observer.disconnect();
+      board.remove();
+    },
   };
 }
