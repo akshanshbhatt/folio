@@ -3,7 +3,8 @@ import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ROOT} from '../src/common.mjs';
-import {changeStudio} from '../src/studio.mjs';
+import {changeStudio, studioContext} from '../src/studio.mjs';
+import {renderStudio} from '../src/studio-render.mjs';
 import {createStudioDemo} from '../src/studio-demo.mjs';
 import {startStudioServer} from '../src/studio-server.mjs';
 import {launchLocalBrowser} from '../src/webplate.mjs';
@@ -55,6 +56,24 @@ try {
   await page.waitForFunction(() => !document.querySelector('video').seeking &&
     document.querySelector('#frameChip').textContent === 'f397');
   await capture('review-frame.png');
+  if (process.env.FOLIO_REMOTION_ROOT) {
+    const target = 'scene/fixed-axle';
+    const {outputs} = studioContext(project,video).items[target].current;
+    outputs.config.shot = {renderer:'remotion'};
+    await changeStudio(project,{action:'save',video,target,base:1,outputs});
+    await renderStudio(project,video,{version:'v2',profile:'review'});
+    await page.goto(url+'?video='+video+'&stage='+target);
+    await page.click('#compareRenders');
+    await page.waitForSelector('#sceneFrame:enabled');
+    await page.locator('#sceneFrame').evaluate(slider=>{
+      slider.value = '55';
+      slider.dispatchEvent(new Event('input'));
+    });
+    await page.waitForFunction(()=>[...document.querySelectorAll('#modal video')].every(v=>!v.seeking && v.readyState>=2));
+    await page.evaluate(()=>document.fonts.ready);
+    await page.mouse.move(0,0);
+    await page.locator('#modal').screenshot({path:join(output,'compare-renderers.png'),animations:'disabled'});
+  }
   console.log('Screenshots saved in', output);
 } finally {
   await browser?.close();

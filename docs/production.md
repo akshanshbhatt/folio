@@ -8,7 +8,7 @@ A creator has a week to make the next episode. The writer changes a line, a voic
 
 ![Folio production routing. The brief leads to a shot plan and an owner for each stage. Writing, voice, mixing and picture tools contribute separately to a cut. Three.js and Manim need files or custom code. Review and revisions lead to a local package.](diagrams/production-routing.svg)
 
-Solid lines show paths Folio ships, including adapters that need a separate installation or account. The dashed line shows examples that need an export or code of your own. This is a production plan across Folio’s tools. The Studio render button runs the [native pipeline](studio.md#render-from-saved-stages).
+Solid lines show paths Folio ships, including adapters that need a separate installation or account. The dashed line shows examples that need an export or code of your own. This is a production plan across Folio’s tools. The Studio render button runs the [Folio pipeline](studio.md#render-from-saved-stages) with the [selected renderer for each scene](studio.md#switch-and-compare-scene-renderers).
 
 ## Choose a backend
 

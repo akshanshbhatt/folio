@@ -8,6 +8,7 @@
  * and exports portable agent-agnostic Markdown + JSON review packages.
  */
 import {createHash} from 'node:crypto';
+import {rendererChoices} from './scene-renderers.mjs';
 import {execFile, execFileSync} from 'node:child_process';
 import {promisify} from 'node:util';
 import {
@@ -408,8 +409,12 @@ export function manifestFromFolioBundle(bundleDir, opts = {}) {
     if (brand) sources.push(`${projectRel}/brand.json`);
     const module = (brand?.modules || ['components']).map(d => `${d}/${sh.component}.mjs`)
       .find(f => exists(inside(projectDir, f)));
-    if (module) sources.push(`${projectRel}/${module}`);
-    const assets = [shot?.params?.file, shot?.audioAfter?.file].filter(Boolean);
+    const entry = shot?.renderers?.[sh.renderer];
+    if (entry) {
+      sources.push(`${projectRel}/${entry.file}`);
+      if (entry.props) sources.push(`${projectRel}/${entry.props}`);
+    } else if (module) sources.push(`${projectRel}/${module}`);
+    const assets = [entry ? null : shot?.params?.file, ...Object.values(entry?.assets ?? {}), shot?.audioAfter?.file].filter(Boolean);
     if (hasTakes) assets.push(`takes/${episodeId}/${sh.id}.wav`, `takes/${episodeId}/${sh.id}.json`);
     return {
       scene_id: sh.id || `shot-${String(idx + 1).padStart(2, '0')}`,
@@ -418,7 +423,7 @@ export function manifestFromFolioBundle(bundleDir, opts = {}) {
       t1,
       local_t0: 0,
       local_t1: dur,
-      renderer: `folio-${sh.component || 'component'}`,
+      renderer: sh.renderer || `folio-${sh.component || 'component'}`,
       sources,
       assets: assets.map(f => `${projectRel}/${f}`),
       audio_cues: [sh.id],
@@ -448,6 +453,7 @@ export function manifestFromFolioBundle(bundleDir, opts = {}) {
       master_time_scale: 1,
       folio_revision: tl.revision || qc.revision || null,
       source_project_rel: epFile ? projectRel : null,
+      scene_renderers: rendererChoices(episode?.shots ?? []),
       assembly_cmd: canRebuild ? `folio render ${episodeId} ${flags}${isRevision && basename(root) === episodeId ? ' --out ..' : ''}` : '',
       global_sources: brand ? [`${projectRel}/brand.json`] : [],
       scenes,

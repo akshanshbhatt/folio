@@ -297,6 +297,76 @@ node src/cli.mjs studio register "$P" sunrise --version v2 --file ./revised.mp4 
 
 An external MP4 is copied into the video's cut folder. A video already within the video directory is registered in place. Keep each registered file intact. Native bundles supply scene IDs, source links, captions and rebuild recipes. External source files stay where they are. A [custom manifest](interactive-review.md#custom-manifest) resolves source references relative to its own directory. Without it, the cut is a single scene. Stable IDs allow Review Desk to map notes to the same scene in a revised version.
 
+## Switch and compare scene renderers
+
+A scene ID follows a shot across cuts. Give one scene two implementations, keep the same narration, and compare both at the same moment. Folio can run its own component, a [Remotion composition](renderers.md#set-up-remotion), a HyperFrames HTML project or a Blender script or file. Each visual needs an implementation for the renderer you choose. Folio does not translate one scene language into another.
+
+### Try the fixed axle
+
+Set up [Remotion](renderers.md#set-up-remotion) first. A fresh [Studio demo](../README.md#local-setup) includes a native wheel and a [React version](../channels/starter/components/FixedAxle.jsx) for `fixed-axle`. Keep the original cut as v1.
+
+1. In **One turn, zero distance → Scenes → fixed-axle**, choose **Remotion** under **Scene renderer** and **Save revision**. The choice belongs to this scene. The rest of the configuration stays in the revision.
+2. Open **Assembly**. Choose **Review**, inspect the indicated source, confirm you trust it, and **Start render**. The [project queue](#browser-jobs) registers a new cut when the checks pass. A failed render leaves the previous cut active. A pause or cancellation may wait for an external render to finish.
+3. Return to **fixed-axle → Compare renders**. Pick v1 and v2. Scrub to frame 55 to compare the spoke patterns and the mark on the rim. At frame 260, compare the zero measurement. Both pictures follow the same recording and camera cues.
+
+![The same wheel at frame 55. The native version uses a simple outline and the Remotion version shows a spoked wheel with an orange mark. The two cuts share a slider.](diagrams/compare-renderers.png)
+
+**Compare renders** plays two muted, registered videos. The shot may start at different times in the two cuts. Each pane starts at its own scene boundary. The slider and arrow keys step at the higher frame rate, holding the shorter scene on its last frame. A missing scene ID is reported. Use **Compare** in the revision header for text and configuration differences, and **Review Desk** for notes and audio.
+
+To go back, select **Folio**, save, and render a new version. Existing cuts stay available. Assembly rebuilds the cut and reuses matching cached pictures. An edit to narration, timing, theme, dimensions or a shared dependency can affect more than one shot. Before mastering, review and resave any stale stages, including Assembly.
+
+### Connect your own implementation
+
+In the scene editor, choose **Connect renderer**, select the engine and enter a source path relative to the trusted channel. For Remotion, include the registered composition ID and optionally a JSON props file. **Use renderer** updates the draft. **Save revision** persists it. The picker lists the implementations declared for this shot. Installing an engine alone cannot supply missing artwork.
+
+Files must already be present in the channel or packaged source. To add files to an existing production, use a working copy of the channel, then [start Studio with that channel](#choose-the-render-source). Keep prior render bundles intact. Older demos can use the new starter channel with `--channel channels/starter --episode rolling-wheel --recordings channels/starter/reference-takes` after selecting just `fixed-axle` in `scenes.config.order`. A fresh demo includes both sources without this step.
+
+The same declaration can live in an episode shot or in the scene editor’s portable JSON under `shot`. This example refers to files you supply.
+
+```json
+{
+  "shot": {
+    "renderer": "remotion",
+    "renderers": {
+      "remotion": {
+        "file": "graphics/clock.jsx",
+        "compositionId": "Clock",
+        "props": "graphics/clock-props.json",
+        "assets": {"public/dial.svg": "art/dial.svg"}
+      },
+      "hyperframes": {"file": "graphics/clock.html"},
+      "blender": {"file": "graphics/clock.py"}
+    }
+  }
+}
+```
+
+- An existing `component` supplies the Folio option. For an external-only shot, supply a selected renderer, its implementation, and the [usual shot details](#stage-fields-the-renderer-reads). A supplied `renderers` map replaces the template map. Declare only the options you have.
+- Each asset key names its destination in the render directory. The value names a channel file. This differs from a [workflow request](renderers.md#pass-a-react-composition-to-a-stage), which uses named input roles. All declared files travel in the bundle, including inactive choices. Only trusted code should run. Renderer paths cannot point outside the channel, and the browser cannot set executables.
+- The adapter draws the central illustration. Folio fits it inside its 1000 × 820 drawing area and retains the outer camera, transition, proof label, voice and captions. Author object animation in each implementation. Avoid applying the same camera move twice.
+- Studio passes the resolved shot-local cues and requires the correct frame count and duration. Remotion receives the requested drawing size, frame rate, frame count, motion timing and actions in `props.folio`. The [other adapters](renderers.md#hand-off-measured-action-times) have their own cue formats. The registered scene names the selected renderer and links back to its source files.
+
+### Use the CLI
+
+For a fresh demo at `.folio/studio-demo`, start from scene revision 1 and cut v1. Use the current scene revision as `--base` and an unused cut version on later runs. Add `--channel DIR` and optionally `--episode ID` to context, renderer and render commands when using an external channel as the template.
+
+```sh
+p=.folio/studio-demo
+node src/cli.mjs studio context "$p" rolling-wheel --target scene/fixed-axle
+node src/cli.mjs studio renderer "$p" rolling-wheel --target scene/fixed-axle --base 1 --use remotion
+node src/cli.mjs studio render "$p" rolling-wheel --version v2 --profile review
+node src/cli.mjs studio compare "$p" rolling-wheel --target scene/fixed-axle --from 1 --to 2
+```
+
+The renderer command writes a draft scene revision. Context lists template options under `sceneRenderers` and the current override under `items["scene/fixed-axle"].current.outputs.config.shot`. CLI comparison shows saved revisions. Use Studio to play the rendered cuts side by side.
+
+To render only this shot directly from the starter channel without changing any Studio project, run a proof. Swap `remotion` for `folio` to check the native drawing.
+
+```sh
+node src/cli.mjs proof rolling-wheel --shot fixed-axle --renderer remotion \
+  --recordings channels/starter/reference-takes --subs both
+```
+
 ## Render from saved stages
 
 Both **Assembly** and `studio render` compile the latest saved production records into a [native Folio episode](authoring.md), run the renderer, verify the movie and register a new active cut in Review Desk. Stage records stay intact, including any old Assembly notes.
@@ -344,11 +414,11 @@ Each row describes the stage's `outputs`. In the browser enter only the contents
 | `script` | Required narration in `text`. For multiple shots use one paragraph per shot, separated by blank lines, in scene order. A single shot uses all the text. |
 | `visuals` | `config.theme` can override `paper`, `ink`, `accent`, `second`, `muted` or `line` with six-digit hex colors such as `#137f77`. |
 | `scenes` | `config.order` is an array of distinct shot IDs. It selects and orders the shots. The default is template order or a single new scene. Give an explicit order for multiple new scenes or to include or omit scenes added to a template. |
-| `scene/ID` | The ID identifies the shot. Nonempty `text` supplies direction. `config.shot` overrides matching template fields, replacing each supplied field in full. New shots need direction, `heading`, `component`, source IDs in `refs` and any required component parameters. |
+| `scene/ID` | The ID identifies the shot. Nonempty `text` supplies direction. `config.shot` overrides matching template fields, replacing each supplied field in full. New shots need direction, `heading`, a component or external implementation, source IDs in `refs` and any required component parameters. |
 | `audio` | `config.recordings` names a directory relative to this video. The default is the channel's `takes/` folder. CLI audio options take precedence. |
 | `assembly` | `config.subs` selects `both` (default), `burn`, `sidecar` or `none`. Override it with `--subs`. |
 
-Other supported `config.shot` fields are `params`, `objects`, `actions`, `motion`, `motionAt`, `motionStart`, `curve`, `camera`, `lead`, `hold`, `speaker`, `spoken`, `audioAfter`, `transition`, `section` and `continuous`. Keep shot IDs stable across revisions so recordings, cues and review references still resolve. Recheck measured anchors after changing narration.
+Use [`renderer` and `renderers`](#connect-your-own-implementation) to change the picture source. Other supported `config.shot` fields are `params`, `objects`, `actions`, `motion`, `motionAt`, `motionStart`, `curve`, `camera`, `lead`, `hold`, `speaker`, `spoken`, `audioAfter`, `transition`, `section` and `continuous`. Keep shot IDs stable across revisions so recordings, cues and review references still resolve. Recheck measured anchors after changing narration.
 
 For recorded speech, supply `EPISODE/SHOT.wav` and `EPISODE/SHOT.json` under the recordings directory for **every** selected shot. Use ordered, nonoverlapping `{start, end, text}` spans in seconds, as an array or under `spans`. Joined span text must match Script after normalizing whitespace, including case and punctuation. Supply updated takes and timing when the words change. Choose either `--recordings DIR` or a trusted [speech worker](voice.md#connect-a-speech-worker) via `--voice-worker FILE`.
 

@@ -77,16 +77,23 @@ function sourceFor(ctx, options) {
 // A scene can amend a template shot or define it from scratch. The stage
 // owns direction, Script owns narration, and shot IDs are folder IDs.
 const shotKeys = new Set(['heading','component','params','refs','objects','actions','motion','motionAt',
-  'motionStart','curve','camera','lead','hold','speaker','spoken','audioAfter','transition','section','continuous']);
+  'motionStart','curve','camera','lead','hold','speaker','spoken','audioAfter','transition','section','continuous',
+  'renderer','renderers']);
 function compileShot(ctx, id, template, voice) {
   const scene = output(ctx, 'scene/'+id);
   const patch = scene.config?.shot ?? {};
   need(object(patch), `Expected scene/${id} config.shot to be an object.`);
   for (const key of Object.keys(patch)) need(shotKeys.has(key), `Unsupported scene/${id} shot field: ${key}`);
   const shot = {...template, ...patch, id, voice};
+  // A packaged cut may itself contain a scene override. Preserve the
+  // original default so restoring an older revision undoes that override.
+  if (patch.renderer !== undefined || template?.rendererDefault !== undefined) {
+    shot.rendererDefault = template?.rendererDefault ?? template?.renderer ?? 'folio';
+    shot.renderer = patch.renderer ?? shot.rendererDefault;
+  }
   if (scene.text?.trim()) shot.direction = scene.text.trim();
   if (template?.voice !== voice && patch.spoken === undefined) delete shot.spoken;
-  need(shot.component, `Supply scene/${id} config.shot or a matching native template.`);
+  need(shot.component || shot.renderers?.[shot.renderer], `Supply scene/${id} config.shot or a matching native template.`);
   return shot;
 }
 

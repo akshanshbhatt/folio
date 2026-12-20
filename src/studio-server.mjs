@@ -1,5 +1,6 @@
 import {join} from 'node:path';
 import {startReviewServer} from './review-server.mjs';
+import {channelChoices} from './scene-renderers.mjs';
 import {ReviewError} from './review-engine.mjs';
 import {localPath, realFile} from './project-file.mjs';
 import {changeStudio, getStudio, openStudio, revision, studioContext, studioCutIndex} from './studio.mjs';
@@ -25,6 +26,12 @@ export async function startStudioServer(folder, port = 8766, options = {}) {
       if (!video) return {...getStudio(root),queue:projectQueue(root)};
       if (query.has('version')) return revision(root, video, target, Number(query.get('version')));
       const ctx = studioContext(root, video, target, query.get('agent'));
+      if (source.channel) {
+        // A missing or broken template must not lock the editor or its job
+        // history. The renderer reports the source error on the next run.
+        try { ctx.sceneRenderers = channelChoices(source.channel,source.episode ?? video); }
+        catch { ctx.sceneRenderers = {}; }
+      }
       ctx.jobs = {...jobSettings(root,ctx,source), ...jobHistory(root,video)};
       return ctx;
     },

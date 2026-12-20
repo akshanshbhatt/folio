@@ -10,6 +10,12 @@ import {progress} from './motion.mjs';
 import {cueState} from './cues.mjs';
 import {stage,figureBox} from './stage.mjs';
 
+export function plateSize({e,width}) {
+  const portrait=e.format==='short', box=figureBox(portrait), scale=width/(portrait?1080:1920);
+  const even=n=>2*Math.ceil(n*scale/2);
+  return {width:even(box.w),height:even(box.h)};
+}
+
 export function samples(frames,fps,shot,captions,burn) {
   if(shot.continuous) return Array.from({length:frames},(_,i)=>i);
   const selected=new Set([frames-1]);
@@ -43,15 +49,19 @@ export async function encodeShot(o) {
   const {width,height,fps,shot,frames}=o;
   const box=figureBox(o.e.format==='short'),scale=width/(o.e.format==='short'?1080:1920);
   const needsDirection=shot.camera || (shot.component==='media' && shot.params.object) || shot.resolvedActions?.length || (shot.transition&&!['cut','match'].includes(shot.transition)) || o.plugins?.stage || o.plugins?.transition;
-  const media=shot.component==='media'&&needsDirection
-    ? await directedPlate(imageMedia(o.channel,shot.params),shot.params,Math.round(box.w*scale),Math.round(box.h*scale),fps,frames)
-    : null;
+  let media;
+  if(o.plate) {
+    const size=plateSize(o);
+    media=await directedPlate({file:o.plate,video:{duration:frames/fps}}, {}, size.width,size.height,fps,frames);
+  } else if(shot.component==='media'&&needsDirection) {
+    media=await directedPlate(imageMedia(o.channel,shot.params),shot.params,Math.round(box.w*scale),Math.round(box.h*scale),fps,frames);
+  }
   const sequence=samples(frames,fps,media?.moving?{...shot,continuous:true}:shot,o.cues,o.burn);
   let web,webImage,lastProgress;
-  if(shot.component==='web') web=await webPlate(o.channel,shot,o.brand.theme,width/(o.e.format==='short'?1080:1920)*figureBox(o.e.format==='short').w);
+  if(!o.plate&&shot.component==='web') web=await webPlate(o.channel,shot,o.brand.theme,width/(o.e.format==='short'?1080:1920)*figureBox(o.e.format==='short').w);
   let draw=o.draw;
   if(web)draw=ctx=>ctx.drawImage(webImage,0,0,1000,820);
-  if(media)draw=shot.params.object
+  if(media)draw=!o.plate && shot.params.object
     ? (ctx,state)=>state.drawObject(shot.params.object,()=>media.draw(ctx))
     : media.draw;
   const paint=stage({...o,draw,duration:frames/fps});

@@ -713,7 +713,7 @@ async function compare() {
   await select();
 }
 
-function videoPage() {
+function videoPage(sceneTools) {
   const {video:v, items, assignment:a} = ctx;
   const row = items[target], cur = row?.current, out = cur?.outputs;
   const scenes = Object.keys(items).filter(k => k.startsWith('scene/'));
@@ -771,6 +771,7 @@ function videoPage() {
         ${target === 'assembly' || target === 'release' ? localCommands() : ''}
         <form id="editor">
           <div id="board" ${target !== 'visuals' ? 'hidden' : ''}></div>
+          ${sceneTools ? '<section id="sceneRenderers" aria-label="Scene rendering"></section>' : ''}
           ${area(target === 'script' ? 'Script text' : 'Direction and notes','text',out?.text,target === 'script' ? 13 : target === 'visuals' ? 3 : 7)}
           ${direction()}
           <div class="revision">
@@ -847,6 +848,9 @@ function videoPage() {
   if (!dirty) board = out?.board;
   if (target === 'visuals') sketch = mountBoard($('board'), board, next => { board = next; markDirty(); }, v.width ? v : undefined);
   $('editor').oninput = markDirty;
+  if (sceneTools) sceneTools.mountSceneRenderers($('sceneRenderers'), {
+    ctx, sceneId:label, options, href, media, modal, dialog, submit, clean,
+  });
   submit($('editor'), async data => {
     let config;
     try {
@@ -929,7 +933,7 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     if (e.repeat) return;
     if (modal.open) {
-      const form = modal.querySelector('#projectForm, #videoForm, #sceneForm, #performanceForm');
+      const form = modal.querySelector('#projectForm, #videoForm, #sceneForm, #performanceForm, #rendererForm');
       if (form) form.querySelector('button.primary:enabled')?.click();
     } else if (dirty) $('save')?.click();
   }
@@ -989,8 +993,9 @@ async function load(ifCurrent) {
   if (ifCurrent && !canRefresh(ifCurrent)) return false;
   const [project, current] = await Promise.all([request(), video ? request({video,target}) : null]);
   // An already-running server can serve updated UI files before restart.
-  // Load the controls only when the API supports saving marks.
+  // Load the controls only when the API supports them.
   const tools = project.performance && await import('./standouts.js');
+  const sceneTools = current?.sceneRenderers && target.startsWith('scene/') && await import('./scene-renderers.js');
   if (ifCurrent && !canRefresh(ifCurrent)) return false;
   // The canvas commits only on pen-up. A slow save can finish mid-stroke.
   while (sketch?.pending) await sketch.pending;
@@ -1012,7 +1017,7 @@ async function load(ifCurrent) {
   $('find').onclick = finder;
   $('crumbs').hidden = !video;
   $('crumbs').innerHTML = '<a href="/studio/">'+esc(home.project.title)+'</a>' + (video ? icon('next')+'<span>'+esc(ctx.video.title)+'</span>' : '');
-  if (video) videoPage();
+  if (video) videoPage(sceneTools);
   else projectPage();
   const params = {jobs:'1', queue:'1'};
   if (video) params.video = video;

@@ -49,7 +49,7 @@ Keep the README focused on one working path. Put longer procedures and technical
 - Use the [Viewfinder originals](assets/brand/) for Folio. Use amber and ivory in the product, ink or ivory in documentation. When the identity changes, check browser tabs, empty states, generated catalogs, both READMEs and the pixels in screenshots.
 - Check the rendered page in light and dark themes at a phone width and at GitHub’s reading width (about 820 px). Look for clipped labels, illegible text and stale artwork. Give replacement images new descriptive paths when the branding changes, update all references and remove unused copies.
 
-Run `node tools/docs-screenshots.mjs` to preview both screenshots in a temporary folder. It uses the bundled demo, the local browser and a disposable Studio project. Only that browser session gets the monochrome artwork. To refresh the checked-in images, run `node tools/docs-screenshots.mjs docs/diagrams`, inspect both PNGs and run `node --test tests/documentation.test.mjs`.
+Run `node tools/docs-screenshots.mjs` to preview the Studio and Review Desk screenshots in a temporary folder. It uses the bundled demo, the local browser and a disposable Studio project. Only that browser session gets the monochrome artwork. With `FOLIO_REMOTION_ROOT` set, the script also renders the alternate wheel and captures the comparison at frame 55. To refresh the checked-in images, run `node tools/docs-screenshots.mjs docs/diagrams`, inspect each updated PNG and run `node --test tests/documentation.test.mjs`.
 
 ## Share a reproducible change
 

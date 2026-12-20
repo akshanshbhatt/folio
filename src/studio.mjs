@@ -354,7 +354,7 @@ export function studioContext(folder, videoId, target, agent) {
   if (target) targetFolder(dir, target);
   const previous = items[target]?.current;
   const store = lstatSync(storeDir, {throwIfNoEntry:false}) ? new ReviewStore(storeDir) : null;
-  let review = null;
+  let review = null, sceneRenderers = {};
   if (store?.listProjects().some(p => p.project_id === video.id)) {
     const state = store.getState(video.id);
     need(state.project_root_abs === dir, 'Review project belongs to another folder.');
@@ -365,6 +365,7 @@ export function studioContext(folder, videoId, target, agent) {
           time:c.t, end:c.t_end, scope:c.scope, replies:c.replies, addressedIn:c.addressed_in_version})),
       }))};
     const build = state.manifest.studio;
+    if (review.bundled) sceneRenderers = state.manifest.scene_renderers ?? {};
     if (build?.schema === 1 && build.video === video.id) {
       const {width, height, fps} = state.manifest.render;
       review.build = {...build, width, height, fps, stale:build.signature !== productionInputs({video, items}).signature};
@@ -380,7 +381,7 @@ export function studioContext(folder, videoId, target, agent) {
     && !review?.versions.some(v => v.video_rel === 'cuts/' + f.name)).map(f => f.name);
   return {
     schema: 1, purpose: 'Folio is a local video production studio. Respect the project brief, stage boundaries, compute limits and human review decisions.',
-    project, video, directory: dir, items, review, candidates, performance:readPerformance(dir),
+    project, video, directory: dir, items, review, candidates, sceneRenderers, performance:readPerformance(dir),
     capabilities: {
       stage: ['read-context', 'comment', 'save-revision', 'restore-as-draft'],
       workflow: ['import-complete-text'],

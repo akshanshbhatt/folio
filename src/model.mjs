@@ -4,6 +4,7 @@ import {phrases} from './speech.mjs';
 import {validateDirection} from './cues.mjs';
 import {basename,join} from 'node:path';
 import {fontSources} from './channel-fonts.mjs';
+import {validateRenderers} from './scene-renderers.mjs';
 
 export function validate(e,channel) {
   function must(ok, what){if(!ok) throw Error((e.id || 'episode') + ' • ' + what);}
@@ -28,12 +29,14 @@ export function validate(e,channel) {
     ids.add(s.id);
     must(text(s.heading) && text(s.voice) && text(s.direction),'supply heading, voice and scene direction' + at);
     must(Array.isArray(s.refs) && s.refs.length && s.refs.every(k=>refs.has(k)),'unresolved source' + at);
-    must(safeId(s.component),'invalid component' + at);
+    validateRenderers(s,channel);
+    const plateOnly = s.component === undefined && s.renderer && s.renderer !== 'folio';
     if(['media','web'].includes(s.component)){
       const a=s.params || {};
       must(text(a.file) && exists(inside(channel,a.file)) && text(a.credit) && text(a.rights),'media needs file, credit and rights' + at);
       must(a.start === undefined || Number.isFinite(a.start) && a.start>=0,'media start' + at);
-    }else{
+    }else if(!plateOnly){
+      must(safeId(s.component),'invalid component' + at);
       must(brand.modules.some(dir=>exists(inside(channel,join(dir,s.component+'.mjs')))),'missing component ' + s.component);
     }
     if(s.audioAfter){const a=s.audioAfter;must(text(a.file) && exists(inside(channel,a.file)) && text(a.credit) && text(a.rights) && Number.isFinite(a.gainDb??0),'audioAfter needs file, credit, rights and numeric gain'+at);}

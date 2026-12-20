@@ -6,6 +6,8 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Studio and review
 
+- [Switch a scene’s renderer](docs/studio.md#switch-and-compare-scene-renderers) in Studio or the CLI, render a new cut and compare both pictures at the same scene time. The starter wheel includes separate Folio and React artwork.
+
 - Studio and Review Desk share the Viewfinder logo and a [favicon](assets/brand/favicon.svg) that adapts to the browser theme. The desk keeps the logo beside the link back to Studio.
 - [Keyboard controls](docs/studio.md#keyboard-controls) cover forms, action search, storyboard drawing and job submission. [Review Desk](docs/interactive-review.md#review-with-the-keyboard) adds keyboard pins, note shortcuts and help. Newly generated viewing catalogs support keyboard search.
 - [Standouts](docs/studio.md#mark-standout-videos) lets you mark videos that performed better than usual. Record notes and tags in Studio or the CLI, then compare recurring tags across marked videos in the browser.

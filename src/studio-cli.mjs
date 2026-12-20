@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {json} from './common.mjs';
 import {changeStudio, getStudio, initStudio, openStudio, readVideo, studioContext} from './studio.mjs';
 import {registerStudioCut} from './studio-cuts.mjs';
+import {channelChoices} from './scene-renderers.mjs';
 import {startStudioServer} from './studio-server.mjs';
 import {openBrowser} from './review-cli.mjs';
 
@@ -19,7 +20,8 @@ folio studio edit-video DIR VIDEO --base N [--title NAME] [video settings]
   Video settings: [--format unset|hd|uhd|short|custom] [--width N --height N] [--finish DATE] [--release DATE] [--agent NAME] [--voice PROVIDER]
 folio studio performance DIR VIDEO --base N [--standout yes|no] [--tags 'tag one, tag two'] [--note TEXT]
   Use performance.revision from context, or 0 for the first mark. Clear tags or notes with --tags '' or --note ''.
-folio studio context DIR VIDEO [--target script|scene/ID] [--agent NAME]
+folio studio context DIR VIDEO [--target script|scene/ID] [--agent NAME] [--channel DIR [--episode ID]]
+folio studio renderer DIR VIDEO --target scene/ID --base N --use folio|remotion|hyperframes|blender [--channel DIR [--episode ID]]
 folio studio compare DIR VIDEO --target KEY --from N [--to N]
 folio studio save DIR VIDEO --target KEY --base N (--file TEXT_FILE | --outputs JSON_FILE | --workflow PATH --stage ID --role ROLE) [--status draft|requested|working|failed|ready] [--summary TEXT] [--agent NAME]
 folio studio note DIR VIDEO --target KEY --base N --author NAME --text TEXT
@@ -36,7 +38,8 @@ const videoFlags = 'title agent voice format width height finish release';
 const allowed = {
   init:projectFlags, demo:'', serve:'port open channel episode recordings', discover:'', list:'', search:'video',
   add:videoFlags, 'edit-project':'base '+projectFlags, 'edit-video':'base '+videoFlags, rename:'base title',
-  performance:'base standout tags note', context:'target agent', compare:'target from to',
+  performance:'base standout tags note', context:'target agent channel episode', compare:'target from to',
+  renderer:'target base use channel episode',
   save:'target base file outputs workflow stage role summary status agent', note:'target base author text',
   restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
   render:'version channel episode source-version recordings voice-worker profile subs', deliver:'version dir',
@@ -158,7 +161,28 @@ async function execute(argv) {
     return print(await changeStudio(root, {action, video:videoId, base:number(base,'base',0), data}));
   }
   const video = readVideo(root, videoId);
-  if (action === 'context') return print(studioContext(root, videoId, o.target, o.agent));
+  if (action === 'context' || action === 'renderer') {
+    const ctx = studioContext(root,videoId,o.target,o.agent);
+    if (o.episode && !o.channel) throw Error('--episode requires --channel.');
+    if (o.channel) ctx.sceneRenderers = channelChoices(o.channel,o.episode ?? videoId);
+    if (action === 'context') return print(ctx);
+    if (!o.target?.startsWith('scene/')) throw Error('Supply --target scene/ID.');
+    const prior = ctx.items[o.target]?.current;
+    const template = ctx.sceneRenderers[o.target.slice(6)];
+    const config = prior?.outputs.config ?? {};
+    const shot = config.shot ?? {};
+    if (typeof shot !== 'object' || Array.isArray(shot)) throw Error('Check the scene config.shot object.');
+    const choices = shot.renderers ?? template?.renderers ?? {};
+    const available = o.use === 'folio' ? template?.native !== false || Boolean(shot.component)
+      : ['remotion','hyperframes','blender'].includes(o.use) && Object.hasOwn(choices,o.use);
+    if (!available) {
+      throw Error('Choose --use folio or a declared scene renderer. Check studio context and --channel.');
+    }
+    const outputs = {...prior?.outputs, config:{...config, shot:{...shot,renderer:o.use}}};
+    const saved = await changeStudio(root, {action:'save', video:videoId, target:o.target,
+      base:number(o.base,'base',0), inputs:ctx.assignment.inputs, outputs, summary:'Use '+o.use+' for this scene'});
+    return print({target:o.target,version:saved.version,status:saved.status,renderer:o.use});
+  }
   if (action === 'render') {
     const {renderStudio} = await import('./studio-render.mjs');
     return print(await renderStudio(root, videoId, o));

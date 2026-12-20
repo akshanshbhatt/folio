@@ -8,7 +8,8 @@ import {captions,subtitleText} from './subtitles.mjs';
 import {loadComponent,sizes} from './stage.mjs';
 import {studioMasterSize} from './render-size.mjs';
 import {plugins} from './extensions.mjs';
-import {encodeShot} from './video.mjs';
+import {encodeShot,plateSize} from './video.mjs';
+import {pictureSource,renderPlate} from './scene-renderers.mjs';
 import {ensureShot,publishBundle} from './integrity.mjs';
 import {inputFiles} from './input-files.mjs';
 import {stageBrand} from './channel-fonts.mjs';
@@ -178,29 +179,46 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
       const cues=captions(voice.spans,voice.bytes).map(c=>({...c,start:c.start+lead,end:c.end+lead}));
       if(shot.audioAfter?.caption && effect.length)cues.push({start:lead+raw/24000,end:lead+(raw+effect.length/2)/24000,text:shot.audioAfter.caption});
       subsAll.push(...cues.map(c=>({...c,start:c.start+total/fps,end:c.end+total/fps})));
+      const renderer=pictureSource(shot,channel,inputs);
       const external=['media','web'].includes(shot.component);
       const mediaKey=external?inputs.digestFiles([inside(channel,shot.params.file)]):'';
-      if(!external&&!moduleKeys.has(shot.component)) {
+      if(!external&&shot.component&&!moduleKeys.has(shot.component)) {
         const file=brand.modules.map(dir=>inside(channel,join(dir,shot.component+'.mjs'))).find(exists);
         moduleKeys.set(shot.component,moduleHash(file,inputs));
       }
-      const componentKey=external?shot.component:moduleKeys.get(shot.component);
+      const componentKey=renderer ? renderer.key : external?shot.component:moduleKeys.get(shot.component);
       const assetKey=inputs.digestFiles((shot.params?.dependencies||[]).map(f=>inside(channel,f)));
-      const key=digest(pictureCore,componentKey,extKey,assetKey,paintedBrand,e.format,e.shots.length,shot,index,shot.refs.map(k=>e.sources.find(s=>s.id===k).title),width,height,fps,frames,burn?cues:null,mediaKey,...pictureContext);
+      // The selected source and its settings are in componentKey. An explicit
+      // return to Folio can reuse a picture first rendered using the default.
+      const pictureShot={...shot};
+      if(!brand.plugins?.stage?.[brand.stage]){
+        delete pictureShot.rendererDefault;
+        delete pictureShot.renderer;
+        delete pictureShot.renderers;
+      }
+      const key=digest(pictureCore,componentKey,extKey,assetKey,paintedBrand,e.format,e.shots.length,pictureShot,index,shot.refs.map(k=>e.sources.find(s=>s.id===k).title),width,height,fps,frames,burn?cues:null,mediaKey,...pictureContext);
       const output=join(shotCache,key+'.mp4');
       if(!quiet) process.stderr.write(e.id+'  '+(index+1)+'/'+e.shots.length+'  '+shot.heading+'\n');
-      const draw=await loadComponent(channel,brand,shot.component);
+      const draw=renderer ? null : await loadComponent(channel,brand,shot.component);
       const onFrames=onProgress && ((completed,total)=>onProgress({
         phase:'drawing',unit:'frames',completed,total,
         message:'Drawing shot '+(index+1)+' of '+e.shots.length+' · '+shot.id,
       }));
       await ensureShot({output,channel,brand:paintedBrand,e,shot,index,draw,width:canvasWidth,height:canvasHeight,
         fps,profile,frames,cues,burn,onFrames,checkpoint,plugins:await plugins(channel,brand,shot)},
-      async options=>{await encodeShot(options);checkInputs();});
+      async options=>{
+        if(renderer){
+          onProgress?.({phase:'drawing',message:'Rendering '+shot.id+' with '+renderer.name});
+          options.plate=renderPlate(renderer,options,tmp,plateSize(options));
+        }
+        try { await encodeShot(options); checkInputs(); }
+        finally { if(options.plate)rmSync(options.plate,{force:true}); }
+      });
       const directed = shot.resolvedActions ? {objects:shot.objects ?? {},actions:shot.resolvedActions.map(event => ({
         ...event,filmStartFrame:total+event.startFrame,filmEndFrame:total+event.endFrame
       }))} : {};
-      timeline.push({id:shot.id,startFrame:total,frames,...directed,motionStart:total/fps+(shot.motionStart||0),voiceStart:total/fps+lead,voiceEnd:total/fps+lead+raw/24000,heading:shot.heading,direction:shot.direction,component:shot.component,refs:shot.refs});
+      const backend=renderer ? {renderer:renderer.name, rendererVersions:renderer.versions} : {};
+      timeline.push({id:shot.id,startFrame:total,frames,...directed,...backend,motionStart:total/fps+(shot.motionStart||0),voiceStart:total/fps+lead,voiceEnd:total/fps+lead+raw/24000,heading:shot.heading,direction:shot.direction,component:shot.component,refs:shot.refs});
       pictures.push(output);keys.push(key);total+=frames;
       shotsReady(index+1);
     }
@@ -242,7 +260,7 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
     ff(['-ss',String(Math.min(1,total/fps/2)),'-i',movie,'-frames:v','1',join(tmp,'poster.png')]);
     if(side) {write(join(tmp,'captions.srt'),subtitleText(subsAll));write(join(tmp,'captions.vtt'),subtitleText(subsAll,true));}
     write(join(tmp,'script.md'),'# '+e.title+'\n\n'+e.shots.map(s=>s.voice).join('\n\n')+'\n');
-    write(join(tmp,'direction.md'),'# '+e.title+'\n\n'+timeline.map((s,i)=>'## '+(i+1)+'. '+s.heading+'\n\n'+(s.startFrame/fps).toFixed(2)+' s · '+s.component+'\n\n'+s.direction+'\n\nEvidence · '+s.refs.join(', ')).join('\n\n')+'\n');
+    write(join(tmp,'direction.md'),'# '+e.title+'\n\n'+timeline.map((s,i)=>'## '+(i+1)+'. '+s.heading+'\n\n'+(s.startFrame/fps).toFixed(2)+' s · '+(s.renderer||s.component)+'\n\n'+s.direction+'\n\nEvidence · '+s.refs.join(', ')).join('\n\n')+'\n');
     const fontCredits=(brand.fonts||[]).map(f=>[f.family,f.credit,f.license&&'License in project/'+f.license].filter(Boolean).join(' · '));
     write(join(tmp,'sources.md'),'# Evidence and credits\n\n'+e.sources.map(s=>'## '+s.title+'\n\n'+s.support+'\n\n'+s.locator+' · [Source]('+s.url+')').join('\n\n')+'\n\n'+e.shots.flatMap(s=>[...(['media','web'].includes(s.component)?[s.params]:[]),...(s.audioAfter?[s.audioAfter]:[])]).map(a=>a.credit+' · '+a.rights).join('\n')+(fontCredits.length?'\n\n## Channel fonts\n\n'+fontCredits.join('\n')+'\n':''));
     write(join(tmp,'timeline.json'),{fps,revision:hash,shots:timeline,captions:subsAll});

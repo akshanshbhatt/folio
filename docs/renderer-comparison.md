@@ -43,7 +43,7 @@ node src/cli.mjs workflow run "$w" --stage blender-cut
 
 ## Remotion as a backend
 
-**Working today with a separate installation.** The [Remotion adapter](renderers.md#set-up-remotion) stages the React entry point and declared assets. It passes the same props, including Folio’s resolved shot clock, to [`selectComposition()`](https://www.remotion.dev/docs/renderer/select-composition) and [`renderMedia()`](https://www.remotion.dev/docs/renderer/render-media). It checks dimensions, timing and a silent picture before accepting the result. The artist keeps the React source. Playback in Folio uses rendered movies. The Remotion Player and hosted rendering services remain separate.
+**Working today with a separate installation.** The [Remotion adapter](renderers.md#set-up-remotion) stages the React entry point and declared assets. It passes the same props, including Folio’s resolved shot clock, to [`selectComposition()`](https://www.remotion.dev/docs/renderer/select-composition) and [`renderMedia()`](https://www.remotion.dev/docs/renderer/render-media). It checks dimensions, timing and a silent picture before accepting the result. The artist keeps the React source. [Studio can compare the same scene across rendered cuts](studio.md#switch-and-compare-scene-renderers), including a native and a React version. Playback in Folio uses rendered movies. The Remotion Player and hosted rendering services remain separate.
 
 The [React example](../examples/renderers/remotion.json) and HTML example illuminate the same contact for 12 frames. The [test](../tests/remotion.test.mjs) checks each decoded frame and the timing of the caption.
 

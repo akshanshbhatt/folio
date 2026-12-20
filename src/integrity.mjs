@@ -6,6 +6,7 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {exists,inside,json,probe,ff,write} from './common.mjs';
 import {subtitleText} from './subtitles.mjs';
 import {studioMasterSize} from './render-size.mjs';
+import {rendererFiles} from './scene-renderers.mjs';
 
 function stamp(file) {
   const hash=createHash('sha256'), block=Buffer.allocUnsafe(1024*1024), fd=openSync(file,'r');
@@ -58,8 +59,10 @@ function required(bundle,q,files) {
   for(const font of b.fonts||[])for(const f of [font.file,font.license].filter(Boolean))required.push('project/'+relative(project,inside(project,f)).split(sep).join('/'));
   for(const f of Object.values(b.plugins||{}).flatMap(r=>Object.values(r)))required.push('project/'+f);
   for(const s of e.shots){
+    for(const choice of Object.values(s.renderers ?? {}))for(const f of rendererFiles(choice))required.push('project/'+f);
     if(['media','web'].includes(s.component))required.push('project/'+s.params.file);
-    else if(!b.modules.some(dir=>files.includes('project/'+dir+'/'+s.component+'.mjs')))throw Error('Missing source component: '+s.component);
+    else if(s.component ? !b.modules.some(dir=>files.includes('project/'+dir+'/'+s.component+'.mjs')) : !s.renderers?.[s.renderer])
+      throw Error('Missing source component: '+s.component);
     if(s.audioAfter)required.push('project/'+s.audioAfter.file);
     for(const asset of s.params?.dependencies||[])required.push('project/'+asset);
   }

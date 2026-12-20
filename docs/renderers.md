@@ -2,7 +2,7 @@
 
 Folio can send an authored scene to Remotion, HyperFrames or Blender and use its rendered MP4 as the picture in a narrated shot. The native vector renderer shares that same shot clock. An import adapter accepts a local movie or still from a camera, drawing program, or video generator. Folio can also use a compatible local media file directly in a `media` shot.
 
-[Compare Folio, Remotion and HyperFrames](renderer-comparison.md) · [Choose models, voice, sound and picture tools separately](production.md#choose-a-backend)
+[Switch and compare shots in Studio](studio.md#switch-and-compare-scene-renderers) · [Compare Folio, Remotion and HyperFrames](renderer-comparison.md) · [Choose models, voice, sound and picture tools separately](production.md#choose-a-backend)
 
 ## Run a renderer workflow
 

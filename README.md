@@ -39,7 +39,7 @@ You can write the script yourself, give one shot to an agent and record your own
 
 Folio ships workflow adapters for **Blender, HyperFrames and [Remotion](docs/renderers.md#set-up-remotion)**. For **Three.js or Manim**, bring rendered media or supply your own code. Free and paid tools can share a production. Each tool keeps its own project files and licensing terms.
 
-[Tool connections](docs/production.md#choose-a-backend) · [How context travels](docs/production.md#follow-a-handoff) · [Folio vs. Remotion and HyperFrames](docs/renderer-comparison.md)
+[Switch and compare scene renderers](docs/studio.md#switch-and-compare-scene-renderers) · [Tool connections](docs/production.md#choose-a-backend) · [How context travels](docs/production.md#follow-a-handoff) · [Folio vs. Remotion and HyperFrames](docs/renderer-comparison.md)
 
 ## Choose a starting point
 
