@@ -1,4 +1,9 @@
-# Folio
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/folio-ivory.svg">
+    <img src="assets/brand/folio-ink.svg" width="196" height="52" alt="Folio">
+  </picture>
+</h1>
 
 Folio is an open-source video production studio that runs on your computer. Plan a series, direct a shot, render a cut, collect feedback on the exact frame and export a local delivery package. Work in the browser or use the command line to inspect and edit the same project files.
 

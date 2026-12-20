@@ -9,6 +9,12 @@ Folio includes two typefaces under the SIL Open Font License, Version 1.1. Their
 
 The project’s software license is available in [LICENSE](LICENSE).
 
+## Folio identity
+
+The [Viewfinder artwork](assets/brand/) is original to Folio and distributed under the repository’s [MIT license](LICENSE). The lettering is drawn as SVG paths and needs no external fonts.
+
+Studio and Review Desk use the amber and ivory artwork. The documentation uses the [ink logo](assets/brand/folio-ink.svg) on light backgrounds and the [ivory logo](assets/brand/folio-ivory.svg) on dark backgrounds, including in the example screenshots.
+
 ## Example media
 
 The [Studio camera illustration](src/studio-ui/camera.webp) is rendered from the [Blender source](tools/studio-camera.py) included in this repository. The browser uses the finished image directly.

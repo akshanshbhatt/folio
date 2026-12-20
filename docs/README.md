@@ -1,4 +1,10 @@
-# Folio documentation
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/brand/folio-ivory.svg">
+    <img src="../assets/brand/folio-ink.svg" width="128" alt="Folio">
+  </picture>
+  documentation
+</h1>
 
 For a first run, follow [local setup](../README.md#local-setup), then [open a narrated shot in Studio](studio.md#try-a-real-revision). The demo includes an editable project, source material and an example worker for one precise change. You can try the review loop without a subscription.
 
