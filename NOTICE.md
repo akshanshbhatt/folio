@@ -17,7 +17,7 @@ Studio and Review Desk use the amber and ivory artwork. The documentation uses t
 
 ## Example media
 
-The [Studio camera illustration](src/studio-ui/camera.webp) is rendered from the [Blender source](tools/studio-camera.py) included in this repository. The browser uses the finished image directly.
+The [Studio camera illustration](src/studio-ui/camera.webp) is rendered from the [Blender source](tools/studio-camera.py) included in this repository. The raised nameplate uses the [Studio header artwork](assets/brand/folio-header.svg). The browser uses the finished image directly.
 
 The [Studio](docs/diagrams/studio.png) and [Review Desk](docs/diagrams/review-desk.png) screenshots show the sketch and rendered shot from the bundled [rolling-wheel demo](src/studio-demo.mjs).
 

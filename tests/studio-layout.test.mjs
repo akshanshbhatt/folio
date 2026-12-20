@@ -86,6 +86,7 @@ test('Studio project, schedule and production controls fit desktop and phone scr
   }
   for (const size of sizes) {
     await home(size);
+    await page.locator('.viewfinder img').evaluate(camera => camera.decode());
     await checkLayout(page, 'empty project', issues);
     await page.locator('#working').fill('Harbour lights');
     await page.locator('#calendar').click();

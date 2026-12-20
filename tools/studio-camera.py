@@ -1,6 +1,6 @@
-"""Optional source for Studio's empty-project artwork. Blender 5, no add-ons.
+"""Optional source for Studio's empty-project artwork. Blender 5 with its bundled SVG importer.
 
-    blender -b -t 4 -P tools/studio-camera.py -- /tmp/folio-camera.png
+    blender -b -t 4 --python-exit-code 1 -P tools/studio-camera.py -- /tmp/folio-camera.png
     cwebp -q 92 /tmp/folio-camera.png -o src/studio-ui/camera.webp
 
 Studio serves the finished image directly. It does not run this script.
@@ -9,6 +9,7 @@ import bpy as b
 import sys
 from math import pi, cos, sin
 from mathutils import Vector
+from pathlib import Path
 
 if not b.app.background or sys.argv[-2:-1] != ['--']:
     raise SystemExit('Run in background mode with -- OUTPUT.png')
@@ -31,7 +32,6 @@ scene.world.color = (.16,.18,.23)
 
 def mat(name, color, metal, roughness):
     m = b.data.materials.new(name)
-    m.use_nodes = True
     p = m.node_tree.nodes.get('Principled BSDF')
     p.inputs['Base Color'].default_value = (*color,1)
     p.inputs['Metallic'].default_value = metal
@@ -84,11 +84,25 @@ def label(text, x,y,z,size,m):
     obj.data.extrude = .002
     finish(m)
 
+def folio_badge(x,y,z,width):
+    # Keep the SVG's fills and fit all of its curves to the plate as one design.
+    source = Path(__file__).resolve().parents[1] / 'assets/brand/folio-header.svg'
+    b.ops.import_curve.svg(filepath=str(source))
+    curves = b.data.collections[source.name].objects
+    xs, ys, _ = zip(*(corner for obj in curves for corner in obj.bound_box))
+    scale = width / (max(xs) - min(xs))
+    center_x, center_y = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    for obj in curves:
+        obj.rotation_euler.x = pi/2
+        obj.scale = (scale,)*3
+        obj.location = (x - center_x * scale, y, z - center_y * scale)
+        obj.data.extrude = .002 / scale
+
 def screw(x,y,z,r=.04):
     disc(x,y,z,r,.02,steel,e=.004)
     box(x,y-.01,z,r*1.4,.01,.009,rubber,0).rotation_euler[1]=.7
 
-# Cast body with a black frame, inset enamel door and an engraved name plate.
+# Cast body with a black frame, inset enamel door and a raised nameplate.
 box(-.45,0,-.32,3.18,1.46,1.97,iron,.19)
 box(-.45,-.706,-.32,2.92,.15,1.77,rubber,.07)
 box(-.45,-.756,-.32,2.83,.13,1.69,amber,.068)
@@ -102,9 +116,9 @@ for x in (-1.73,.84):
         screw(x,-.826,z)
 for i in range(8):
     box(-1.45+.125*i,-.825,.248,.062,.018,.22,iron,.008)
-box(-1.035,-.835,-.32,1.15,.04,.525,iron,.02)
-label('F O L I O',-1.03,-.86,-.28,.201,white)
-label('1 6   M M',-1.03,-.86,-.46,.073,amber)
+box(-1.035,-.835,-.32,1.41,.04,.60,iron,.02)
+folio_badge(-1.035,-.857,-.255,1.21)
+label('1 6   M M',-1.035,-.857,-.51,.095,amber)
 for i in range(5):
     box(-1.285,-.82,-.764-i*.056,.72,.026,.022,rubber,.005)
 for r,d,m in [(.254,-.831,iron),(.187,-.85,chrome),(.154,-.882,rubber),(.114,-.898,red)]:
