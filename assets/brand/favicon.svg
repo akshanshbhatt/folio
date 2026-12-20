@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="#151619">
+<title>Folio</title>
+<style>@media (prefers-color-scheme: dark){svg{fill:#F6F5EE}.pupil{fill:#FFC54B}}</style>
+<path d="M1 7V1H8C11.9 1 14.6 3.5 15 7C13.1 5 10.8 4 8 4H4ZM15 9V15H8C4.1 15 1.4 12.5 1 9C2.9 11 5.2 12 8 12H12Z"/>
+<path class="pupil" d="M5 5H8A3 3 0 0 1 11 8V11H8A3 3 0 0 1 5 8Z"/>
+</svg>

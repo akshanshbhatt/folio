@@ -60,9 +60,8 @@ kbd { font:500 11px var(--mono); letter-spacing:-.03em; border:1px solid #393b42
   height:65px; background:#151619; border-bottom:1px solid #2b2d31;
   display:flex; align-items:center; gap:24px; padding:0 clamp(18px,2.75vw,52px);
 }
-.logo { display:inline-flex; align-items:center; font-size:21px; font-weight:760; line-height:1; letter-spacing:-.045em; flex:none }
-.logo svg { width:30px; height:30px; color:var(--amber); margin-right:10px }
-.logo span { font-weight:450; margin-left:5px; color:#d4d4d7 }
+.logo { display:inline-flex; align-items:center; gap:7px; flex:none; color:#d4d4d7; font-size:18px; font-weight:430; line-height:1; letter-spacing:-.04em }
+.logo img { width:auto; height:26px }
 #crumbs { display:flex; align-items:center; min-width:0; border-left:1px solid #36383e; padding-left:22px; gap:10px; color:var(--muted); font-size:13px }
 #crumbs span,#crumbs a { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #crumbs a { flex-shrink:0; max-width:42%; color:var(--secondary) }
@@ -522,8 +521,8 @@ dialog code { margin-top:5px }
   .stage-bar .submit-key { display:none }
   .bar { height:57px; gap:10px; padding:0 var(--gutter) }
   .bar-actions { gap:9px }
-  .logo { font-size:19px }
-  .logo svg { width:25px; height:25px; margin-right:6px }
+  .logo { font-size:16px }
+  .logo img { height:23px }
   #settings:before { left:-5px }
   .title { padding-block:18px; align-items:flex-start; gap:12px }
   .title .actions { gap:6px }

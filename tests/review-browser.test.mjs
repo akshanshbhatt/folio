@@ -93,6 +93,26 @@ async function reviewDesk(t) {
   return {root, cli, page, url, store, input, note, atFrame, save, errors};
 }
 
+test('standalone Review Desk keeps its logo and the small favicon adapts to the browser theme', async t => {
+  const desk = await reviewDesk(t);
+  if (!desk) return;
+  const {page, url} = desk;
+  await page.goto(url);
+  await page.getByText('Register a cut to start reviewing').waitFor();
+  assert.equal(await page.getByRole('img', {name:'Folio'}).isVisible(), true);
+  assert.equal(await page.locator('#studioLink').isVisible(), false);
+  const icon = await page.locator('link[rel=icon]').evaluate(link => link.href);
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({colorScheme});
+    await page.goto(icon);
+    const colors = await page.locator('svg').evaluate(root =>
+      [...root.querySelectorAll('path')].map(path => getComputedStyle(path).fill));
+    assert.deepEqual(colors, colorScheme === 'dark'
+      ? ['rgb(246, 245, 238)', 'rgb(255, 197, 75)']
+      : ['rgb(21, 22, 25)', 'rgb(21, 22, 25)']);
+  }
+});
+
 test('review desk in a browser: annotate a cut, submit, check the revision and approve', async t => {
   const desk = await reviewDesk(t);
   if (!desk) return;

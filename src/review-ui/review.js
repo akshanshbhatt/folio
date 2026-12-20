@@ -293,17 +293,10 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     if (!data) return;
     const {projectId, version, activeRoundId} = state;
     if (data.studio) {
-      let link = $('studioLink');
-      if (!link) {
-        link = document.createElement('a');
-        link.id = 'studioLink';
-        link.textContent = '← Studio';
-        link.className = 'btn ghost';
-        document.querySelector('.brand-wrap').replaceChildren(link);
-        el.projectSelect.setAttribute('aria-label', 'Select video');
-        el.projectSelect.previousElementSibling.textContent = 'Video';
-      }
-      link.href = '/studio/?video=' + encodeURIComponent(projectId) + '&stage=review';
+      el.studioLink.href = '/studio/?video=' + encodeURIComponent(projectId) + '&stage=review';
+      el.studioLink.classList.remove('hidden');
+      el.projectSelect.setAttribute('aria-label', 'Select video');
+      el.projectSelect.previousElementSibling.textContent = 'Video';
     }
     const params = new URLSearchParams({project: projectId, version});
     if (activeRoundId) params.set('round', activeRoundId);

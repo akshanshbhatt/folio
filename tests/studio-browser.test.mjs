@@ -28,6 +28,7 @@ test('Studio saves a sketch, submits a frame request and returns a rerendered pr
 
   await page.goto(url);
   await page.getByRole('heading', {name: original.project.title}).waitFor();
+  await page.getByRole('link', {name:'Folio Studio', exact:true}).getByAltText('Folio').evaluate(img => img.decode());
   const poster = page.locator('.poster canvas');
   await poster.waitFor();
   // Wide tiles use three real frames from portrait cuts, separated by gutters.
@@ -92,6 +93,16 @@ test('Studio saves a sketch, submits a frame request and returns a rerendered pr
     return v?.readyState >= 2 && !v.seeking && v.videoHeight > v.videoWidth;
   });
   assert.equal(await page.getByLabel('Select video').inputValue(), demo.video);
+  // The Studio return link must coexist with the mark, even on a phone.
+  const desktop = page.viewportSize();
+  for (const width of [320, 410, desktop.width]) {
+    await page.setViewportSize({...desktop, width});
+    const mark = page.getByRole('img', {name:'Folio', exact:true});
+    await mark.evaluate(img => img.decode());
+    const box = await mark.boundingBox();
+    const link = await page.getByRole('link', {name:'← Studio'}).boundingBox();
+    assert.ok(box && link && box.x + box.width <= link.x && link.x + link.width <= width);
+  }
   const source = new URL(await page.locator('video').getAttribute('src'), url);
   assert.equal(source.searchParams.get('path'), original.items.assembly.current.outputs.config.video);
 
@@ -220,7 +231,7 @@ test('start with an empty project, plan a Short, discuss, compare and restore a 
   await button('Save revision');
   await page.getByText('v1', {exact:true}).waitFor();
   assert.equal(context().items.release.current.outputs.config.voices,'Permission pending.');
-  await page.getByRole('link',{name:'F Folio Studio'}).click();
+  await page.getByRole('link',{name:'Folio Studio',exact:true}).click();
   await button('Calendar');
   await page.locator('.day.booked').getByText(/Sunrise/).waitFor();
   assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));

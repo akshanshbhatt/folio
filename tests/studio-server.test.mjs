@@ -8,6 +8,34 @@ import {initStudio, changeStudio} from '../src/studio.mjs';
 import {startStudioServer} from '../src/studio-server.mjs';
 import {startReviewServer} from '../src/review-server.mjs';
 
+test('Studio and standalone Review Desk serve only the shared UI artwork', async t => {
+  const {root} = initStudio(mkdtempSync(join(tmpdir(), 'folio-brand-')));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  const studio = await startStudioServer(root, 0);
+  const desk = await startReviewServer({storeDir:join(root,'.folio','standalone'), port:0});
+  for (const {server, url} of [studio, desk]) {
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const get = (path, method = 'GET') => fetch(new URL(path, url), {method});
+    const page = await get(url);
+    assert.match(await page.text(), /<link rel="icon"[^>]+href="\/favicon\.svg"/);
+    assert.match(page.headers.get('content-security-policy'), /style-src 'self';/);
+    for (const path of ['/brand/folio-header.svg', '/brand/folio-mark.svg', '/brand/folio-wordmark.svg', '/favicon.svg', '/favicon.ico']) {
+      const head = await get(path, 'HEAD');
+      assert.equal(head.status, 200, path);
+      assert.equal(head.headers.get('content-type'), 'image/svg+xml');
+      assert.equal(await head.text(), '');
+      const image = await get(path);
+      const svg = await image.text();
+      assert.equal(Number(head.headers.get('content-length')), Buffer.byteLength(svg));
+      assert.match(svg, /<path /);
+      assert.doesNotMatch(svg, /<(?:text|script|image)\b/);
+    }
+    for (const path of ['/brand/folio-ink.svg', '/brand/..%2Ffonts%2FDMSans.ttf', '/brand/nested/folio-mark.svg']) {
+      assert.equal((await get(path)).status, 404, path);
+    }
+  }
+});
+
 test('Studio shares the desk token guard, exposes only its local cut choices and stays off standalone servers', async t => {
   const tmp = mkdtempSync(join(tmpdir(), 'folio-studio-local-'));
   t.after(() => rmSync(tmp, {recursive:true, force:true}));

@@ -12,6 +12,9 @@ import {ROOT} from './common.mjs';
 import {ReviewError, ReviewStore} from './review-engine.mjs';
 
 const UI_DIR = join(ROOT, 'src', 'review-ui');
+const BRAND_DIR = join(ROOT, 'assets', 'brand');
+const BRAND_FILES = new Set(['folio-header.svg', 'folio-mark.svg', 'folio-wordmark.svg']);
+const FAVICON = join(BRAND_DIR, 'favicon.svg');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -89,6 +92,11 @@ function sendFile(req, res, filePath, allowRanges = false, downloadName = null) 
 
   res.statusCode = partial ? 206 : 200;
   setSecurityHeaders(res, typ, Math.max(0, end - start + 1));
+  if (filePath === FAVICON) {
+    // Permit only the favicon's light/dark media query when opened as a document.
+    res.setHeader('Content-Security-Policy',
+      "default-src 'none'; style-src 'sha256-4d7GSii6DKlp2GZBo4nebXKk4x8vBmYSnWSH7AsXHlU='; frame-ancestors 'none'; base-uri 'none'");
+  }
   if (downloadName) {
     const safe = downloadName.replace(/[^A-Za-z0-9._-]/g, '_');
     res.setHeader('Content-Disposition', `attachment; filename="${safe}"`);
@@ -181,6 +189,12 @@ export function createReviewServer({storeDir = null, studio = null} = {}) {
       }
 
       if (req.method === 'GET' || isHead) {
+        if (url.pathname === '/favicon.svg' || url.pathname === '/favicon.ico') {
+          return sendFile(req, res, FAVICON);
+        }
+        if (parts.length === 2 && parts[0] === 'brand' && BRAND_FILES.has(parts[1])) {
+          return sendFile(req, res, join(BRAND_DIR, parts[1]));
+        }
         if (studio && url.pathname === '/api/studio') {
           return sendJson(res, 200, {token, data:studio.read(url.searchParams)}, isHead);
         }
