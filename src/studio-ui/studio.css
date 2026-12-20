@@ -82,7 +82,7 @@ kbd { font:500 11px var(--mono); letter-spacing:-.03em; border:1px solid #393b42
 .tabs>button:is([aria-pressed=true],:hover) { color:var(--text) }
 .tabs>button[aria-pressed=true]:after { content:""; position:absolute; bottom:-1px; left:0; right:0; height:2px; background:var(--amber) }
 .tabs>button[aria-pressed=true] .icon { color:var(--amber) }
-#videos span { font:11px/18px var(--mono); color:var(--secondary); background:#292b30; padding:0 5px; min-width:20px; border-radius:5px }
+#videos span,#standoutCount { font:11px/18px var(--mono); color:var(--secondary); background:#292b30; padding:0 5px; min-width:20px; border-radius:5px }
 #tools { margin-left:auto; gap:18px }
 #tools .switch { display:flex; background:#17181c; border:1px solid var(--line); border-radius:7px; padding:2px }
 .switch button,.quick { min-height:30px; width:33px; border:none; padding:6px; border-radius:5px; background:transparent; color:var(--muted) }
@@ -113,7 +113,7 @@ kbd { font:500 11px var(--mono); letter-spacing:-.03em; border:1px solid #393b42
 #working { background:none; flex:1; padding:8px 0 8px 12px; border:none; font-size:15px; box-shadow:none; outline:none }
 .cards { margin-top:26px }
 .cards.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr)); gap:34px 24px }
-.card { min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:13px; position:relative }
+.card { min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto; align-content:start; align-items:start; gap:13px; position:relative }
 .poster { grid-column:1/-1; position:relative; display:flex; align-items:center; justify-content:center; background:#08090a; border-radius:9px; overflow:hidden; aspect-ratio:16/9 }
 .poster:after { content:""; position:absolute; inset:0; border:1px solid #fff1; border-radius:inherit; pointer-events:none }
 .poster:hover:after { border-color:#919297 }
@@ -137,6 +137,36 @@ kbd { font:500 11px var(--mono); letter-spacing:-.03em; border:1px solid #393b42
 .list .slate span { display:none }
 .list .poster .cut-label { top:4px; left:4px }
 .list .poster time { bottom:4px; right:4px }
+
+/* Performance marks and project comparisons */
+.performance,.tag-options,.record-tags,.stage-links { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+.performance { margin-top:6px; column-gap:14px; row-gap:0 }
+.performance button {
+  padding:4px 0; min-height:30px; font-size:13px; gap:6px; font-weight:550; color:var(--muted);
+  background:none; border:0; border-radius:3px; text-align:left;
+}
+.performance button:hover,.stage-links a:hover { color:var(--text) }
+.standout .icon { border:1.5px solid currentColor; border-radius:50%; width:16px; height:16px; padding:1px; stroke-width:3 }
+.standout[aria-pressed=false]:not(:hover) .icon path { visibility:hidden }
+.standout[aria-pressed=true] { color:var(--ok) }
+.standout[aria-pressed=true] .icon { color:#10221a; background:var(--ok); border-color:var(--ok) }
+.standout[aria-pressed=false]:hover { color:var(--ok) }
+.performance .performance-note { font-size:12px; color:var(--secondary); text-decoration:underline; text-decoration-color:#555860; text-underline-offset:3px }
+.standouts-empty { text-align:center; margin:clamp(56px,12vh,130px) auto; max-width:430px }
+.patterns { padding:24px 0 18px; border-bottom:1px solid var(--line) }
+.patterns .row { flex-wrap:wrap }
+.patterns h2 { font-size:19px }
+.patterns select { width:auto; padding:6px 9px; font-size:13px }
+.patterns p { margin:6px 0 0; font-size:13px }
+.patterns .tag-options { margin-top:14px }
+.tag-options button { max-width:100%; padding:5px 9px; min-height:31px; font-weight:520; overflow-wrap:anywhere }
+.tag-options button span { flex:none; font:11px var(--mono); opacity:.85 }
+.tag-options button[aria-pressed=true] { color:var(--ok); background:#80cead12; border-color:#80cead77 }
+.observations { grid-column:1/-1; min-width:0 }
+.list .observations { grid-column:2/-1; margin-top:-9px }
+.record-tags span { padding:2px 7px; font-size:12px; border-radius:4px; background:var(--layer); color:var(--secondary); overflow-wrap:anywhere }
+.observations p { color:var(--secondary); font-size:14px; margin:8px 0; white-space:pre-wrap }
+.stage-links { font-size:13px; margin-top:9px; gap:13px; color:var(--muted); text-decoration:underline; text-underline-offset:3px }
 .month { margin:26px 0 20px }
 .month h2 { font-size:21px }
 .month button { padding:6px 9px; min-height:32px }
@@ -504,6 +534,7 @@ dialog code { margin-top:5px }
   .viewfinder:before { inset:-10% -5% }
   .frame { width:80% }
   .tabs { gap:22px; flex-wrap:wrap; row-gap:0; min-height:48px; margin-top:16px }
+  .tabs>button { gap:6px }
   #tools { gap:10px }
   #new { font-size:13px; padding:10px 12px; gap:6px }
   .list .poster { aspect-ratio:4/3 }
@@ -528,6 +559,10 @@ dialog code { margin-top:5px }
 }
 @media (max-width:540px) {
   #crumbs { display:none }
+  .tabs { justify-content:space-between; column-gap:8px }
+  .tabs>button .icon { display:none }
+  .list .observations { grid-column:1/-1; margin:0 }
+  .performance button { min-height:34px }
   .tabs:has(#new) { border-bottom:none }
   #tools:not(:empty) { flex-basis:100%; justify-content:space-between; border-top:1px solid var(--line); padding-top:16px }
   #tools #new { margin-left:auto }
@@ -545,6 +580,7 @@ dialog code { margin-top:5px }
   #results span { max-width:36% }
 }
 @media (max-width:375px) {
+  .tabs>button { font-size:13px; gap:4px }
   .viewfinder { height:155px }
   .empty h2 { font-size:22px }
   .month .actions { flex:1; justify-content:space-between }

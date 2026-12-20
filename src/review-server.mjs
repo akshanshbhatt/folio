@@ -187,7 +187,7 @@ export function createReviewServer({storeDir = null, studio = null} = {}) {
         if (studio && parts[0] === 'studio' && parts.length <= 2) {
           const name = parts[1] || 'index.html';
           if (name === 'DMSans.ttf') return sendFile(req, res, join(ROOT, 'assets', 'fonts', name));
-          if (['index.html','studio.js','studio.css','jobs.js','queue-drag.js','board.js','board.css','icons.js','camera.webp'].includes(name)) {
+          if (['index.html','studio.js','studio.css','standouts.js','jobs.js','queue-drag.js','board.js','board.css','icons.js','camera.webp'].includes(name)) {
             return sendFile(req, res, join(ROOT, 'src', 'studio-ui', name));
           }
         }

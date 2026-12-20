@@ -21,6 +21,8 @@ const shell = s => "'" + s.replaceAll("'", "'\\''") + "'";
 const fields = form => Object.fromEntries(new FormData(form));
 const modal = $('modal');
 let home, ctx, token, timer, dirty = false, disposeBoard, disposeJobs;
+let standouts;
+const savingPerformance = new Set();
 
 function notice(message) {
   const box = $('toast');
@@ -154,7 +156,46 @@ function calendar(month = new Date()) {
   $('today').onclick = () => calendar();
 }
 
-function tile(v) {
+// A performance edit is independent of the stage editor. Keep the current
+// drawing, text, discussion draft and queue controls mounted during the save.
+async function savePerformance(v, base, data) {
+  if (savingPerformance.has(v.id)) throw Error('A performance change is still saving.');
+  savingPerformance.add(v.id);
+  try {
+    const record = await change({action:'performance', video:v.id, base, data});
+    home.performance[v.id] = record;
+    if (ctx) ctx.performance = record;
+    if ($('standoutCount')) $('standoutCount').textContent = standouts.count();
+    const selector = `[data-performance="${v.id}"]`;
+    const previous = document.querySelector(selector);
+    const toggle = 'standout' in data;
+    notice(toggle ? (record.standout ? 'Added to Standouts.' : 'Removed from Standouts.') : 'Performance notes saved.');
+    if ($('standouts')?.getAttribute('aria-pressed') === 'true') {
+      // The user can switch tabs while a mark is being saved.
+      if (!$('grid')) $('standouts').click();
+      else library(true);
+    } else if (previous) {
+      previous.outerHTML = standouts.controls(v);
+      bindPerformance(document.querySelector(selector), v);
+    }
+    if (!previous) return;
+    const group = document.querySelector(selector);
+    const focus = group?.querySelector('.standout') || $('standouts');
+    if (!toggle) return group?.querySelector('.performance-note') || focus;
+    if (!modal.open) focus?.focus({preventScroll:true});
+  } finally { savingPerformance.delete(v.id); }
+}
+function bindPerformance(group, v) {
+  const toggle = group.querySelector('.standout');
+  toggle.onclick = () => run(() => {
+    const record = home.performance[v.id];
+    return savePerformance(v, record?.revision ?? 0, {standout:!record?.standout});
+  }, toggle);
+  const note = group.querySelector('.performance-note');
+  if (note) note.onclick = () => standouts.edit(v);
+}
+
+function tile(v, showNotes) {
   const cut = home.cuts[v.id];
   const title = esc(v.title);
   const view = href(v.id,cut ? 'review' : 'idea');
@@ -169,8 +210,10 @@ function tile(v) {
       <h2><a href="${href(v.id)}">${title}</a></h2>
       <div class="meta">${esc(type)}${v.width ? ' · '+size(v) : ''}</div>
       <div class="dates">${[v.finish ? 'Due '+date(v.finish) : '', v.release ? 'Release '+date(v.release) : ''].filter(Boolean).join(' · ')}</div>
+      ${standouts?.controls(v) ?? ''}
     </div>
     <a class="quick" href="${href(v.id,'review')}" aria-label="Review ${esc(v.id)}" title="Final review">${icon('review')}</a>
+    ${showNotes ? standouts.details(v) : ''}
   </article>`;
 }
 // Compose a still for widescreen cuts and a strip of three frames for Shorts.
@@ -212,13 +255,22 @@ const posters = new IntersectionObserver(entries => {
     preview(entry.target.querySelector('canvas'));
   }
 }, {rootMargin:'180px'});
-let layout = 'grid';
-function library() {
-  $('gallery').innerHTML = `<div class="cards ${layout}">${home.videos.map(tile).join('')}</div>`;
+let layout = 'grid', workingTitle = '';
+function library(onlyStandouts = false) {
+  posters.disconnect();
+  const {videos,header} = onlyStandouts ? standouts.selection() : {videos:home.videos, header:''};
+  $('gallery').innerHTML = header + `<div class="cards ${layout}">${videos.map(v => tile(v,onlyStandouts)).join('')}</div>`;
+  if (onlyStandouts) standouts.bindFilters($('gallery'), () => library(true));
+  if (!videos.length) {
+    $('tools').querySelector('.switch')?.remove();
+    return;
+  }
+  const cards = $('gallery').querySelector('.cards');
+  cards.querySelectorAll('.performance').forEach((group,i) => bindPerformance(group, videos[i]));
   for (const canvas of $('gallery').querySelectorAll('canvas')) posters.observe(canvas.parentElement);
   function setLayout(view) {
     layout = view;
-    $('gallery').firstElementChild.className = 'cards ' + layout;
+    cards.className = 'cards ' + layout;
     for (const id of ['list','grid']) $(id).setAttribute('aria-pressed',layout===id);
   }
   for (const id of ['list','grid']) $(id).onclick = () => setLayout(id);
@@ -234,7 +286,8 @@ function emptyLibrary() {
     <form id="quickStart"><input aria-label="First video title" id="working" placeholder="Working title" autocomplete="off" maxlength="200">
       ${newButton}</form>
   </section>`;
-  $('quickStart').onsubmit = e => { e.preventDefault(); editVideo({}, $('working').value); };
+  submit($('quickStart'), () => editVideo({}, $('working').value));
+  $('working').oninput = () => { workingTitle = $('working').value; };
 }
 function projectPage() {
   const {project:p, videos} = home;
@@ -250,6 +303,7 @@ function projectPage() {
     <details id="jobQueue"></details>
     <div class="tabs">
       <button id="videos">${icon('videos')}Videos <span>${videos.length}</span></button>
+      ${standouts ? `<button id="standouts">${icon('check')}Standouts <span id="standoutCount">${standouts.count()}</span></button>` : ''}
       <button id="calendar">${icon('calendar')}Calendar</button>
       <div class="actions" id="tools"></div>
     </div>
@@ -258,31 +312,33 @@ function projectPage() {
     await navigator.clipboard.writeText(home.root);
     notice('Project folder copied.');
   });
-  let workingTitle = '';
+  const tabs = standouts ? ['videos','standouts','calendar'] : ['videos','calendar'];
   function show(tab) {
-    if ($('working')) workingTitle = $('working').value;
     posters.disconnect();
     const schedule = tab === 'calendar';
-    for (const id of ['videos','calendar']) $(id).setAttribute('aria-pressed',id===tab);
+    for (const id of tabs) $(id).setAttribute('aria-pressed',id===tab);
+    history.replaceState(null, '', location.pathname + location.search + (tab === 'videos' ? '' : '#'+tab));
     $('gallery').replaceChildren();
-    $('tools').innerHTML = (videos.length && !schedule ?
+    const hasCards = tab === 'standouts' ? standouts.count() : videos.length;
+    $('tools').innerHTML = (hasCards && !schedule ?
       `<div class="switch"><button id="grid" aria-label="Grid view" title="Grid view">${icon('grid')}</button>
         <button id="list" aria-label="List view" title="List view">${icon('list')}</button></div>` : '') +
-      (videos.length || schedule ? newButton : '');
+      (videos.length || tab !== 'videos' ? newButton : '');
     if ($('new')) $('new').onclick = () => editVideo({}, workingTitle);
     if (schedule) calendar();
-    else if (videos.length) library();
+    else if (tab === 'standouts' || videos.length) library(tab === 'standouts');
     else { emptyLibrary(); $('working').value = workingTitle; }
   }
-  $('videos').onclick = () => show('videos');
-  $('calendar').onclick = () => show('calendar');
-  show(location.hash === '#calendar' ? 'calendar' : 'videos');
+  for (const tab of tabs) $(tab).onclick = () => show(tab);
+  const initial = location.hash.slice(1);
+  show(tabs.includes(initial) ? initial : 'videos');
 }
 
 // A local switcher for video titles, IDs and production stages.
 function finder() {
   const entries = [
     {label:home.project.title, note:'All videos', icon:'folder', href:'/studio/'},
+    ...(standouts ? [{label:'Standouts', note:'Performance', icon:'check', href:'/studio/#standouts'}] : []),
     {label:'Calendar', note:'Project', icon:'calendar', href:'/studio/#calendar'},
     ...(video ? home.stages.map(s => ({label:s.label, note:'Stage', icon:s.id, href:href(video,s.id)})) : []),
     ...home.videos.map(v => ({label:v.title, note:v.id, icon:'videos', href:href(v.id)})),
@@ -302,7 +358,7 @@ function finder() {
     if (!link || video) return;
     if (link.pathname === '/studio/' && !link.search) {
       e.preventDefault(); modal.close();
-      $(link.hash ? 'calendar' : 'videos').click();
+      $(link.hash.slice(1) || 'videos').click();
     }
   };
   const arrows = e => {
@@ -607,6 +663,7 @@ function videoPage() {
       <div class="row title">
         <div><h1>${esc(v.title)}</h1>
           <div class="format">${v.format === 'unset' ? 'Format undecided' : esc(formats[v.format]) + ' · ' + size(v)}${v.finish ? ' · Due '+date(v.finish) : ''}</div>
+          ${standouts?.controls(v) ?? ''}
         </div>
         <div class="actions">
           <button id="spec" title="Video settings" aria-label="Video settings">${icon('settings')}<span>Video settings</span></button>
@@ -681,6 +738,7 @@ function videoPage() {
     showFocus();
   };
   $('spec').onclick = () => editVideo(v);
+  if (standouts) bindPerformance(document.querySelector('.title .performance'), v);
   $('handoff').onclick = showAssignment;
   if ($('newScene')) $('newScene').onclick = newScene;
   if ($('compare')) $('compare').onclick = () => run(compare);
@@ -738,17 +796,21 @@ window.addEventListener('keydown', e => {
 });
 // Completing a background render must never replace work typed during a read.
 function canRefresh(snapshot) {
-  return ctx === snapshot && !dirty && !modal.open && !$('save').disabled &&
+  return ctx === snapshot && !dirty && !modal.open && !savingPerformance.size && !$('save').disabled &&
     !$('comment').elements.text.value && $('comment').elements.author.value === 'Human' &&
     !$('cutForm')?.dataset.edited;
 }
 async function load(ifCurrent) {
   if (ifCurrent && !canRefresh(ifCurrent)) return false;
   const [project, current] = await Promise.all([request(), video ? request({video,target}) : null]);
+  // An already-running server can serve updated UI files before restart.
+  // Load the controls only when the API supports saving marks.
+  const tools = project.performance && await import('./standouts.js');
   if (ifCurrent && !canRefresh(ifCurrent)) return false;
   const suffix = ifCurrent && $('deliverySuffix')?.value;
   disposeJobs?.();
   home = project; ctx = current;
+  standouts = tools?.createStandouts({home, esc, href, formats, dialog, modal, submit, save:savePerformance});
   disposeBoard?.(); disposeBoard = null;
   $('app').removeAttribute('aria-busy');
   $('settings').innerHTML = icon('settings')+'<span>Project settings</span>';

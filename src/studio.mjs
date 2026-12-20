@@ -104,6 +104,46 @@ export function readVideo(root, videoId) {
   need(data.schema === 1 && data.id === videoId, 'Video ID and directory must agree.');
   return data;
 }
+
+// Audience observations have their own revision. They must not invalidate a
+// render, a queued delivery or a concurrent edit to the video settings.
+function performanceData({standout, tags, note}) {
+  need(typeof standout === 'boolean', 'Set standout to true or false.');
+  need(Array.isArray(tags) && tags.length <= 12, 'Supply up to 12 performance tags.');
+  const unique = new Map();
+  for (const value of tags) {
+    const tag = text(value, 'performance tag', 60, true).trim().replace(/\s+/g, ' ');
+    need(!tag.includes(','), 'Separate performance tags instead of using commas inside a tag.');
+    const key = tag.toLowerCase();
+    if (!unique.has(key)) unique.set(key, tag);
+  }
+  need(typeof note === 'string', 'Supply a performance note as text.');
+  return {standout, tags: [...unique.values()], note: text(note, 'performance note', 2000).trim()};
+}
+function readPerformance(dir) {
+  const file = local(dir, 'standout.json', false, true);
+  if (!lstatSync(file, {throwIfNoEntry:false})) return null;
+  const data = json(file);
+  need(data?.schema === 1 && Number.isSafeInteger(data.revision) && data.revision > 0 &&
+    typeof data.updated === 'string' && Number.isFinite(Date.parse(data.updated)), 'Invalid video performance record.');
+  const {schema, revision, updated, ...fields} = data;
+  need(isDeepStrictEqual(fields, performanceData(fields)), 'Check the saved performance tags and note.');
+  return data;
+}
+function savePerformance(dir, {base, data}) {
+  const prior = readPerformance(dir);
+  checkBase(base, prior?.revision ?? 0);
+  need(Number.isSafeInteger(base + 1), 'Invalid video performance revision.');
+  need(plain(data) && Object.keys(data).length &&
+    Object.keys(data).every(k => ['standout', 'tags', 'note'].includes(k)), 'Supply a standout mark, tags or a note.');
+  const fields = performanceData({standout:false, tags:[], note:'', ...prior, ...data});
+  const next = {schema:1, revision:base + 1, ...fields, updated:timestamp()};
+  const file = join(dir, 'standout.json');
+  if (prior) replaceSettings(file, prior, next);
+  else create(file, next);
+  return next;
+}
+
 function targetFolder(dir, target, make = false) {
   need(typeof target === 'string', 'Choose a stage or scene.');
   const scene = target.startsWith('scene/');
@@ -181,12 +221,14 @@ export function getStudio(folder) {
   const {root, project} = openStudio(folder);
   const videos = readdirSync(join(root, 'videos'), {withFileTypes:true}).filter(e => e.isDirectory() && safeId(e.name))
     .map(e => readVideo(root, e.name)).sort((a, b) => a.title.localeCompare(b.title));
-  const cuts = {};
+  const cuts = {}, performance = {};
   for (const v of videos) {
     const data = studioCutIndex(root,v.id);
     if (data) cuts[v.id] = data.versions.find(c => c.version === data.active_version);
+    const record = readPerformance(videoFolder(root, v.id));
+    if (record) performance[v.id] = record;
   }
-  return {root, project, videos, stages, statuses, cuts};
+  return {root, project, videos, stages, statuses, cuts, performance};
 }
 
 function validateBoard(board) {
@@ -263,6 +305,7 @@ export async function changeStudio(folder, op) {
     }
     const dir = videoFolder(root, op.video);
     const video = readVideo(root, op.video);
+    if (op.action === 'performance') return savePerformance(dir, op);
     if (op.action === 'spec') {
       checkBase(op.base, video.revision);
       const data = {...video, ...videoData({...video, ...op.data, id:video.id}, video.revision + 1)};
@@ -337,7 +380,7 @@ export function studioContext(folder, videoId, target, agent) {
     && !review?.versions.some(v => v.video_rel === 'cuts/' + f.name)).map(f => f.name);
   return {
     schema: 1, purpose: 'Folio is a local video production studio. Respect the project brief, stage boundaries, compute limits and human review decisions.',
-    project, video, directory: dir, items, review, candidates,
+    project, video, directory: dir, items, review, candidates, performance:readPerformance(dir),
     capabilities: {
       stage: ['read-context', 'comment', 'save-revision', 'restore-as-draft'],
       workflow: ['import-complete-text'],

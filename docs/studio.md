@@ -108,6 +108,33 @@ Studio links the registered active cut even when it is a review proof. To supply
 
 These are local shortcuts. A supplied master path or `ready_to_upload` flag does not verify a master, change the delivery receipt or publish anything.
 
+## Mark standout videos
+
+When a video does better than usual for your project, click **Standout** beneath its title in the grid, list or video editor. A green check confirms the mark. Click again to remove it and keep the notes. You decide which videos qualify. The mark is independent of stage completion, review approval and publication.
+
+1. Choose **Add notes** to record what you noticed. For example, compare first-week views with your last ten Shorts. Give a specific technique a reusable tag such as `cold open`, `single subject thumbnail` or `split screen`.
+2. Open **Standouts** in the project. When the collection spans formats, choose one to compare similar videos. **Repeated tags** shows tags shared by at least two marked videos in the selected group. Each video counts once per tag, ignoring capitalization and extra spaces.
+3. Select a tag to see its videos together. Follow **Thumbnail**, **Topic**, **Script** or **Scenes** to inspect the current work. A mark belongs to the video across revisions. Mention the exact cut or thumbnail in your note if it matters.
+
+If `cold open` appears on 3 of 5 standouts, check how often you used it on other videos before choosing your next experiment. The counts describe your marked set. Folio does not fetch YouTube analytics or establish why a video succeeded.
+
+### Standouts from the CLI
+
+Use `performance.revision` from `studio context` as `--base`. Start with `0` if `performance` is `null`. These examples assume no previous mark or notes.
+
+```sh
+P="$HOME/Movies/Field Notes"
+node src/cli.mjs studio performance "$P" sunrise --base 0 --standout yes
+node src/cli.mjs studio performance "$P" sunrise --base 1 \
+  --tags "Cold open, Split screen" --note "Twice our usual first-week views."
+node src/cli.mjs studio list "$P"
+node src/cli.mjs studio context "$P" sunrise
+```
+
+`list` includes a `performance` object keyed by video ID. Filter on `standout: true` because unmarked records can still have notes. Use `--standout no` to remove the check, `--tags ""` or `--note ""` to clear individual fields. Each record holds up to 12 tags of 60 characters each and a 2,000-character note. A conflicting save returns code 409.
+
+Studio creates `videos/<id>/standout.json` on the first edit. It holds the latest observation with its own revision counter. Edits leave queued jobs, saved stages and delivery metadata alone. Notes are included in video context shared with a configured review worker. Keep sensitive analytics out of notes if you share that context.
+
 ## Browser jobs
 
 ### Choose the render source
@@ -181,6 +208,7 @@ The retry option applies to the latest failed or cancelled attempt for the selec
 studio.json
 videos/sunrise/
   video.json
+  standout.json
   stages/script/v1.json
   stages/script/comments.json
   scenes/opening/v1.json

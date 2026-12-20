@@ -36,6 +36,8 @@ In **Assembly**, [render the demo](docs/studio.md#render-and-deliver-the-demo) a
 
 The [project queue](docs/studio.md#set-priorities-and-reorder-jobs) runs one browser job at a time across videos. Drag a waiting render or delivery to change its priority and position in one move, or use the priority selector and arrow buttons. You can also pause, resume, cancel and retry work.
 
+When a video performs better than usual, mark it as a [Standout](docs/studio.md#mark-standout-videos). Add observations and compare recurring tags across your strongest videos by format.
+
 The CLI also supports rendering, delivery, [project settings](docs/studio.md#manage-projects-from-the-cli), [search and revision comparison](docs/studio.md#search-and-compare). [Studio roadmap](docs/studio-roadmap.md)
 
 Keep real productions outside the source checkout. The example uses the ignored `.folio/` folder. A project can contain private scripts, review comments, recordings and source paths. Review what an adapter receives before connecting a paid or remote service.

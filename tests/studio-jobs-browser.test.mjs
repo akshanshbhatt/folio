@@ -127,6 +127,14 @@ test('browser jobs recover from render and delivery failures, reconnect, protect
   assert.deepEqual(readdirSync(occupied),['keep.txt']);
   await page.reload();
   await page.getByLabel('Delivery suffix').fill('second');
+  // Marking a video after the job form loads must preserve the pending
+  // settings and leave the master eligible for delivery.
+  await page.locator('.standout').click();
+  await button('Add notes').click();
+  await page.getByLabel('What did you observe?').fill('Private audience observation.');
+  await button('Save notes').click();
+  await button('Edit notes').waitFor();
+  assert.equal(studioContext(root,video).performance.standout,true);
   assert.equal(await path.textContent(),occupied+'-second');
   const sent = await start('Retry delivery');
   assert.equal(sent.retryOf,collision.id);
@@ -135,6 +143,8 @@ test('browser jobs recover from render and delivery failures, reconnect, protect
   const output = occupied+'-second';
   assert.equal(history()[0].result.directory,output);
   const receipt = json(join(output,'delivery.json'));
+  assert.ok(!JSON.stringify(receipt).includes('Private audience observation.'));
+  assert.ok(!readdirSync(output).includes('standout.json'));
   assert.ok((await page.locator('#jobStatus').textContent()).includes((Object.keys(receipt.files).length+1)+' files verified'));
   assert.equal(receipt.version,'v3');
   assert.deepEqual(stamp(join(output,'film.mp4')),stamp(history()[2].result.file));

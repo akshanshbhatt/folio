@@ -17,6 +17,8 @@ folio studio edit-project DIR --base N [--title NAME] [--agent NAME] [--voice PR
 folio studio add DIR VIDEO --title NAME [video settings]
 folio studio edit-video DIR VIDEO --base N [--title NAME] [video settings]
   Video settings: [--format unset|hd|uhd|short|custom] [--width N --height N] [--finish DATE] [--release DATE] [--agent NAME] [--voice PROVIDER]
+folio studio performance DIR VIDEO --base N [--standout yes|no] [--tags 'tag one, tag two'] [--note TEXT]
+  Use performance.revision from context, or 0 for the first mark. Clear tags or notes with --tags '' or --note ''.
 folio studio context DIR VIDEO [--target script|scene/ID] [--agent NAME]
 folio studio compare DIR VIDEO --target KEY --from N [--to N]
 folio studio save DIR VIDEO --target KEY --base N (--file TEXT_FILE | --outputs JSON_FILE | --workflow PATH --stage ID --role ROLE) [--status draft|requested|working|failed|ready] [--summary TEXT] [--agent NAME]
@@ -26,7 +28,7 @@ folio studio render DIR VIDEO --version vN [--channel DIR [--episode ID] | --sou
 folio studio deliver DIR VIDEO --version vN --dir NEW_DIRECTORY
 folio studio register DIR VIDEO --version v1 (--file MP4 [--manifest JSON] | --bundle DIR)
 folio studio worker DIR VIDEO --command '["executable","arg"]' [--once | --resume round-001]
-Use the settings revision from list for edits. Stage writes use the target's current version, 0 for new work.
+For project and video settings use the revision from list. Stage writes use the target's current version, 0 for new work.
 Results are JSON. Add --json for JSON errors on stderr. See docs/studio.md for examples.`;
 
 const projectFlags = 'title agent brief compute voice';
@@ -34,7 +36,7 @@ const videoFlags = 'title agent voice format width height finish release';
 const allowed = {
   init:projectFlags, demo:'', serve:'port open channel episode recordings', discover:'', list:'', search:'video',
   add:videoFlags, 'edit-project':'base '+projectFlags, 'edit-video':'base '+videoFlags, rename:'base title',
-  context:'target agent', compare:'target from to',
+  performance:'base standout tags note', context:'target agent', compare:'target from to',
   save:'target base file outputs workflow stage role summary status agent', note:'target base author text',
   restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
   render:'version channel episode source-version recordings voice-worker profile subs', deliver:'version dir',
@@ -144,6 +146,16 @@ async function execute(argv) {
     const editVideo = videoId !== undefined;
     const data = editVideo ? videoPatch(patch, readVideo(root,videoId)) : patch;
     return print(await changeStudio(root, {action:editVideo ? 'spec' : 'project', video:videoId, base:number(base,'base'), data}));
+  }
+  if (action === 'performance') {
+    const {base, ...data} = o;
+    if (!Object.keys(data).length) throw Error('Supply --standout, --tags or --note.');
+    if ('standout' in data) {
+      if (!['yes','no'].includes(data.standout)) throw Error('Use --standout yes or --standout no.');
+      data.standout = data.standout === 'yes';
+    }
+    if ('tags' in data) data.tags = data.tags === '' ? [] : data.tags.split(',').map(tag => tag.trim());
+    return print(await changeStudio(root, {action, video:videoId, base:number(base,'base',0), data}));
   }
   const video = readVideo(root, videoId);
   if (action === 'context') return print(studioContext(root, videoId, o.target, o.agent));
