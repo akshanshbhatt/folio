@@ -2,6 +2,8 @@
 
 Folio can send an authored scene to HyperFrames or Blender and use its rendered MP4 as the picture in a narrated shot. The native vector renderer shares that same shot clock. An import adapter accepts a local movie or still from a camera, drawing program, or video generator. Folio can also use a compatible local media file directly in a `media` shot.
 
+[Compare Folio, Remotion and HyperFrames](renderer-comparison.md) · [Choose models, voice, sound and picture tools separately](production.md#choose-a-backend)
+
 ## Run a renderer workflow
 
 The example lights a contact in HTML and moves a mechanical slider in Blender. Its timing stage resolves a phrase in the supplied performance against its alignment. The native example draws a signal moving along a rail. All three renderers read that one shot clock. The final edit stages combine the selected picture with the performance and captions. From the repository root, run the stage you want.
@@ -25,7 +27,7 @@ All adapters use FFmpeg and FFprobe on the local PATH. Install the optional tool
 | Blender project or scene-building script | Blender executable | `folio-visual blender` |
 | Existing movie or still image | FFmpeg | `folio-visual import` |
 
-We tested HyperFrames **0.9.97** and Blender **4.5.11 LTS**. To pin the HTML renderer locally, install `hyperframes@0.9.97` in your tool directory and set `FOLIO_HYPERFRAMES_BIN` to its executable. `FOLIO_BLENDER_BIN` can point at the binary inside an installed Blender app. You can also specify `settings.executable` for either renderer. Each call runs a local CLI. Use local composition assets to keep the render self-contained. The example needs no account, remote script, or stock image. [HyperFrames CLI](https://hyperframes.app/docs/5-packages/cli) · [Blender background rendering](https://docs.blender.org/manual/en/latest/advanced/command_line/render.html)
+The integration tests have run with HyperFrames **0.9.97** and Blender versions **4.5.11 LTS** and **5.3.1**. To pin the HTML renderer locally, install `hyperframes@0.9.97` in your tool directory and set `FOLIO_HYPERFRAMES_BIN` to its executable. `FOLIO_BLENDER_BIN` can point at the binary inside an installed Blender app. You can also specify `settings.executable` for either renderer. Each call runs a local CLI. Use local composition assets to keep the render self-contained. The example needs no account, remote script, or stock image. [HyperFrames CLI](https://hyperframes.heygen.com/packages/cli) · [Blender background rendering](https://docs.blender.org/manual/en/latest/advanced/command_line/render.html)
 
 ## Use an adapter on its own
 
@@ -91,6 +93,6 @@ This integration starts at the exported file. Keep the original generator projec
 
 The episode's `refs` document the factual claim. A complete export packages the media input and source credits. Keep the renderer project and workflow alongside your channel if you want collaborators to reopen the 3D scene or HTML composition.
 
-To run the optional integration tests, set `FOLIO_HYPERFRAMES_BIN` and `FOLIO_BLENDER_BIN`, then run `node --test tests/adapters.test.mjs`. The tests inspect frames on both sides of the HTML cue and locate the moving slider in a decoded render of a saved Blender file.
+To run the optional integration tests, set `FOLIO_HYPERFRAMES_BIN` and `FOLIO_BLENDER_BIN`, then run `node --test tests/adapters.test.mjs tests/performance-handoff.test.mjs`. The tests inspect frames on both sides of the HTML cue and locate the moving slider in a decoded render of a saved Blender file.
 
 The [performance handoff test](../tests/performance-handoff.test.mjs) runs both final edits twice. The second recording has a quarter-second of additional silence before the same line. At 24 fps the HTML light moves from frames 6–17 to 12–23. The Blender slider follows the same trajectory six frames later. The test decodes the pictures and compares each delivered audio track to the selected source samples.

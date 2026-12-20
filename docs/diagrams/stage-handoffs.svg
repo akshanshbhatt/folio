@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="920" height="590" viewBox="0 0 920 590" role="img" aria-labelledby="title description"
+     font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#f6f5ee">
+  <title id="title">Two ways to hand off work in Folio</title>
+  <desc id="description">In Studio a contributor reads the Small experiments brief and the video's
+    current stages and review notes, then returns one scene revision. In the Window Seat workflow
+    the animator and mixer both read story.json but receive different instructions and assets.
+    Their pictures and mix go to the cut. The cover uses the first shot.</desc>
+  <style>
+    .title {font:33px Georgia,serif;letter-spacing:-.4px}
+    .name {font-size:23px;font-weight:bold;letter-spacing:-.5px}
+    .note {font-size:19px;fill:#ceccda}
+    .file {font:19px Menlo,Consolas,monospace}
+    .hint {font-size:18px;font-weight:600}
+    .wire {stroke:#a4a4b5;stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+  </style>
+  <defs>
+    <path id="end" d="M-8-7 0 0-8 7" class="wire"/>
+    <path id="page" d="M0 0H21L31 10V39H0Z"/>
+  </defs>
+  <rect width="920" height="590" rx="16" fill="#191922"/>
+  <!-- The three sections are read together for one Studio assignment. -->
+  <text x="30" y="50" class="title">Studio</text>
+  <text x="890" y="47" text-anchor="end" class="note">One scene in the context of its video</text>
+  <path d="M30 73H890M30 281H890M30 359H890" stroke="#4f4f61"/>
+  <g transform="translate(31 101)">
+    <path d="M0-7H17L24-1H52V32H0Z" fill="#c7954f"/>
+    <path d="M0 32 5 3H57L52 32Z" fill="#ffcf79"/>
+    <path d="M14 11H34M13 18H29" stroke="#624326" stroke-width="3"/>
+  </g>
+  <g transform="translate(320 94)">
+    <rect x="0" y="5" width="58" height="37" rx="4" fill="#c1acff"/>
+    <circle cx="29" cy="23.5" r="14" stroke="#332451" stroke-width="3" fill="none"/>
+    <path d="M29 10V24L17 30M29 24 41 30" fill="none" stroke="#332451" stroke-width="3"/>
+    <circle cx="29" cy="24" r="3" fill="#332451"/>
+  </g>
+  <g transform="translate(636 94)">
+    <use xlink:href="#page" fill="#92dfca"/>
+    <path d="M21 0V10H31" fill="#439c93"/>
+    <path d="M6 15H23M6 22H15" stroke="#173e44" stroke-width="3"/>
+    <path d="M17 39 19 30 41 8 48 15 26 37Z" fill="#ffcf79" stroke="#191922" stroke-width="2.5"/>
+  </g>
+  <g class="name">
+    <text x="102" y="125" fill="#ffcf79">Project</text>
+    <text x="395" y="125" fill="#c1acff">Video</text>
+    <text x="701" y="125" fill="#92dfca">Assignment</text>
+  </g>
+  <path class="wire" d="M224 117H287M508 117H597"/>
+  <use xlink:href="#end" x="287" y="117"/><use xlink:href="#end" x="597" y="117"/>
+  <g class="name">
+    <text x="30" y="177">Small experiments</text>
+    <text x="319" y="177">One turn, zero distance</text>
+    <text x="636" y="177" class="file">scene/fixed-axle</text>
+  </g>
+  <g class="note">
+    <text x="30" y="212">Brief and compute limits</text>
+    <text x="30" y="239">Default contributor</text>
+    <text x="319" y="212">Current stages and comments</text>
+    <text x="319" y="239">Cut history and review notes</text>
+    <text x="636" y="212">Read Visual ideas v1</text>
+    <text x="636" y="239">Revise from scene v1</text>
+  </g>
+  <!-- For the workflow, show selected file dependencies and the separate role context. -->
+  <text x="30" y="335" class="title">Workflow</text>
+  <text x="890" y="332" text-anchor="end" class="note">Selected files from Window Seat</text>
+  <path d="M210 466H240Q253 466 253 453V427Q253 414 266 414H293M240 466Q253 466 253 479V505Q253 518 266 518H293" class="wire"/>
+  <use xlink:href="#end" x="293" y="414"/><use xlink:href="#end" x="293" y="518"/>
+  <path d="M583 414H618Q632 414 632 428V452Q632 466 646 466H686M583 518H618Q632 518 632 504V480Q632 466 646 466" class="wire"/>
+  <use xlink:href="#end" x="686" y="466"/>
+  <circle cx="253" cy="466" r="5" fill="#ffcf79"/>
+  <circle cx="632" cy="466" r="5" fill="#f6f5ee"/>
+  <g class="name">
+    <text x="30" y="428" fill="#ffcf79">Writer</text>
+    <text x="315" y="396" fill="#c1acff">Animator</text>
+    <text x="315" y="502" fill="#92dfca">Mixer</text>
+    <text x="709" y="417">Cut</text>
+  </g>
+  <g class="note">
+    <text x="30" y="461">Script and board</text>
+    <text x="315" y="425">Camera, pose and artwork</text>
+    <text x="315" y="531">Dialogue and room tone</text>
+  </g>
+  <g class="file">
+    <text x="30" y="496">story.json</text>
+    <text x="315" y="453">2 × picture.mp4</text>
+    <text x="315" y="559">mix.wav</text>
+    <text x="709" y="455">film.mp4</text>
+    <text x="709" y="486">captions.vtt</text>
+    <text x="709" y="517">cover.png</text>
+  </g>
+</svg>

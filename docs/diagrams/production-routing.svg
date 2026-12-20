@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+  width="920" height="672" viewBox="0 0 920 672" role="img" aria-labelledby="title description"
+  font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#f6f5ee">
+  <title id="title">How Folio brings a film together</title>
+  <desc id="description">A person, command or configured agent takes a stage. Model APIs help with writing.
+    Voice takes, separate audio tracks and pictures meet at assembly. Folio has Blender and HyperFrames
+    adapters. Remotion, Three.js and Manim need exported media or your own code. A person can request
+    revisions before preparing the cover and local delivery.</desc>
+  <style>
+    .head {font-size:25px;font-weight:650;letter-spacing:-.6px}
+    .detail {font-size:19px;fill:#cccbd7}
+    .port {stroke:#17171f;stroke-width:3}
+    @media(max-width:560px) {
+      .detail {font-size:21px}
+      .head {font-size:27px}
+    }
+  </style>
+  <defs>
+    <path id="arrow" d="M0 0h46m-9-8 9 8-9 8" fill="none" stroke="#a4a4b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <g id="jack" class="port">
+      <circle r="10"/><circle r="4" fill="#15151d" stroke="none"/>
+    </g>
+    <path id="peaks" d="M0 0v6m5-11v16m5-21v26m5-28v30m5-25v20m5-14v8m5-10v12m5-13v14m5-11v8m5-6v4m5-3v2" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+    <pattern id="windows" width="11" height="12" patternUnits="userSpaceOnUse"><rect width="7" height="9" rx="1" fill="#312b43"/></pattern>
+    <pattern id="ruler" width="32" height="12" patternUnits="userSpaceOnUse"><path d="M0 0v9m8-9v5m8-5v5m8-5v5" stroke="#9292a6" stroke-width="1.3"/></pattern>
+    <clipPath id="frame"><rect width="314" height="178" rx="5"/></clipPath>
+    <g id="coach">
+      <rect width="66" height="19" rx="3" fill="#f4e6c9"/>
+      <rect y="13" width="66" height="6" fill="#d56549"/>
+      <rect x="3" y="3" width="60" height="8" fill="url(#windows)"/>
+    </g>
+  </defs>
+  <rect width="920" height="672" rx="16" fill="#191922"/>
+  <g class="head">
+    <text x="104" y="49">Brief &amp; research</text>
+    <text x="388" y="49">Shot plan</text>
+    <text x="629" y="49">Assign each stage</text>
+  </g>
+  <g class="detail">
+    <text x="104" y="78">Story and script</text>
+    <text x="388" y="78">Scenes and cues</text>
+    <text x="629" y="78">Person, agent or command</text>
+  </g>
+  <use xlink:href="#arrow" transform="translate(319 56) scale(.8)"/>
+  <use xlink:href="#arrow" transform="translate(572 56) scale(.8)"/>
+  <!-- A marked shooting script. -->
+  <g transform="translate(29 23)" stroke="#191922" stroke-width="2.5" stroke-linejoin="round">
+    <rect x="1" y="7" width="43" height="55" rx="4" fill="#b5a4ed" transform="rotate(-9 22 33)"/>
+    <rect x="8" y="0" width="43" height="55" rx="4" fill="#f6f5ee"/>
+    <path d="M16 12h13m-13 10h26m-26 7h24m-24 13h14"/>
+    <path d="M32 47l2-11L56 6l9 7-22 30z" fill="#ffcf79"/>
+    <path d="m34 36 9 7-11 4z" fill="#f6f5ee"/>
+  </g>
+  <path d="M28 109H892M28 557H892" stroke="#464654"/>
+  <!-- Patch leads carry separate kinds of work. The dashed lead needs a file or custom code. -->
+  <g fill="none" stroke-width="4">
+    <path d="M415 157H467Q492 157 492 182V278Q492 303 517 303H534" stroke="#ffcf79"/>
+    <path d="M415 245H446Q476 245 476 275V326Q476 351 501 351H534" stroke="#92dfca"/>
+    <path d="M415 333H430Q460 333 460 363V368Q460 393 485 393H534" stroke="#92dfca"/>
+    <path d="M415 421H441C475 421 461 435 498 435H534" stroke="#c1acff"/>
+    <path d="M415 509H436C472 509 464 480 497 480H534" stroke="#c1acff" stroke-dasharray="7 6"/>
+  </g>
+  <g fill="#ffcf79">
+    <use xlink:href="#jack" x="415" y="157"/>
+  </g>
+  <g fill="#92dfca">
+    <use xlink:href="#jack" x="415" y="245"/><use xlink:href="#jack" x="415" y="333"/>
+  </g>
+  <g fill="#c1acff">
+    <use xlink:href="#jack" x="415" y="421"/><use xlink:href="#jack" x="415" y="509"/>
+  </g>
+  <g class="head">
+    <text x="105" y="151">Writing models</text>
+    <text x="105" y="239">Voice</text>
+    <text x="105" y="327">Sound mix</text>
+    <text x="105" y="415">Picture renderers</text>
+    <text x="105" y="503">File or custom code</text>
+  </g>
+  <g class="detail">
+    <text x="105" y="179">GPT · Claude · Gemini</text>
+    <text x="105" y="267">Takes · Kokoro · ElevenLabs</text>
+    <text x="105" y="355">Dialogue · effects · music</text>
+    <text x="105" y="443">Folio · Blender · HyperFrames</text>
+    <text x="105" y="531">Remotion · Three.js · Manim</text>
+  </g>
+  <g stroke="#191922" stroke-width="2.5" stroke-linejoin="round">
+    <!-- Choices for one writing assignment. -->
+    <g transform="translate(27 129)">
+      <path d="M9 14H50Q55 14 55 19V41Q55 46 50 46H45V56L33 46H9Q4 46 4 41V19Q4 14 9 14Z" fill="#aa844a"/>
+      <path d="M6 1H44Q49 1 49 6V28Q49 33 44 33H22L10 43V33H6Q1 33 1 28V6Q1 1 6 1Z" fill="#ffcf79"/>
+      <path d="M11 13H38M11 21H30"/>
+    </g>
+    <!-- Microphone -->
+    <g transform="translate(54 246)" fill="#92dfca">
+      <rect x="-12" y="-30" width="24" height="40" rx="12"/>
+      <path d="M-12-15h8m-8 6h8m8-6h8M4-9h8"/>
+      <path d="M-19-7V-1A19 19 0 0 0 19-1V-7M0 18V28M-12 28H12" fill="none" stroke="#92dfca" stroke-linecap="round" stroke-width="4"/>
+    </g>
+    <g transform="translate(54 333)" stroke="#92dfca" stroke-linecap="round" stroke-width="3">
+      <path d="M-19-24V24M0-24V24M19-24V24"/>
+      <g stroke="#191922" stroke-width="2" fill="#92dfca">
+        <rect x="-27" y="-13" width="16" height="11" rx="3"/>
+        <rect x="-8" y="5" width="16" height="11" rx="3"/>
+        <rect x="11" y="-20" width="16" height="11" rx="3"/>
+      </g>
+    </g>
+    <g transform="translate(54 421)">
+      <path fill="#e0d6ff" d="M-28-14 0-29 28-14 0 1Z"/>
+      <path fill="#c1acff" d="M-28-14 0 1V31L-28 16Z"/>
+      <path fill="#8c74c7" d="M28-14 0 1V31L28 16Z"/>
+      <path fill="none" stroke-width="1.6" d="M-14-21 14-6V23M14-21-14-6V23M-28 1 0 16 28 1"/>
+    </g>
+    <g transform="translate(54 509)">
+      <path d="M-26-24H-5L2-16H25V21H-26Z" fill="#8c74c7"/>
+      <path d="M-30-9H30L25 22H-25Z" fill="#c1acff"/>
+      <path d="M-10 0-17 6-10 12M10 0 17 6 10 12M3-3-3 15" fill="none" stroke-width="3"/>
+    </g>
+  </g>
+  <!-- Assembly monitor. All scene artwork is drawn here. -->
+  <rect x="530" y="132" width="362" height="401" rx="13" fill="#2b2b39" stroke="#59596b" stroke-width="1.5"/>
+  <text class="head" x="554" y="168">Assembly</text>
+  <circle cx="851" cy="159" r="5" fill="#92dfca"/>
+  <g transform="translate(554 187)" clip-path="url(#frame)">
+    <rect width="314" height="178" fill="#f1b588"/>
+    <circle cx="216" cy="60" r="39" fill="#ffe5a4"/>
+    <path d="M0 39H82m-49-9h73m147 23h62" stroke="#ffe5a4" stroke-width="4" stroke-linecap="round"/>
+    <path d="M-8 89 54 53 96 80 142 39 199 88 224 73 285 29 325 56V188H-8Z" fill="#a37879"/>
+    <path d="m115 63 27-24 26 23-26-13-2 8-5-5zm142-12 28-22 26 18-21-6-6 5-5-8z" fill="#ffdcc2"/>
+    <path d="M-4 41 75 95 108 78 160 117 247 82 260 81 316 50V180H-4Z" fill="#5c6074"/>
+    <path d="M-5 88Q95 90 188 162Q268 94 320 97V180H-5Z" fill="#37485b"/>
+    <path d="M0 125H314M92 125V180m110-55v55" stroke="#222536" stroke-width="9"/>
+    <path d="M0 125 46 153 92 125 147 166 202 125 256 158 314 125" fill="none" stroke="#222536" stroke-width="4"/>
+    <g transform="translate(36 100)">
+      <use xlink:href="#coach"/><use xlink:href="#coach" x="69"/><use xlink:href="#coach" x="138"/>
+      <path d="M207 19V0H230Q239 0 256 19Z" fill="#f4e6c9"/>
+      <path d="M229 3H235L244 11H229Z" fill="#312b43"/>
+      <path d="M207 13H250L256 19H207Z" fill="#d56549"/>
+    </g>
+    <path d="M0 78 22 113 69 142 118 151 157 180H0ZM314 97 284 141 232 148 206 180H314Z" fill="#202d38"/>
+  </g>
+  <rect x="554" y="376" width="314" height="11" fill="url(#ruler)"/>
+  <g fill="#bda7ff">
+    <rect x="554" y="394" width="98" height="26" rx="3"/><rect x="656" y="394" width="135" height="26" rx="3"/>
+    <rect x="795" y="394" width="73" height="26" rx="3"/>
+  </g>
+  <g transform="translate(559 441)" stroke="#92dfca">
+    <use xlink:href="#peaks"/><use xlink:href="#peaks" x="60"/><use xlink:href="#peaks" x="119"/>
+    <use xlink:href="#peaks" x="201"/><use xlink:href="#peaks" x="252"/>
+  </g>
+  <path d="M554 444H868" stroke="#92dfca"/>
+  <path d="M768 387V469" stroke="#ffcf79" stroke-width="3"/>
+  <path d="M760 375H776V383L768 391 760 383Z" fill="#ffcf79"/>
+  <text class="detail" x="554" y="505">Picture, sound and captions</text>
+  <g fill="#ffcf79"><use xlink:href="#jack" x="530" y="303"/></g>
+  <g fill="#c1acff"><use xlink:href="#jack" x="530" y="435"/><use xlink:href="#jack" x="530" y="480"/></g>
+  <g fill="#92dfca"><use xlink:href="#jack" x="530" y="351"/><use xlink:href="#jack" x="530" y="393"/></g>
+  <g transform="translate(54 609)">
+    <path d="M0 32Q-23 3-23-6A23 23 0 0 1 23-6Q23 3 0 32Z" fill="#ffcf79"/>
+    <circle cy="-6" r="9" fill="#191922"/>
+  </g>
+  <g class="head">
+    <text x="105" y="608">Review Desk</text><text x="373" y="608">Revision</text><text x="628" y="608">Local delivery</text>
+  </g>
+  <g class="detail">
+    <text x="105" y="637">Mark a frame</text><text x="373" y="637">Compare cuts</text><text x="628" y="637">Cover, movie and files</text>
+  </g>
+  <use xlink:href="#arrow" x="286" y="603"/><use xlink:href="#arrow" transform="translate(332 623) rotate(180)"/>
+  <use xlink:href="#arrow" x="548" y="614"/>
+</svg>

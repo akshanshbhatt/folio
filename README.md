@@ -5,9 +5,9 @@
   </picture>
 </h1>
 
-**Folio is an open-source video studio that runs on your computer.** Sketch a shot, time the camera move to a line of narration and pin feedback to the exact frame. The browser and the CLI work on the same project files.
+**Folio is an open-source studio for making videos across tools and episodes.** Keep the script, shot directions, recordings and review history in one local project. Choose who works on each stage and which tools they use.
 
-[Run the demo](#local-setup) · [Explore examples](#choose-a-starting-point) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
+[Run the demo](#local-setup) · [Choose your tools](#who-does-the-work) · [Examples](#choose-a-starting-point) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
 
 ![Folio Studio’s Visual ideas board. A director and animator discuss when to zoom in on the wheel’s contact point.](docs/diagrams/studio-storyboard.png)
 
@@ -33,13 +33,13 @@ To reopen the project, run just the last command. In the guides, `folio` stands 
 
 ## Who does the work?
 
-You choose an owner for each [workflow stage](docs/workflows.md). A person can supply a file, a local command can build it, or a [configured agent](docs/models.md) can take that step.
+You can write the script yourself, give one shot to an agent and record your own narration. When a line changes, a [measured cue](docs/renderers.md#hand-off-measured-action-times) can move an animation with the new take. The reviewer gets another cut and can check the exact frame.
 
-In the [interview example](examples/studio-session/README.md), the host asks why the guest kept a take. “Listen to the space after the knock,” the guest says. Trim the pause between the guest’s lines and both knocks disappear.
+![Folio connects writing, voice, audio mixing and picture stages to assembly, frame review and local delivery. The dashed line marks tools that require files or custom code.](docs/diagrams/production-routing.svg)
 
-![The interview edit keeps both knocks between 1.40 and 8.52 seconds. You or an agent select the passage, local tools build the cut and cover, and you approve that version.](docs/diagrams/interview-edit.svg)
+Folio ships workflow adapters for **Blender and HyperFrames**. For **Remotion, Three.js or Manim**, bring rendered media or supply your own code. Free and paid tools can share a production. Each tool keeps its own project files and licensing terms.
 
-The example uses a supplied edit. You can [ask ChatGPT or Claude to propose another](docs/subscriptions.md). Folio cuts the original audio, times the captions and draws the cover from the recording. Approval applies to the exact revision you reviewed.
+[Tool connections](docs/production.md#choose-a-backend) · [How context travels](docs/production.md#follow-a-handoff) · [Folio vs. Remotion and HyperFrames](docs/renderer-comparison.md)
 
 ## Choose a starting point
 
@@ -47,6 +47,7 @@ The example uses a supplied edit. You can [ask ChatGPT or Claude to propose anot
 | --- | --- |
 | Manage a channel | [Projects and videos](docs/studio.md) · [Render queue](docs/studio.md#set-priorities-and-reorder-jobs) · [Standouts](docs/studio.md#mark-standout-videos) |
 | Develop a story | [Research desk](docs/research.md) · [History film](docs/history-edition.md) · [Workflow from a brief](docs/workflow-design.md) |
+| Edit an interview | [See the edit](docs/architecture.md) · [Run it locally](examples/studio-session/README.md) · [Bring your own assistant](docs/subscriptions.md) |
 | Animate a shot | [Motion graphics](docs/motion-studio.md) · [Maps](docs/map-studio.md) · [Camera cues](docs/cue-direction.md) |
 | Bring in existing work | [Blender, HyperFrames and footage](docs/renderers.md) · [Voice](docs/voice.md) · [Stereo mix](docs/sound-mix.md) |
 | Revise a cut | [Review your own MP4](docs/interactive-review.md#review-your-own-mp4) · [Compare revisions](docs/studio.md#search-and-compare) |

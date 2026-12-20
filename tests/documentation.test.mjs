@@ -4,9 +4,11 @@ import {existsSync, readFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {createCanvas, loadImage} from '@napi-rs/canvas';
 import {ROOT, json} from '../src/common.mjs';
+import {inspectSeries} from '../src/series.mjs';
 
 test('README links and shared documentation images resolve in a local checkout', () => {
   for (const page of ['README.md', 'docs/README.md', 'docs/architecture.md',
+    'docs/production.md', 'docs/renderer-comparison.md', 'docs/renderers.md',
     'docs/interactive-review.md', 'CONTRIBUTING.md', 'NOTICE.md']) {
     const source = readFileSync(join(ROOT, page), 'utf8');
     for (const [, target] of source.matchAll(/(?:\]\(|src(?:set)?=")([^")\s#]+)/g)) {
@@ -16,6 +18,62 @@ test('README links and shared documentation images resolve in a local checkout',
     if (page.endsWith('README.md')) {
       assert.match(source, /srcset="[^"]*brand\/folio-ivory\.svg"/);
       assert.match(source, /src="[^"]*brand\/folio-ink\.svg"/);
+    }
+  }
+});
+
+test('the production diagrams are self-contained and name the renderer example’s backends', () => {
+  for (const name of ['production-routing', 'stage-handoffs', 'scene-context']) {
+    const svg = readFileSync(join(ROOT, 'docs/diagrams', name + '.svg'), 'utf8');
+    assert.match(svg, /<title\b[^>]*>[^<]+<\/title>/);
+    assert.match(svg, /<desc\b[^>]*>[^<]+<\/desc>/);
+    assert.doesNotMatch(svg, /<(?:script|image|foreignObject)\b|href="(?!#)|url\((?!#)/i);
+  }
+  const routing = readFileSync(join(ROOT, 'docs/diagrams/production-routing.svg'), 'utf8');
+  const {stages} = json(join(ROOT, 'examples/renderers/workflow.json'));
+  const renderers = stages.filter(s => s.inputs.cues?.stage === 'timing').map(s => s.owner.command.at(-1));
+  for (const [name, label] of [['native', 'Folio'], ['blender', 'Blender'], ['hyperframes', 'HyperFrames']]) {
+    assert.ok(renderers.includes(name), `Missing example for ${name}`);
+    assert.ok(routing.includes(label), `Missing renderer ${label}`);
+  }
+});
+
+test('the handoff illustration follows the kitchen workflow’s shared story and cut inputs', () => {
+  const {stages} = json(join(ROOT, 'examples/kitchen-series/workflow-flashback.json'));
+  const svg = readFileSync(join(ROOT, 'docs/diagrams/stage-handoffs.svg'), 'utf8');
+  const cut = stages.find(s => s.id === 'cut');
+  const story = stages.find(s => s.seriesContext?.role === 'writer');
+  for (const [role, output, count] of [['animator', 'plate', 2], ['mixer', 'mix', 1]]) {
+    const sources = stages.filter(s => s.seriesContext?.role === role);
+    assert.equal(sources.length, count);
+    for (const stage of sources) {
+      assert.equal(stage.inputs.story.stage, story.id);
+      assert.ok(Object.values(cut.inputs).some(i => i.stage === stage.id && i.output === output));
+      assert.ok(svg.includes(stage.outputs[output]), `Check ${stage.id} output`);
+    }
+  }
+  for (const file of [story.outputs.story.path, cut.outputs.movie, cut.outputs.captions.path, cut.outputs.cover]) {
+    assert.ok(svg.includes(file), `Missing handoff of ${file}`);
+  }
+});
+
+test('Window Seat shows the resolved camera, prop and duration for each storyboard panel', () => {
+  const series = join(ROOT, 'examples/kitchen-series');
+  const {shots} = inspectSeries(join(series, 'series.json'), {episode: 'flashback', role: 'animator'});
+  const board = readFileSync(join(series, 'editorial/flashback-board.svg'), 'utf8');
+  const svg = readFileSync(join(ROOT, 'docs/diagrams/scene-context.svg'), 'utf8').toLowerCase();
+  const [first, second] = shots.map(shot => shot.roles.animator.decisions.camera);
+  assert.ok(first.locked && !second.locked);
+  assert.equal(first.history[0].value, second.value);
+  for (const {id, roles} of shots) {
+    const {decisions: {camera, fps}, assets} = roles.animator;
+    const panel = board.match(new RegExp(`<g id="${id}" data-frames="(\\d+)"`));
+    assert.ok(panel, `Missing panel ${id}`);
+    const frames = Number(panel[1]);
+    const mug = assets.find(item => item.asset === 'mug');
+    for (const label of [`${frames} frames · ${frames / fps.value} s`, `${mug.variant} mug`,
+      `${camera.value} framing ${camera.locked ? 'locked' : 'returns'}`]) {
+      assert.ok(svg.includes(label), `Check ${id} for ${label}`);
     }
   }
 });

@@ -8,6 +8,8 @@
 
 For a first run, follow [local setup](../README.md#local-setup), then [open a narrated shot in Studio](studio.md#try-a-real-revision). The demo includes an editable project, source material and an example worker for one precise change. You can try the review loop without a subscription.
 
+For a production that spans several tools, [choose a backend](production.md), [see which instructions reach each contributor](production.md#trace-an-exception) or [compare Folio, Remotion and HyperFrames](renderer-comparison.md).
+
 ## Choose where to start
 
 | Goal | Entry point | What you get |
