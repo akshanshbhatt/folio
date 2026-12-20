@@ -329,6 +329,7 @@ def build(stage, args):
             + "}.mast-nav a{color:inherit}"
         )
     put_text(stage / "catalog-assets/style.css", css)
+    shutil.copy2(ROOT / "assets/brand/favicon.svg", stage / "catalog-assets/favicon.svg")
     for name in ("browser.js", "captions.js"):
         shutil.copy2(ASSETS / name, stage / "catalog-assets" / name)
     put_text(stage / "index.html", overview(brand["name"], rows, summary, bool(planned), rights_links("")))

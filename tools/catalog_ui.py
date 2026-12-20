@@ -54,13 +54,12 @@ def header(prefix, name, index=False):
     )
 
 
-def doc(title, css, body, script=""):
+def doc(title, assets, body, script=""):
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'
         + esc(title)
-        + '</title><link rel="stylesheet" href="'
-        + css
-        + '"></head><body>'
+        + f'</title><link rel="icon" type="image/svg+xml" href="{assets}favicon.svg">'
+        + f'<link rel="stylesheet" href="{assets}style.css"></head><body>'
         + body
         + script
         + "</body></html>\n"
@@ -89,7 +88,7 @@ def overview(name, items, receipt, has_schedule, rights_links):
     )
     return doc(
         name + " · Film library",
-        "catalog-assets/style.css",
+        "catalog-assets/",
         body,
         '<script type="application/json" id="film-data">'
         + json_data(compact)
@@ -168,4 +167,4 @@ def movie(name, row, e, tl, files, prior, next_item, lang, rights_links):
             + json_data(tl["captions"])
             + '</script><script src="../../catalog-assets/captions.js"></script>'
         )
-    return doc(row["title"] + " · " + name, "../../catalog-assets/style.css", body, script)
+    return doc(row["title"] + " · " + name, "../../catalog-assets/", body, script)

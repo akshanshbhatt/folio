@@ -11,6 +11,8 @@ python3 tools/catalog.py --channel ./channels/starter --renders ./renders \
 
 Open `screening/index.html` in a browser. The catalog keeps each renderer bundle intact under `Films/<episode-id>/bundle/`. Sidecar and combined subtitle modes give the player a caption track. Burned captions are part of the video itself.
 
+New catalogs include a local copy of Folio’s favicon for the library and each film page. The channel name and theme still come from `brand.json`. The icon is covered by catalog verification.
+
 In the library, press **⌘K** on Mac or **Ctrl+K** elsewhere to focus search and select your current query. Results update as you type. Press **↓** to focus the first visible film, then **Tab** to browse more. From the search box, **Enter**, **⌘Enter** or **Ctrl+Enter** opens the first visible film. These shortcuts ship with newly generated catalogs. Existing offline copies keep the script they were built with.
 
 | Option | Use |
