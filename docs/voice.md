@@ -1,6 +1,6 @@
 # Supply narration
 
-Folio accepts a WAV for each shot, a local Kokoro installation, or a speech worker of your own. The renderer measures the resulting audio to place captions and animation cues. The shot’s `voice` field supplies the written narration.
+Record your own voice or bring in audio from a voice model as a WAV for each shot. A [speech worker](#connect-a-speech-worker) can also generate takes with an open-source model or a hosted text-to-speech service. The renderer measures the resulting audio to place captions and animation cues. The shot’s `voice` field supplies the written narration.
 
 ## Use recorded takes
 
@@ -26,7 +26,7 @@ The importer compares transcript words with the episode and writes per-shot WAV 
 
 ## Install the local voice
 
-With Python 3, `uv` and `curl` available, run the installer from the checkout root. It creates an isolated Python 3.12 environment, installs the speech dependencies and downloads two model files. It verifies the downloads against the hashes in the [installer](../tools/setup_voice.py). After setup the speech worker runs locally.
+Folio’s default local voice uses Kokoro. With Python 3, `uv` and `curl` available, run the installer from the checkout root. It creates an isolated Python 3.12 environment, installs the speech dependencies and downloads two model files. It verifies the downloads against the hashes in the [installer](../tools/setup_voice.py). After setup the speech worker runs locally.
 
 ```sh
 python3 tools/setup_voice.py

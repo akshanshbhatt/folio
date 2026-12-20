@@ -6,7 +6,7 @@ A creator has a week to make the next episode. The writer changes a line, a voic
 
 [Choose a backend](#choose-a-backend) · [Follow a handoff](#follow-a-handoff) · [Trace an exception](#trace-an-exception) · [Compare Remotion and HyperFrames](renderer-comparison.md)
 
-![Folio production routing. The brief leads to a shot plan and an owner for each stage. Writing, voice, mixing and picture tools contribute separately to a cut. Three.js and Manim need files or custom code. Review and revisions lead to a local package.](diagrams/production-routing.svg)
+![Folio production routing. A brief leads to a shot plan and an owner for each stage. Recordings, text-to-speech services or open-source voice models supply narration. Assembly brings the script, sound and pictures together for review, revision and local delivery.](diagrams/production-routing.svg)
 
 Solid lines show paths Folio ships, including adapters that need a separate installation or account. The dashed line shows examples that need an export or code of your own. This is a production plan across Folio’s tools. The Studio render button runs the [Folio pipeline](studio.md#render-from-saved-stages) with the [selected renderer for each scene](studio.md#switch-and-compare-scene-renderers).
 
@@ -30,8 +30,8 @@ Take the job of writing a scene. **Writer** is the role. **Claude Code** is one 
 
 | Job | Available today | What comes back |
 | --- | --- | --- |
-| Record or synthesize speech | [Recorded takes](voice.md), a separately installed local Kokoro worker or the [ElevenLabs adapter](voice.md#connect-elevenlabs) with credentials. | A voice take. Supply aligned text spans for precise cues on recorded speech. |
-| Bring another speech provider | Implement the [speech worker protocol](voice.md#connect-a-speech-worker) and select it with `--voice-worker` in the CLI. | One JSON request and reply per line, plus a 24 kHz mono PCM16 WAV at the requested path. |
+| Bring a voice take | Record a performance or export speech from any model or editor as a [WAV](voice.md#use-recorded-takes). | A file per shot. Studio also needs aligned text spans. |
+| Generate narration from the script | Use an [open-source voice model](voice.md#install-the-local-voice) or a text-to-speech (TTS) service. Choose a [compatible speech worker](voice.md#connect-a-speech-worker) with `--voice-worker`. The [ElevenLabs adapter](voice.md#connect-elevenlabs) is one example. | The worker writes a 24 kHz mono PCM16 WAV for each request. A model or service without a compatible worker needs a custom one or a WAV export. |
 | Time words and captions | Supply a [timed transcript](voice.md#use-recorded-takes) from a person or an external transcription tool. | Folio splits a continuous take against the script. [Spans, words and marks](cue-direction.md) can drive captions and visual cues. |
 | Add music, ambience or effects | Supply separate tracks from a recorder, audio editor or generator. Use a custom command for direct generation. | Individual source files. Keep the credits and usage rights with them. |
 | Mix the soundtrack | A [mix sheet](sound-mix.md) sets placement, fades and gain. | Folio mixes stereo audio against a locked picture and checks the encoded result. |

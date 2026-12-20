@@ -26,8 +26,8 @@ Studio and the workflow engine have different units of work. In Studio you save 
 ## From source to screen
 
 - **Story and evidence.** [Research and source records](research.md), [channel authoring](authoring.md) and [the history film](history-edition.md) cover the path from a question to a sourced script and performance.
-- **Picture.** [Cue direction](cue-direction.md) links camera and object moves to the take. The [motion scene format](motion-scene.md) and [JSON schema](../schemas/motion-scene.schema.json) describe editable scenes. [Renderer contracts](renderers.md) cover native plates, Blender, HyperFrames and imported footage.
-- **Sound and captions.** [Voice and timed recordings](voice.md) covers recorded takes, optional local synthesis and the ElevenLabs adapter. [Word captions](word-captions.md) and [stereo mixing](sound-mix.md) cover on-screen emphasis and finishing a locked picture.
+- **Picture.** [Cue direction](cue-direction.md) links camera and object moves to the take. The [motion scene format](motion-scene.md) and [JSON schema](../schemas/motion-scene.schema.json) describe editable scenes. [Renderer contracts](renderers.md) cover native plates, Blender, HyperFrames, Remotion and imported footage.
+- **Sound and captions.** [Voice and timed recordings](voice.md) covers recorded takes, open-source voice models and hosted text-to-speech services. [Word captions](word-captions.md) and [stereo mixing](sound-mix.md) cover on-screen emphasis and finishing a locked picture.
 - **Checks.** Use [motion review](motion-review.md) to inspect the encoded result, [Review Desk](interactive-review.md#leave-notes) for human decisions and the [viewing catalog](catalog.md) to browse local productions.
 
 ## Work with an editor or agent
