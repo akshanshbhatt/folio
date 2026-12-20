@@ -2,7 +2,7 @@ import {join} from 'node:path';
 import {digest,json,safeId} from './common.mjs';
 import {render} from './render.mjs';
 
-export async function shotProof({channel,episodeId,shotId,out,renderer,...settings}) {
+export async function shotProof({channel,episodeId,shotId,out,renderer,format,...settings}) {
   if(!safeId(episodeId)||!safeId(shotId))throw Error('Use proof EPISODE --shot SHOT_ID');
   const episode=json(join(channel,'episodes',episodeId+'.json'));
   if(episode.id!==episodeId)throw Error('Episode ID differs from its filename: '+episodeId);
@@ -11,7 +11,7 @@ export async function shotProof({channel,episodeId,shotId,out,renderer,...settin
   const shot=matches[0],ordinal=episode.shots.indexOf(shot)+1;
   const choice=renderer===undefined?{}:{renderer};
   const selection={
-    ...episode,
+    ...episode, format:format ?? episode.format,
     title:'Shot proof · '+episode.title+' · '+shot.heading,
     proofOf:{episode:episode.id,shot:shot.id,ordinal,shotCount:episode.shots.length,episodeDigest:digest(episode)},
     sources:episode.sources.filter(source=>shot.refs.includes(source.id)),

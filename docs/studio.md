@@ -301,17 +301,41 @@ An external MP4 is copied into the video's cut folder. A video already within th
 
 A scene ID follows a shot across cuts. Give one scene two implementations, keep the same narration, and compare both at the same moment. Folio can run its own component, a [Remotion composition](renderers.md#set-up-remotion), a HyperFrames HTML project or a Blender script or file. Each visual needs an implementation for the renderer you choose. Folio does not translate one scene language into another.
 
+### Compare the four wheels
+
+In one take, the wheel turns once while its axle stays fixed. Each artist’s choice changes how clearly you can follow the mark back to the same spot.
+
+![Four synchronized widescreen cuts at frame 55 in Studio. Clockwise from top left, Folio outlines six spokes, Remotion draws a wire wheel, Blender models an enamel flywheel in 3D, and HyperFrames animates a blue rotor.](diagrams/compare-renderers.png)
+
+The [default demo](../README.md#local-setup) renders just the native Short. Add `--format hd` to make a standalone 16:9 demo instead. To render **all four versions**, prepare [Remotion and its browser](renderers.md#set-up-remotion), [HyperFrames and Blender](renderers.md#run-a-renderer-workflow). The Blender example uses Workbench and needs graphics support even in background mode. Use a new or empty folder.
+
+```sh
+node src/cli.mjs studio demo .folio/wheel-studies --renderers
+node src/cli.mjs studio serve .folio/wheel-studies --open
+```
+
+This builds two separate videos with four registered review cuts each. The 16:9 video uses 1280 × 720 and the 9:16 Short uses 720 × 1280. Each gets its own camera layout, storyboard and caption wrapping. To build just one set, add `--format hd` or `--format short` to the first command. Use the second command to reopen saved work. Viewing cuts requires only the local Studio and a browser with H.264 support.
+
+Open either video, then **Scenes → fixed-axle → Compare renders**. Scrub to frame 55 during the turn and frame 260 for the measurement. All four use the same recording, 30 fps clock and camera cues. Review the styles as separate designs. This example does not measure renderer quality or speed.
+
+| Cut | Picture | Look for |
+| --- | --- | --- |
+| v1 | [Folio](../channels/starter/components/wheel.mjs) | The black dot on the six-spoke outline |
+| v2 | [Remotion](../channels/starter/components/FixedAxle.jsx) | The wire spokes, tread and orange patch |
+| v3 | [HyperFrames](../channels/starter/components/fixed-axle.html) | The blue rotor and animated dimension arrows |
+| v4 | [Blender](../channels/starter/components/fixed-axle.py) | The depth of the tyre, metal hub and stand |
+
+Choose **2 cuts**, **3 cuts** or **4 cuts** in the comparison header. Picking a version that is already visible swaps the two panes. Changing the pane count keeps the playhead at the same elapsed time when possible. A direct link can also open the comparison. Append `&compare=4&frame=55` to a scene URL.
+
+Comparison plays muted videos aligned to each cut’s own scene boundary. The slider and arrow keys step at the highest frame rate. Shorter scenes hold their last frame. If a cut lacks this scene ID, choose another cut. Use **Compare** in the revision header for text and configuration differences, and **Review Desk** for notes and audio.
+
 ### Try the fixed axle
 
-Set up [Remotion](renderers.md#set-up-remotion) first. A fresh [Studio demo](../README.md#local-setup) includes a native wheel and a [React version](../channels/starter/components/FixedAxle.jsx) for `fixed-axle`. Keep the original cut as v1.
+To change just one renderer in the ordinary demo, start with the original v1 and prepare only the engine you want to use.
 
-1. In **One turn, zero distance → Scenes → fixed-axle**, choose **Remotion** under **Scene renderer** and **Save revision**. The choice belongs to this scene. The rest of the configuration stays in the revision.
-2. Open **Assembly**. Choose **Review**, inspect the indicated source, confirm you trust it, and **Start render**. The [project queue](#browser-jobs) registers a new cut when the checks pass. A failed render leaves the previous cut active. A pause or cancellation may wait for an external render to finish.
-3. Return to **fixed-axle → Compare renders**. Pick v1 and v2. Scrub to frame 55 to compare the spoke patterns and the mark on the rim. At frame 260, compare the zero measurement. Both pictures follow the same recording and camera cues.
-
-![The same wheel at frame 55. The native version uses a simple outline and the Remotion version shows a spoked wheel with an orange mark. The two cuts share a slider.](diagrams/compare-renderers.png)
-
-**Compare renders** plays two muted, registered videos. The shot may start at different times in the two cuts. Each pane starts at its own scene boundary. The slider and arrow keys step at the higher frame rate, holding the shorter scene on its last frame. A missing scene ID is reported. Use **Compare** in the revision header for text and configuration differences, and **Review Desk** for notes and audio.
+1. In **One turn, zero distance → Scenes → fixed-axle**, choose **Remotion**, **HyperFrames** or **Blender** under **Scene renderer** and **Save revision**. This changes only the selected scene.
+2. Open **Assembly**. Choose **Review**, inspect the indicated source, confirm you trust it, and **Start render**. The [project queue](#browser-jobs) registers the next cut when the checks pass. A failed render leaves the previous cut active. A pause or cancellation may wait for an external render to finish.
+3. Return to **fixed-axle → Compare renders** to inspect v1 and v2. Repeat for the next renderer. If a tool fails during `--renderers`, fix its setup and retry the saved scene from Assembly. Completed cuts remain available. Use a new directory for a fresh demo.
 
 To go back, select **Folio**, save, and render a new version. Existing cuts stay available. Assembly rebuilds the cut and reuses matching cached pictures. An edit to narration, timing, theme, dimensions or a shared dependency can affect more than one shot. Before mastering, review and resave any stale stages, including Assembly.
 
@@ -319,7 +343,7 @@ To go back, select **Folio**, save, and render a new version. Existing cuts stay
 
 In the scene editor, choose **Connect renderer**, select the engine and enter a source path relative to the trusted channel. For Remotion, include the registered composition ID and optionally a JSON props file. **Use renderer** updates the draft. **Save revision** persists it. The picker lists the implementations declared for this shot. Installing an engine alone cannot supply missing artwork.
 
-Files must already be present in the channel or packaged source. To add files to an existing production, use a working copy of the channel, then [start Studio with that channel](#choose-the-render-source). Keep prior render bundles intact. Older demos can use the new starter channel with `--channel channels/starter --episode rolling-wheel --recordings channels/starter/reference-takes` after selecting just `fixed-axle` in `scenes.config.order`. A fresh demo includes both sources without this step.
+Files must already be present in the channel or packaged source. To add files to an existing production, use a working copy of the channel, then [start Studio with that channel](#choose-the-render-source). Keep prior render bundles intact. Older demos can use the new starter channel with `--channel channels/starter --episode rolling-wheel --recordings channels/starter/reference-takes` after selecting just `fixed-axle` in `scenes.config.order`. A fresh demo includes all four sources without this step.
 
 The same declaration can live in an episode shot or in the scene editor’s portable JSON under `shot`. This example refers to files you supply.
 
@@ -360,7 +384,7 @@ node src/cli.mjs studio compare "$p" rolling-wheel --target scene/fixed-axle --f
 
 The renderer command writes a draft scene revision. Context lists template options under `sceneRenderers` and the current override under `items["scene/fixed-axle"].current.outputs.config.shot`. CLI comparison shows saved revisions. Use Studio to play the rendered cuts side by side.
 
-To render only this shot directly from the starter channel without changing any Studio project, run a proof. Swap `remotion` for `folio` to check the native drawing.
+To render only this shot directly from the starter channel without changing any Studio project, run a proof. Replace `remotion` with `folio`, `hyperframes` or `blender` to try another implementation.
 
 ```sh
 node src/cli.mjs proof rolling-wheel --shot fixed-axle --renderer remotion \

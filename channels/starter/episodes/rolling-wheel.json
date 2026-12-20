@@ -56,7 +56,9 @@
       "component": "wheel",
       "params": {"mode": "pinned", "radiusCm": 5},
       "renderers": {
-        "remotion": {"file": "components/FixedAxle.jsx", "compositionId": "FixedAxle"}
+        "remotion": {"file": "components/FixedAxle.jsx", "compositionId": "FixedAxle"},
+        "hyperframes": {"file": "components/fixed-axle.html"},
+        "blender": {"file": "components/fixed-axle.py"}
       },
       "refs": ["rolling-motion"],
       "motionAt": {"sentence": 1, "edge": "start"},

@@ -124,25 +124,40 @@ export function mountSceneRenderers(section, tools) {
   });
   sync();
   section.querySelector('#sceneAssembly').onclick = e => { if (!clean()) e.preventDefault(); };
-  section.querySelector('#compareRenders').onclick = () => {
-    if (clean()) compareScene({sceneId, video:video.id, review, options, media, dialog, modal});
+  const compare = section.querySelector('#compareRenders');
+  const show = (count, frame) => {
+    if (canCompare && clean()) compareScene({sceneId, video:video.id, review, options, media, dialog, modal, count, frame});
   };
+  compare.onclick = () => show();
+  // A comparison link is read-only and opens once, never on a later save.
+  if (tools.compare) show(tools.compare, tools.frame);
 }
 
-function compareScene({sceneId, video, review, options, media, dialog, modal}) {
+function pictureSize({player}) {
+  const {videoWidth:w, videoHeight:h} = player;
+  const gcd = (a,b) => b ? gcd(b,a % b) : a;
+  const d = gcd(w,h);
+  return (w / d) + ':' + (h / d) + ' · ' + w + ' × ' + h;
+}
+
+function compareScene({sceneId, video, review, options, media, dialog, modal, count, frame}) {
   const versions = review.versions.map(v => v.version).reverse();
   const cuts = Object.fromEntries(versions.map(v => [v, v + (v === review.active ? ' · Active' : '')]));
-  const sides = ['A','B'];
-  const panel = side => `<div class="render-side">
-    <div class="row">
-      <label>Cut ${side}<select id="cut${side}">${options(cuts,side === 'A' ? versions.find(v => v !== review.active) : review.active)}</select></label>
-      <b id="renderer${side}"></b>
-    </div>
-    <video muted playsinline preload="auto" id="render${side}" aria-label="Scene in cut ${side}"></video>
-    <div class="render-info" id="timing${side}"></div>
-  </div>`;
+  const limit = Math.min(versions.length,4);
+  const initial = [2,3,4].includes(count) ? Math.min(count,limit) : (limit === 4 ? 4 : 2);
+  const panel = (version, i) => {
+    const side = 'ABCD'[i];
+    return `<div class="render-side">
+      <div class="row">
+        <label><span>Cut ${side}</span><select id="cut${side}">${options(cuts,version)}</select></label>
+        <b id="renderer${side}"></b>
+        <div class="render-info" id="timing${side}"></div>
+      </div>
+      <video muted playsinline preload="auto" id="render${side}" aria-label="Scene in cut ${side}"></video>
+    </div>`;
+  };
   dialog('Compare renders · ' + sceneId, `<section class="render-compare">
-    <div class="render-pair">${sides.map(panel).join('')}</div>
+    <div class="render-grid"></div>
     <div class="transport">
       <button id="playScene" disabled>Play</button>
       <button id="frameBack" aria-label="Previous frame" disabled>${icon('prev')}</button>
@@ -155,10 +170,42 @@ function compareScene({sceneId, video, review, options, media, dialog, modal}) {
   const get = id => modal.querySelector('#'+id);
   const play = get('playScene'), slider = get('sceneFrame'), time = get('sceneTime'), status = get('sceneStatus');
   const back = get('frameBack'), next = get('frameNext');
-  const panes = sides.map(id => ({
-    cut:get('cut'+id), player:get('render'+id), label:get('renderer'+id), timing:get('timing'+id),
-  }));
-  let request, tick, fps, last, playing = false;
+  const grid = modal.querySelector('.render-grid');
+  const dimensions = document.createElement('span');
+  dimensions.id = 'cutSize';
+  get('modalTitle').after(dimensions);
+  const layout = document.createElement('select');
+  layout.id = 'compareCount';
+  layout.setAttribute('aria-label', 'Number of cuts');
+  for (let n = 2; n <= limit; n++) layout.add(new Option(n + ' cuts', n, false, n === initial));
+  if (limit > 2) get('close').before(layout);
+
+  let request, tick, fps, last, playing = false, panes = [];
+  function resize(n, frame) {
+    const at = fps ? slider.valueAsNumber / fps : 0;
+    const current = panes.map(p => p.cut.value);
+    if (panes.length) reset();
+    // Open the most recent cuts plus the active one. Resizing preserves visible picks.
+    const recent = versions.filter(v => v !== review.active).slice(0,n-1).reverse();
+    const selected = [...new Set([...current,...recent,review.active,...versions])].slice(0,n);
+    grid.dataset.count = n;
+    grid.innerHTML = selected.map(panel).join('');
+    panes = selected.map((_,i) => {
+      const id = 'ABCD'[i];
+      const cut = get('cut'+id);
+      cut.onchange = () => {
+        const swap = panes.findIndex((p,j) => i !== j && p.cut.value === cut.value);
+        if (swap >= 0) {
+          panes[swap].cut.value = selected[i];
+          selected[swap] = selected[i];
+        }
+        selected[i] = cut.value;
+        load(!slider.disabled && fps ? slider.valueAsNumber / fps : 0);
+      };
+      return {cut, player:get('render'+id), label:get('renderer'+id), timing:get('timing'+id)};
+    });
+    load(at,frame);
+  }
   function pause() {
     playing = false;
     cancelAnimationFrame(tick);
@@ -169,7 +216,7 @@ function compareScene({sceneId, video, review, options, media, dialog, modal}) {
     request?.abort();
     pause();
     for (const control of [slider, play, back, next]) control.disabled = true;
-    time.textContent = '';
+    time.textContent = dimensions.textContent = '';
     for (const {player, label, timing} of panes) {
       player.hidden = true;
       player.removeAttribute('src');
@@ -197,7 +244,7 @@ function compareScene({sceneId, video, review, options, media, dialog, modal}) {
       const drift = player.paused ? Math.abs(player.currentTime - at) > .00001
         : Math.abs(player.currentTime - start - elapsed) > 1.5 / rate;
       if (drift) player.currentTime = at;
-      timing.textContent = Number(rate.toFixed(3)) + ' fps · Frame ' + i + ' / ' + (frames - 1) + (i === frames - 1 ? ' · End' : '');
+      timing.textContent = Number(rate.toFixed(3)) + ' fps · ' + i + ' / ' + (frames - 1);
     }
   }
   function seek(frame) {
@@ -259,20 +306,19 @@ function compareScene({sceneId, video, review, options, media, dialog, modal}) {
       player.src = media(video, manifest);
     });
   }
-  async function load() {
+  async function load(at, frame) {
     reset();
-    if (panes[0].cut.value === panes[1].cut.value) {
-      status.textContent = 'Choose two different cuts.';
-      return;
-    }
     request = new AbortController();
     const {signal} = request;
-    status.textContent = 'Loading both cuts…';
+    status.textContent = 'Loading cuts…';
     try {
       await Promise.all(panes.map(p => open(p,signal)));
       if (signal.aborted) return;
       fps = Math.max(...panes.map(p => p.rate));
+      const sizes = new Set(panes.map(pictureSize));
+      dimensions.textContent = sizes.size === 1 ? [...sizes][0] : 'Mixed sizes';
       const ratio = Math.min(...panes.map(({player}) => player.videoWidth / player.videoHeight));
+      grid.classList.toggle('portrait', panes.every(({player}) => player.videoWidth < player.videoHeight));
       for (const pane of panes) {
         pane.last = Math.ceil((pane.frames - 1) * fps / pane.rate - 1e-7);
         pane.player.style.aspectRatio = String(ratio);
@@ -282,14 +328,16 @@ function compareScene({sceneId, video, review, options, media, dialog, modal}) {
       slider.max = last;
       slider.disabled = false;
       play.disabled = last === 0;
-      position(0);
-      status.textContent = 'Aligned at the start of this scene. Use ← and → on the slider to step through frames. The shorter cut holds its last frame.';
+      const start = Number.isSafeInteger(frame) && frame >= 0 ? frame : Math.round(at * fps);
+      position(Math.min(start,last));
+      status.textContent = 'Cuts start together at this scene. Step with ← and → on the slider. Shorter cuts hold their last frame.';
     } catch (error) {
       if (signal.aborted) return;
       reset();
       status.textContent = error.message;
     }
   }
-  for (const {cut} of panes) cut.onchange = load;
-  load();
+  layout.onchange = () => resize(Number(layout.value));
+  resize(initial,frame);
+  panes[0].cut.focus();
 }

@@ -62,7 +62,7 @@ function readCues(request, base, kind) {
   });
   const resolved = {id: shot.id, fps: timeline.fps, frames: shot.frames, duration: shot.frames / timeline.fps,
     objects: shot.objects ?? {}, actions};
-  if (kind === 'remotion') {
+  if (['remotion', 'blender', 'hyperframes'].includes(kind)) {
     resolved.startFrame = offset;
     for (const key of ['motionStart', 'motion']) {
       if (shot[key] === undefined) continue;
@@ -77,7 +77,10 @@ function readCues(request, base, kind) {
 function composeHTML(html, cues) {
   return html.replace(/\{\{(shot|cue)\.([^{}]*?)\}\}/g, (token, scope, path) => {
     if (!cues) throw Error('Composition token requires inputs.cues: ' + token);
-    if (scope === 'shot' && ['duration', 'frames', 'fps'].includes(path)) return String(cues[path]);
+    if (scope === 'shot' && ['duration', 'frames', 'fps', 'motionStart', 'motion'].includes(path)) {
+      if (!Number.isFinite(cues[path])) throw Error('Missing shot timing for ' + token);
+      return String(cues[path]);
+    }
     const [id, field, extra] = path.split('.');
     const action = cues.actions.find(a => a.id === id);
     if (scope !== 'cue' || !action || extra) throw Error('Unknown composition token: ' + token);

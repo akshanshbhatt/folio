@@ -67,13 +67,16 @@ export default function wheel(ctx, {p, params, theme, objects, drawObject}) {
   if (!Number.isFinite(radiusCm) || radiusCm <= 0) throw Error('wheel.radiusCm must be positive');
   if (!['roll', 'ribbon', 'pinned'].includes(mode)) throw Error('Unknown wheel mode: ' + mode);
 
-  const radius = 99;
+  // A fixed axle leaves room for a closer view. Match the other renderers'
+  // 340 px hub and 514 px contact while keeping rolling shots to scale.
+  const radius = mode === 'pinned' ? 174 : 99;
   const circumferenceCm = rollingDistance(radiusCm, 1);
   const span = circumferenceCm * (radius / radiusCm);
   const start = mode === 'pinned' ? 500 : (1000 - span) / 2;
   const x = mode === 'pinned' ? start : start + p * span;
   const angle = p * fullTurn;
   ctx.save();
+  if (mode === 'pinned') ctx.translate(0, 514 - floorY);
   ctx.lineCap = 'round';
   segment(ctx, 49, floorY, 951, floorY, theme.muted, 3);
   for (let i = 59; i < 950; i += 32) {
@@ -97,11 +100,14 @@ export default function wheel(ctx, {p, params, theme, objects, drawObject}) {
     markedWheel(ctx, theme, x, radius, angle);
     if (mode === 'pinned') {
       const hubY = floorY - radius;
-      segment(ctx, x, hubY - 151, x, hubY, theme.second, 8);
-      segment(ctx, x - 41, hubY - 151, x + 41, hubY - 151, theme.second, 8);
+      segment(ctx, x, hubY - 238, x, hubY, theme.second, 8);
+      segment(ctx, x - 68, hubY - 238, x + 68, hubY - 238, theme.second, 8);
       dot(ctx, x, hubY, 12, theme.second);
       if (p === 1) {
-        const dimensionAtAxle = () => dimension(ctx, theme, x, x, '0 cm');
+        const dimensionAtAxle = () => {
+          segment(ctx, x, floorY + 36, x, floorY + 52, theme.second, 5);
+          label(ctx, theme, '0 cm', x, floorY + 90, 54);
+        };
         if (objects?.zero) drawObject('zero',dimensionAtAxle);
         else dimensionAtAxle();
       }

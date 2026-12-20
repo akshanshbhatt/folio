@@ -2,7 +2,7 @@
 
 Folio can send an authored scene to Remotion, HyperFrames or Blender and use its rendered MP4 as the picture in a narrated shot. The native vector renderer shares that same shot clock. An import adapter accepts a local movie or still from a camera, drawing program, or video generator. Folio can also use a compatible local media file directly in a `media` shot.
 
-[Switch and compare shots in Studio](studio.md#switch-and-compare-scene-renderers) · [Compare Folio, Remotion and HyperFrames](renderer-comparison.md) · [Choose models, voice, sound and picture tools separately](production.md#choose-a-backend)
+[Compare four wheel renders in Studio](studio.md#compare-the-four-wheels) · [Compare Folio, Remotion and HyperFrames](renderer-comparison.md) · [Choose models, voice, sound and picture tools separately](production.md#choose-a-backend)
 
 ## Run a renderer workflow
 
@@ -98,13 +98,14 @@ In a HyperFrames composition, numeric tokens bind named actions to native clip t
 | Token | Value |
 | --- | --- |
 | `{{shot.duration}}`, `{{shot.fps}}`, `{{shot.frames}}` | Shot duration in seconds, frame rate, frame count |
+| `{{shot.motionStart}}`, `{{shot.motion}}` | Start and length of the object motion in seconds, supplied by Studio for scene renders. A standalone timing file must supply these fields if used. |
 | `{{cue.pulse.start}}`, `{{cue.pulse.end}}` | Shot-relative seconds for the action named `pulse` |
 | `{{cue.pulse.duration}}`, `{{cue.pulse.remaining}}` | Action duration, or time from action start through shot end |
 | `{{cue.pulse.startFrame}}`, `{{cue.pulse.endFrame}}` | Zero-based shot-relative frame boundaries |
 
 The example turns on a light for the cue interval. On its 24 fps clock, frame 5 shows the unlit contact, frames 6 through 17 show orange, and frame 18 returns to the unlit state. Plain HyperFrames HTML works without a timeline. Local images, scripts, CSS and nested compositions can be declared as input roles and mapped to the paths your HTML uses, for example `"inputs":{"composition":"demo.html","texture":"swatch.png"}` with `"settings":{"assets":{"texture":"images/swatch.png"}}`. The adapter stages only the declared files. [HTML scene](../examples/renderers/pulse.html) · [Timing fixture](../examples/renderers/timing.json)
 
-For Blender, provide `inputs.scene` as a packed `.blend` or a trusted scene-building `.py`. A script can read the selected shot from the path in `FOLIO_CUES_FILE`. Add `scene.frame_start` to the zero-based cue frame before keyframing a Blender property. The example reads the numeric `position` property and its destination from the `slide` cue and uses native Blender interpolation between those positions. The adapter preserves the scene's camera, render settings, frame range and frame rate, renders a temporary PNG sequence, and encodes a silent H.264 MP4. Each numbered frame is included. For unpacked images and other dependencies, use the same role-to-path mapping and preserve their relative paths. [Blender scene](../examples/renderers/slider.py)
+For Blender, provide `inputs.scene` as a packed `.blend` or a trusted scene-building `.py`. A script can read the selected shot from the path in `FOLIO_CUES_FILE`. The Studio [wheel script](../channels/starter/components/fixed-axle.py) uses `motionStart` and `motion` for the turn, then reveals the measurement on the `read-zero` cue. Add `scene.frame_start` to the zero-based cue frame before keyframing a Blender property. The example reads the numeric `position` property and its destination from the `slide` cue and uses native Blender interpolation between those positions. The adapter preserves the scene's camera, render settings, frame range and frame rate, renders a temporary PNG sequence, and encodes a silent H.264 MP4. Each numbered frame is included. For unpacked images and other dependencies, use the same role-to-path mapping and preserve their relative paths. [Blender scene](../examples/renderers/slider.py)
 
 The common handoff carries timing, object definitions and action data. The external scene defines appearance, camera behavior and interpolation. A flattened MP4 contains the resulting pixels. To change the motion or a camera inside that image, edit the external scene and render it again. Folio can still composite, position, caption and narrate the resulting plate.
 

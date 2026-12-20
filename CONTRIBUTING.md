@@ -29,6 +29,7 @@ Check the skip count and reasons in the test output.
 - Browser tests use `playwright-core`. Folio checks common macOS and Linux browser locations. Set `FOLIO_BROWSER` to the full path of a local Chrome or Chromium executable if needed. Playback tests need H.264 and AAC support.
 - The optional [renderer tests](docs/renderers.md) use `FOLIO_HYPERFRAMES_BIN` and `FOLIO_BLENDER_BIN` for the respective executables. HyperFrames also needs its supported Chromium runtime. Set both variables to exercise the full handoff with `node --test tests/adapters.test.mjs tests/performance-handoff.test.mjs`.
 - The [Remotion tests](docs/renderers.md#set-up-remotion) need `FOLIO_REMOTION_ROOT` pointing to a prepared installation, including a browser. Run `node --test tests/remotion.test.mjs` to verify the React example, props and cue timing.
+- With all three optional renderers available and graphics support for Blender Workbench, run `FOLIO_WHEEL_TEST=1 node --test tests/studio-wheel.test.mjs` to build [all eight review cuts](docs/studio.md#compare-the-four-wheels) and compare their recorded audio, cue timing and encoded frames.
 
 For a manual [Studio revision](docs/studio.md#try-a-real-revision), create a disposable project. Reuse the printed directory to reopen it with `studio serve`.
 
@@ -49,7 +50,7 @@ Keep the README focused on one working path. Put longer procedures and technical
 - Use the [Viewfinder originals](assets/brand/) for Folio. Use amber and ivory in the product, ink or ivory in documentation. When the identity changes, check browser tabs, empty states, generated catalogs, both READMEs and the pixels in screenshots.
 - Check the rendered page in light and dark themes at a phone width and at GitHub’s reading width (about 820 px). Look for clipped labels, illegible text and stale artwork. Give replacement images new descriptive paths when the branding changes, update all references and remove unused copies.
 
-Run `node tools/docs-screenshots.mjs` to preview the Studio and Review Desk screenshots in a temporary folder. It uses the bundled demo, the local browser and a disposable Studio project. Only that browser session gets the monochrome artwork. With `FOLIO_REMOTION_ROOT` set, the script also renders the alternate wheel and captures the comparison at frame 55. To refresh the checked-in images, run `node tools/docs-screenshots.mjs docs/diagrams`, inspect each updated PNG and run `node --test tests/documentation.test.mjs`.
+Run `node tools/docs-screenshots.mjs` to preview the Studio and Review Desk screenshots in a temporary folder. It uses the bundled demo, the local browser and a disposable Studio project. Only that browser session gets the monochrome artwork. With the wheel test setup and `FOLIO_WHEEL_TEST=1`, the script also renders all four widescreen cuts and captures the comparison at frame 55. To refresh the checked-in images, run `node tools/docs-screenshots.mjs docs/diagrams`, inspect each updated PNG and run `node --test tests/documentation.test.mjs`.
 
 ## Share a reproducible change
 

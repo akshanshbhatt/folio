@@ -29,7 +29,7 @@ Folio’s [MIT license](../LICENSE) covers Folio. Check [Remotion’s license op
 
 ## HyperFrames as a backend
 
-**Working today, via the workflow CLI.** The [visual adapter](../adapters/visual.mjs) copies declared assets, substitutes shot timing and cue tokens into the HTML and runs a local HyperFrames executable. Folio checks the returned picture against the expected timing. The edit stage adds the recording and captions. The adapter uses a full render. HyperFrames Studio’s editing queue, SDK and history stay in HyperFrames.
+**Available in Studio and the workflow CLI.** Choose HyperFrames for a [wheel scene in Folio Studio](studio.md#switch-and-compare-scene-renderers) or supply a timed HTML project to a workflow. The [visual adapter](../adapters/visual.mjs) copies declared assets, substitutes shot timing and cue tokens into the HTML and runs a local HyperFrames executable. Folio checks the returned picture against the expected timing. The edit stage adds the recording and captions. The adapter uses a full render. HyperFrames Studio’s editing queue, SDK and history stay in HyperFrames.
 
 In the [renderer example](../examples/renderers/workflow.json), “Room test.” starts at 0.25 s. At 24 fps the HTML light switches on at frame 6. A separate Blender scene starts a slider on the same cue. Delay the recording **and its alignment** by 0.25 s and both actions move six frames later. The [integration test](../tests/performance-handoff.test.mjs) decodes both alternate cuts and checks the sound, picture and captions. It exercises the installed renderers. It does not combine the scenes or transcribe a new take.
 

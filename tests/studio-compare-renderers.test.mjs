@@ -117,5 +117,43 @@ test('Studio compares a scene across unequal cuts and connects a new renderer wi
   await page.locator('.stage-bar .pill').filter({hasText:'v2'}).waitFor();
   const remotion = {file:'shots/river.jsx',compositionId:'River',props:'shots/river.json'};
   assert.deepEqual(scene().outputs.config,{shot:{renderer:'remotion',renderers:{blender,remotion}},color:'blue'});
+  await cut('v4','river','hyperframes',30,2,31,'cyan');
+  await cut('v5','river','blender',24,3,26,'yellow');
+  await page.goto(url+'?video=demo&stage=scene/river&compare=4&frame=15');
+  async function ready(count,frame) {
+    await page.waitForSelector('#sceneFrame:enabled');
+    await page.waitForFunction(() => [...document.querySelectorAll('.render-side video')].every(v => !v.seeking && v.readyState >= 2));
+    assert.equal(await page.locator('.render-side video').count(),count);
+    assert.equal(await slider.inputValue(),String(frame));
+    assert.ok(await page.locator('#modal').evaluate(el=>el.scrollWidth <= el.clientWidth));
+  }
+  await ready(4,15);
+  assert.equal(await page.textContent('#cutSize'),'16:9 · 160 × 90');
+  assert.deepEqual(await page.locator('.render-side b').allTextContents(),['Folio · map','Remotion','HyperFrames','Blender']);
+  const currentFrames = () => page.locator('.render-side video').evaluateAll(videos =>
+    videos.map((v,i) => Math.floor(v.currentTime * [24,30,30,24][i])));
+  assert.deepEqual(await currentFrames(),[24,21,17,15]);
+  await page.click('#playScene');
+  await page.waitForSelector('#frameNext:disabled');
+  await ready(4,37);
+  assert.deepEqual(await currentFrames(),[41,23,31,26]);
+  await slider.press('Home');
+  await slider.press('ArrowRight');
+  await ready(4,1);
+  await page.selectOption('#cutB','v5');
+  await ready(4,1);
+  assert.deepEqual(await page.locator('.render-side b').allTextContents(),['Folio · map','Blender','HyperFrames','Remotion']);
+  // Changing the number of panes preserves elapsed time, even at a new fps.
+  await slider.evaluate(el=>{el.value=15;el.dispatchEvent(new Event('input'));});
+  await page.selectOption('#compareCount','2');
+  await ready(2,12);
+  await page.selectOption('#compareCount','3');
+  await ready(3,15);
+  await page.selectOption('#compareCount','4');
+  await ready(4,15);
+  await page.keyboard.press('Escape');
+  await page.locator('#modal').waitFor({state:'hidden'});
+  await page.click('#compareRenders');
+  await ready(4,0);
   assert.deepEqual(errors,[]);
 });

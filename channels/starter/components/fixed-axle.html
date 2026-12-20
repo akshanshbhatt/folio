@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fixed axle · Measuring a turn</title>
+  <style>
+    body { margin: 0; background: #f6f6f6; }
+    svg { display: block; }
+    .ink { fill: #122b59; }
+    .blue { fill: #174fd0; }
+    .orange { fill: #ff591c; }
+    .paper { fill: #f6f6f6; }
+  </style>
+</head>
+<body>
+  <main data-composition-id="fixed-axle" data-width="1000" data-height="820"
+        data-start="0" data-duration="{{shot.duration}}" data-fps="{{shot.fps}}">
+    <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="820" viewBox="0 0 1000 820">
+      <defs>
+        <pattern id="scale" width="100" height="22" patternUnits="userSpaceOnUse" y="514">
+          <path d="M0 0V22M20 0V10M40 0V10M60 0V10M80 0V10M100 0V22"
+                fill="none" stroke="#122b59" stroke-width="3"/>
+        </pattern>
+        <g id="spoke">
+          <path d="M-28 12Q-8 62 -48 131L2 138Q47 77 23 8Z" class="blue"/>
+          <path d="M10 59Q14 83 -3 111" stroke="#83b6ff" stroke-width="5" fill="none"/>
+          <circle cy="133" r="4" class="paper"/>
+        </g>
+        <g id="bolt">
+          <circle r="9" class="ink"/>
+          <path d="M-4 4L4-4" stroke="#b5dcff" stroke-width="3"/>
+        </g>
+      </defs>
+      <path d="M140 340H860" stroke="#7d9ccd" stroke-width="2" stroke-dasharray="24 7 4 7"/>
+      <g transform="translate(500 340)">
+        <!-- The axle bracket, crosshairs and floor never rotate. -->
+        <path d="M-57-226H57L32-168L22 0H-22L-32-168Z" fill="#b5dcff" stroke="#122b59" stroke-width="5"/>
+        <path d="M0-193V-25" stroke="#749fe4" stroke-width="12" stroke-linecap="round"/>
+        <rect x="-110" y="-252" width="220" height="32" rx="5" class="blue"/>
+        <path d="M-122-254H122" stroke="#122b59" stroke-width="6"/>
+        <use href="#bolt" x="-85" y="-236"/>
+        <use href="#bolt" x="85" y="-236"/>
+        <g id="rotor">
+          <g fill="none">
+            <circle r="159" stroke="#122b59" stroke-width="30"/>
+            <circle r="163" stroke="#779ade" stroke-width="9" stroke-dasharray="3 9.802"/>
+            <circle r="134" stroke="#174fd0" stroke-width="24"/>
+            <circle r="146" stroke="#b5dcff" stroke-width="6"/>
+          </g>
+          <use href="#spoke"/>
+          <use href="#spoke" transform="rotate(72)"/>
+          <use href="#spoke" transform="rotate(144)"/>
+          <use href="#spoke" transform="rotate(216)"/>
+          <use href="#spoke" transform="rotate(288)"/>
+          <circle r="45" class="blue" stroke="#122b59" stroke-width="4"/>
+          <circle cy="158" r="16" class="orange" stroke="#f6f6f6" stroke-width="4"/>
+        </g>
+        <circle r="31" class="paper" stroke="#122b59" stroke-width="5"/>
+        <path d="M-15 0H15M0-15V15" stroke="#122b59" stroke-width="6"/>
+        <g id="spin" opacity="0">
+          <path d="M157-140A210 210 0 0 1 198 70" fill="none" stroke="#174fd0" stroke-width="7"/>
+          <path d="M185 98L183 56L215 67Z" class="blue"/>
+        </g>
+      </g>
+      <rect x="100" y="514" width="800" height="22" fill="url(#scale)"/>
+      <path d="M98 514H902" stroke="#122b59" stroke-width="5"/>
+      <path d="M480 514H520L512 528H488Z" class="orange"/>
+      <g id="measurement" transform="translate(500 604)" opacity="0">
+        <path d="M0-83V-32" stroke="#ff591c" stroke-width="6"/>
+        <g id="left">
+          <path d="M-46-11L-13 0L-46 11Z" class="blue"/>
+          <path d="M-143 0H-43" stroke="#174fd0" stroke-width="5"/>
+        </g>
+        <use id="right" href="#left" transform="scale(-1 1)"/>
+        <text text-anchor="middle" y="20" class="ink"
+              font-family="Arial, sans-serif" font-size="60" font-weight="bold">0 cm</text>
+      </g>
+    </svg>
+  </main>
+  <script>
+    const rotor = document.getElementById('rotor');
+    const spin = document.getElementById('spin');
+    const measurement = document.getElementById('measurement');
+    const left = document.getElementById('left');
+    function ramp(t, start, duration) {
+      return duration ? Math.max(0, Math.min(1, (t - start) / duration)) : Number(t >= start);
+    }
+    const smooth = p => p * p * (3 - 2 * p);
+    function draw(t) {
+      const phase = ramp(t, {{shot.motionStart}}, {{shot.motion}});
+      rotor.setAttribute('transform', 'rotate(' + 360 * smooth(phase) + ')');
+      spin.setAttribute('opacity', Math.min(1, 8 * phase, 8 * (1 - phase)));
+      const read = phase === 1 ? smooth(ramp(t, {{cue.read-zero.start}}, {{cue.read-zero.duration}})) : 0;
+      measurement.setAttribute('opacity', read);
+      left.setAttribute('transform', 'translate(' + (-66 - 65 * (1 - read)) + ' 0)');
+    }
+    window.addEventListener('hf-seek', e => draw(e.detail.time));
+    draw(0);
+  </script>
+</body>
+</html>

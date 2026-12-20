@@ -23,7 +23,7 @@ The [Studio](docs/diagrams/studio-storyboard.png) and [Review Desk](docs/diagram
 
 The [interview illustration](docs/diagrams/interview-edit.svg) uses the waveform of the [sample recording](examples/studio-session/material/interview.wav). The cut points and both knocks come from the [timed transcript](examples/studio-session/material/transcript.json) and the [sample edit](examples/studio-session/editorial/story.json).
 
-The [renderer comparison](docs/diagrams/compare-renderers.png) shows two local demo cuts at frame 55. The [native wheel](channels/starter/components/wheel.mjs) and [React wheel](channels/starter/components/FixedAxle.jsx) are original illustrations for Folio.
+The [renderer comparison](docs/diagrams/compare-renderers.png) shows four local widescreen demo cuts at frame 55. The [native component](channels/starter/components/wheel.mjs), [React wheel](channels/starter/components/FixedAxle.jsx), [HTML rotor](channels/starter/components/fixed-axle.html) and [Blender model](channels/starter/components/fixed-axle.py) are original illustrations for Folio.
 
 The [production routing](docs/diagrams/production-routing.svg) and [stage handoff](docs/diagrams/stage-handoffs.svg) illustrations are original SVG artwork for Folio. The [scene comparison](docs/diagrams/scene-context.svg) redraws Kit, Rue and the kitchen from the [Window Seat pilot](examples/kitchen-series/README.md). Its camera choices, poses and durations follow the [flashback storyboard](examples/kitchen-series/editorial/flashback-board.svg).
 

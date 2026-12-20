@@ -35,11 +35,11 @@ To reopen the project, run just the last command. In the guides, `folio` stands 
 
 You can write the script yourself, give one shot to an agent and record your own narration. When a line changes, a [measured cue](docs/renderers.md#hand-off-measured-action-times) can move an animation with the new take. The reviewer gets another cut and can check the exact frame.
 
-![Folio connects writing, voice, audio mixing and picture stages to assembly, frame review and local delivery. The dashed line marks tools that require files or custom code.](docs/diagrams/production-routing.svg)
+![Folio brings writing, recorded or generated voices, sound mixing and picture renderers together for assembly, frame review and local delivery. The dashed line marks tools that require files or custom code.](docs/diagrams/production-routing.svg)
 
 Folio ships workflow adapters for **Blender, HyperFrames and [Remotion](docs/renderers.md#set-up-remotion)**. For **Three.js or Manim**, bring rendered media or supply your own code. Free and paid tools can share a production. Each tool keeps its own project files and licensing terms.
 
-[Switch and compare scene renderers](docs/studio.md#switch-and-compare-scene-renderers) · [Tool connections](docs/production.md#choose-a-backend) · [How context travels](docs/production.md#follow-a-handoff) · [Folio vs. Remotion and HyperFrames](docs/renderer-comparison.md)
+[See the same wheel in four renderers, widescreen and vertical](docs/studio.md#compare-the-four-wheels) · [Tool connections](docs/production.md#choose-a-backend) · [How context travels](docs/production.md#follow-a-handoff) · [Folio vs. Remotion and HyperFrames](docs/renderer-comparison.md)
 
 ## Choose a starting point
 

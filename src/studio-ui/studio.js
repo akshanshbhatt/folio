@@ -9,7 +9,7 @@ const url = new URL(location.href);
 const video = url.searchParams.get('video');
 const target = url.searchParams.get('stage') || 'idea';
 const href = (id, stage = 'idea') => '/studio/?' + new URLSearchParams({video:id, stage});
-const formats = {unset:'Decide later', hd:'Feature · 1080p', uhd:'Feature · 4K', short:'YouTube Short', custom:'Custom'};
+const formats = {unset:'Decide later', hd:'Widescreen · 16:9 · 1080p', uhd:'Widescreen · 16:9 · 4K', short:'YouTube Short · 9:16', custom:'Custom'};
 const statuses = {draft:'Draft', requested:'Requested', working:'In progress', failed:'Failed', ready:'Ready'};
 const size = v => v.width ? v.width + ' × ' + v.height : 'Size undecided';
 const date = s => new Date(s + 'T12:00:00').toLocaleDateString(undefined, {day:'numeric',month:'short',year:'numeric'});
@@ -713,7 +713,7 @@ async function compare() {
   await select();
 }
 
-function videoPage(sceneTools) {
+function videoPage(sceneTools, compareCount) {
   const {video:v, items, assignment:a} = ctx;
   const row = items[target], cur = row?.current, out = cur?.outputs;
   const scenes = Object.keys(items).filter(k => k.startsWith('scene/'));
@@ -849,7 +849,7 @@ function videoPage(sceneTools) {
   if (target === 'visuals') sketch = mountBoard($('board'), board, next => { board = next; markDirty(); }, v.width ? v : undefined);
   $('editor').oninput = markDirty;
   if (sceneTools) sceneTools.mountSceneRenderers($('sceneRenderers'), {
-    ctx, sceneId:label, options, href, media, modal, dialog, submit, clean,
+    ctx, sceneId:label, options, href, media, modal, dialog, submit, clean, compare:compareCount, frame:Number(url.searchParams.get('frame')),
   });
   submit($('editor'), async data => {
     let config;
@@ -989,7 +989,7 @@ function rememberWork() {
     }
   };
 }
-async function load(ifCurrent) {
+async function load(ifCurrent, compareCount) {
   if (ifCurrent && !canRefresh(ifCurrent)) return false;
   const [project, current] = await Promise.all([request(), video ? request({video,target}) : null]);
   // An already-running server can serve updated UI files before restart.
@@ -1017,7 +1017,7 @@ async function load(ifCurrent) {
   $('find').onclick = finder;
   $('crumbs').hidden = !video;
   $('crumbs').innerHTML = '<a href="/studio/">'+esc(home.project.title)+'</a>' + (video ? icon('next')+'<span>'+esc(ctx.video.title)+'</span>' : '');
-  if (video) videoPage(sceneTools);
+  if (video) videoPage(sceneTools, compareCount);
   else projectPage();
   const params = {jobs:'1', queue:'1'};
   if (video) params.video = video;
@@ -1027,6 +1027,6 @@ async function load(ifCurrent) {
   restore();
   return true;
 }
-load().catch(error => {
+load(null, Number(url.searchParams.get('compare'))).catch(error => {
   $('app').innerHTML = '<section class="blank"><h2>Could not open this workspace</h2><p>'+esc(error.message)+'</p><a href="/studio/">Back to project</a></section>';
 });

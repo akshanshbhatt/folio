@@ -3,15 +3,17 @@ import {ROOT, json} from './common.mjs';
 import {inspectBundle} from './integrity.mjs';
 import {shotProof} from './proof.mjs';
 import {verifyMovie} from './render.mjs';
-import {changeStudio, initStudio, videoFolder} from './studio.mjs';
+import {renderStudio} from './studio-render.mjs';
+import {changeStudio, initStudio, studioContext, videoFolder} from './studio.mjs';
 import {registerStudioCut} from './studio-cuts.mjs';
 
-// Draw in a 360 × 640 portrait frame, then store ordinary editable pen strokes.
-function wheelSketch() {
+// Reframe the drawing around the axle without stretching its circular strokes.
+function wheelSketch(wide) {
   const ink = '#233433', teal = '#137f77', chalk = '#d45235';
   const strokes = [];
   const line = (color, ...points) => strokes.push({color, points: points.map(([x, y]) =>
-    [+(x / 360).toFixed(4), +(y / 640).toFixed(4)])});
+    wide ? [+((x + 140) / 640).toFixed(4), +((y - 120) / 360).toFixed(4)]
+         : [+(x / 360).toFixed(4), +(y / 640).toFixed(4)])});
   function arc(color, x, y, rx, ry, start = 0, end = 2 * Math.PI) {
     line(color, ...Array.from({length: 65}, (_, i) => {
       const a = start + i * (end - start) / 64;
@@ -38,27 +40,59 @@ function wheelSketch() {
   return {strokes};
 }
 
-export async function createStudioDemo(folder) {
+export async function createStudioDemo(folder, {format, renderers = false} = {}) {
+  if (format !== undefined && !['hd','short'].includes(format)) throw Error('Choose --format hd or short for the demo.');
   const {root} = initStudio(folder, {
-    title: 'Small experiments',
+    title: renderers ? 'Wheel studies' : 'Small experiments',
     brief: 'Change one thing about an everyday object. Let the viewer predict the result before the measurement appears.',
     compute: 'Local render using the bundled recording. No external services.',
     voice: 'Kokoro v1.0 reference recording',
   });
+  if (!renderers) return wheelVideo(root, format ?? 'short');
+  const videos = [];
+  for (const layout of format ? [format] : ['hd','short']) {
+    const proof = await wheelVideo(root, layout, true);
+    const cuts = [{version:proof.version, renderer:'folio', file:proof.file}];
+    const video = proof.video, target = 'scene/fixed-axle';
+    for (const renderer of ['remotion','hyperframes','blender']) {
+      const version = 'v' + (cuts.length + 1);
+      const {items} = studioContext(root, video);
+      const revise = (key, outputs) => changeStudio(root, {
+        action:'save', video, target:key, base:items[key].current.version, outputs,
+        agent:'Folio starter', status:'ready', summary:'Compare ' + renderer + ' in ' + version,
+      });
+      const {text, config} = items[target].current.outputs;
+      await revise(target, {text, config:{...config,shot:{renderer}}});
+      await revise('assembly', {text:'Keep the original recording, camera moves and captions.', config:{subs:'both'}});
+      try {
+        const {file} = await renderStudio(root,video,{version});
+        cuts.push({version,renderer,file});
+      } catch (error) {
+        throw Error(video + ' · ' + renderer + ' failed. Earlier cuts are intact. Retry in Assembly. ' + error.message);
+      }
+    }
+    videos.push({video,format:layout,cuts});
+  }
+  return {root, videos};
+}
+
+async function wheelVideo(root, format, comparison = false) {
+  const wide = format === 'hd';
   const video = await changeStudio(root, {action: 'add', data: {
-    id: 'rolling-wheel', title: 'One turn, zero distance', format: 'short',
+    id: comparison && wide ? 'rolling-wheel-wide' : 'rolling-wheel',
+    title: 'One turn, zero distance' + (comparison ? (wide ? ' · 16:9' : ' · 9:16') : ''), format,
   }});
   const dir = videoFolder(root, video.id);
-  const channel = join(ROOT, 'channels/starter');
+  const channel = join(ROOT, 'channels/starter'), episodeId = 'rolling-wheel';
   const bundle = await shotProof({
-    channel, episodeId: video.id, shotId: 'fixed-axle', profile: 'review', subs: 'both',
+    channel, episodeId, format: wide ? 'long' : 'short', shotId: 'fixed-axle', profile: 'review', subs: 'both',
     recordings: join(channel, 'reference-takes'), quiet: true,
     out: join(dir, 'renders'), cache: join(root, '.folio', 'render-cache'),
   });
   const receipt = inspectBundle(bundle, {profile: 'review', narration: 'recorded', subtitleMode: 'both'});
   const file = join(bundle, 'film.mp4');
   const qc = verifyMovie(file, receipt);
-  const episode = json(join(bundle, 'project/episodes', video.id + '.json'));
+  const episode = json(join(bundle, 'project/episodes', episodeId + '.json'));
   const [shot] = episode.shots, [source] = episode.sources;
   const {shots, captions} = json(join(bundle, 'timeline.json'));
   if (!captions.length || captions.map(c => c.text).join(' ') !== shot.voice) {
@@ -79,7 +113,7 @@ This is a shot proof from “A wheel that prints its own ruler”, shot ${episod
 ${source.title} · ${source.locator}
 ${source.url}`);
   await save('script', shot.voice);
-  await save('visuals', 'Keep the axle fixed above the chalk mark. The teal arrow shows the turn. Orange marks the contact point and the final measurement in this sketch. The rendered proof uses grayscale.', {board: wheelSketch()});
+  await save('visuals', 'Keep the axle fixed above the chalk mark. The teal arrow shows the turn. Orange marks the contact point and the final measurement in this sketch. The original Folio proof uses grayscale.', {board: wheelSketch(wide)});
   await save('scenes', 'One continuous shot. Start wide enough to see the support and end close enough to read the distance.');
   await save('scene/' + scene.scene_id, shot.direction, {config: {
     identity: shot.heading, elements: scene.elements,
@@ -87,7 +121,7 @@ ${source.url}`);
   }});
   const cues = shots[0].actions.map(a => `${a.start.toFixed(2)} s · “${a.source.text}” · ${a.type} ${a.target || a.scale + '×'}`);
   await save('audio', ['Use the supplied synthetic voice take. Follow the measured words for the camera moves and the reveal.', ...cues].join('\n'));
-  await save('assembly', `Portrait shot proof · ${qc.width} × ${qc.height} · ${qc.fps} fps · ${qc.seconds.toFixed(2)} s. Captions appear in the picture and in the SRT and WebVTT files.`, {config: {
+  await save('assembly', `${wide ? 'Widescreen' : 'Portrait'} shot proof · ${qc.width} × ${qc.height} · ${qc.fps} fps · ${qc.seconds.toFixed(2)} s. Captions appear in the picture and in the SRT and WebVTT files.`, {config: {
     video: manifest.video_rel, captions: asset('captions.srt'), vtt: asset('captions.vtt'),
   }});
   await save('review', 'Watch the push toward the floor. Can you see the dot return before “0 cm” appears?', {}, 'draft');

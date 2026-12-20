@@ -62,6 +62,25 @@ test('resolved actions must belong to the selected shot and explicitly named cue
   assert.equal(existsSync(join(dir, 'no.mp4')), false);
 });
 
+test('external wheel motion requires finite, nonnegative shot timing before execution', t => {
+  const dir = workspace(t);
+  const timing = join(dir,'time.json'), source = join(dir,'motion.html');
+  const spec = {inputs:{composition:source, scene:join(example,'slider.py'), cues:timing},
+    settings:{executable:'missing-renderer'}, outputs:{video:'wheel.mp4'}};
+  writeFileSync(source,'<span>{{shot.motionStart}} {{shot.motion}}</span>');
+  const set = motion => writeFileSync(timing, JSON.stringify({fps:30,shots:[{frames:15,...motion}]}));
+  set({motionStart:0});
+  assert.match(adapter('hyperframes',spec,dir).stderr,/Missing shot timing/);
+  for (const kind of ['hyperframes','blender']) {
+    set({motionStart:-.5,motion:1});
+    assert.match(adapter(kind,spec,dir).stderr,/Invalid shot motionStart/);
+    set({motionStart:0,motion:'1'});
+    assert.match(adapter(kind,spec,dir).stderr,/Invalid shot motion/);
+    set({motionStart:0,motion:0});
+    assert.match(adapter(kind,spec,dir).stderr,/Cannot run missing-renderer/);
+  }
+});
+
 test('import samples a held source picture when the requested in-point falls between frames', t => {
   const dir = workspace(t), movie = join(dir, 'held.mkv'), plate = join(dir, 'plate.mp4');
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x48:r=1:d=1',
