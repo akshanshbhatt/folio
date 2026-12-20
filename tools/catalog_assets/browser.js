@@ -89,6 +89,29 @@ search.addEventListener("input", () => {
   state.page = 1;
   recollect();
 });
+search.setAttribute("aria-keyshortcuts", "Meta+K Control+K");
+search.title = "⌘ / Ctrl + K to search, ↓ to focus the first result, Enter to open it";
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+      event.altKey || event.shiftKey) return;
+  const modified = event.metaKey || event.ctrlKey;
+  if (modified && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    if (event.repeat) return;
+    search.focus();
+    search.select();
+    return;
+  }
+  if (event.target !== search) return;
+  const down = !modified && event.key === "ArrowDown";
+  if (!down && event.key !== "Enter") return;
+  const first = grid.querySelector("a.card");
+  if (!first) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (down) first.focus();
+  else first.click();
+});
 strand.addEventListener("change", () => {
   state.strand = strand.value;
   state.page = 1;

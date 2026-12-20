@@ -11,6 +11,8 @@ python3 tools/catalog.py --channel ./channels/starter --renders ./renders \
 
 Open `screening/index.html` in a browser. The catalog keeps each renderer bundle intact under `Films/<episode-id>/bundle/`. Sidecar and combined subtitle modes give the player a caption track. Burned captions are part of the video itself.
 
+In the library, press **⌘K** on Mac or **Ctrl+K** elsewhere to focus search and select your current query. Results update as you type. Press **↓** to focus the first visible film, then **Tab** to browse more. From the search box, **Enter**, **⌘Enter** or **Ctrl+Enter** opens the first visible film. These shortcuts ship with newly generated catalogs. Existing offline copies keep the script they were built with.
+
 | Option | Use |
 | --- | --- |
 | `--channel` | Select the original channel directory. |
