@@ -19,7 +19,9 @@ Studio and Review Desk use the amber and ivory artwork. The documentation uses t
 
 The [Studio camera illustration](src/studio-ui/camera.webp) is rendered from the [Blender source](tools/studio-camera.py) included in this repository. The raised nameplate uses the [Studio header artwork](assets/brand/folio-header.svg). The browser uses the finished image directly.
 
-The [Studio](docs/diagrams/studio.png) and [Review Desk](docs/diagrams/review-desk.png) screenshots show the sketch and rendered shot from the bundled [rolling-wheel demo](src/studio-demo.mjs).
+The [Studio](docs/diagrams/studio-storyboard.png) and [Review Desk](docs/diagrams/review-frame.png) screenshots show the sketch and rendered shot from the bundled [rolling-wheel demo](src/studio-demo.mjs). The [capture script](tools/docs-screenshots.mjs) supplies the example comments and monochrome header artwork.
+
+The [interview illustration](docs/diagrams/interview-edit.svg) uses the waveform of the [sample recording](examples/studio-session/material/interview.wav). The cut points and both knocks come from the [timed transcript](examples/studio-session/material/transcript.json) and the [sample edit](examples/studio-session/editorial/story.json).
 
 The interview example contains a fictional dialogue generated for this repository with eSpeak NG, two synthesized knocks and a measured transcript. The renderer example reuses the first second of this recording. Its HTML and Blender scenes are original examples. The rolling-wheel reference take is a new synthetic reading of the public starter script with Kokoro v1.0. No model weights ship with these recordings. [Interview source](examples/studio-session/material/make-recording.py) · [Voice fixture](docs/cue-direction.md)
 

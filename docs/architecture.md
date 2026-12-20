@@ -1,10 +1,14 @@
 # Folio architecture
 
-Folio is a local production workflow engine for video creators. Its value is continuity of creative control from an idea or recording to a finished release. A person can change the story, replace a take, work with a different artist or delegate a single stage to an agent. Those choices should survive the next render.
+Folio keeps the creative decisions behind a video in editable files. A person can change the story, replace a take, work with a different artist or delegate a single stage to an agent.
 
-![Production architecture from a creator and brand through human, agent and tool stages to an approved delivery](diagrams/production.svg)
+The [interview workflow](../examples/studio-session/workflow.json) gives the story editor a choice of passages. The supplied edit preserves two knocks during a pause in the conversation. The director's command turns that choice into both an edit list and a cover brief.
 
-The diagram shows responsibilities. Each production defines its own graph. A sound editor can start before the script is locked. A thumbnail designer can work from an approved brief while the cut is rendering. A producer can omit narration entirely.
+![A person or an optional agent selects the passage with both knocks. Local tools make the cut and cover. A person decides whether to approve the result.](diagrams/interview-edit.svg)
+
+In the [runnable example](../examples/studio-session/README.md), the story stage waits for a file. A person can write it or [ask an agent for a draft](subscriptions.md). Separate commands render the captioned picture and the cover from the same recording. A check compares the cut with the original sound. Delivery waits for a person to approve the reviewed revision.
+
+Each workflow defines its own dependencies. A sound editor can start before the script is locked. A thumbnail designer can work from an approved brief while the cut is rendering. A producer can omit narration entirely.
 
 ## What the first release did
 

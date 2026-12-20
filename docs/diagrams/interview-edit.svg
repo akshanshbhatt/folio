@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="880" height="470" viewBox="0 0 880 470" role="img" aria-labelledby="title description"
+     font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#f6f5ee">
+  <title id="title">The space after the knock</title>
+  <desc id="description">A person or an optional agent selects 1.40 to 8.52 seconds of an interview.
+    Two knocks at 5.23 and 6.01 seconds stay in the pause. Folio builds the cut, captions and cover
+    on the local machine. A person approves that revision before export.</desc>
+  <defs>
+    <!-- Source time runs from x=40 at 0 s to x=840 at 10 s. One bar per 25 ms,
+         height proportional to the square root of peak amplitude in interview.wav. -->
+    <path id="audio" d="M59 -5V5M61 -20V20M63 -24V24M65 -34V34M67 -38V38M69 -37V37M71 -32V32M73 -27V27M75 -20V20M77 -20V20M79 -20V20M81 -17V17M85 -13V13M87 -21V21M89 -24V24M91 -40V40M93 -43V43M95 -41V41M97 -39V39M99 -35V35M101 -31V31M103 -22V22M105 -14V14M107 -18V18M109 -18V18M111 -12V12M113 -14V14M115 -13V13M153 -15V15M155 -25V25M157 -40V40M159 -44V44M161 -42V42M163 -32V32M167 -14V14M169 -14V14M171 -19V19M173 -19V19M175 -35V35M177 -39V39M179 -34V34M181 -26V26M183 -23V23M185 -11V11M187 -12V12M189 -17V17M191 -23V23M193 -34V34M195 -31V31M197 -24V24M201 -19V19M203 -27V27M205 -18V18M207 -33V33M209 -37V37M211 -35V35M213 -30V30M215 -21V21M219 -13V13M221 -9V9M223 -8V8M225 -8V8M227 -15V15M229 -14V14M231 -35V35M233 -40V40M235 -36V36M237 -24V24M241 -13V13M243 -14V14M245 -12V12M249 -14V14M251 -21V21M253 -27V27M255 -39V39M257 -36V36M259 -35V35M261 -33V33M263 -28V28M265 -25V25M267 -24V24M269 -24V24M273 -18V18M275 -10V10M277 -7V7M301 -17V17M303 -23V23M305 -30V30M307 -41V41M309 -41V41M311 -31V31M313 -20V20M315 -27V27M317 -26V26M319 -37V37M321 -45V45M323 -36V36M325 -21V21M327 -21V21M329 -18V18M333 -15V15M335 -21V21M337 -38V38M339 -41V41M341 -29V29M343 -14V14M345 -14V14M347 -29V29M349 -40V40M351 -38V38M353 -14V14M355 -18V18M357 -18V18M359 -16V16M361 -17V17M363 -34V34M365 -46V46M367 -37V37M369 -33V33M371 -30V30M373 -25V25M375 -20V20M377 -27V27M379 -26V26M381 -33V33M383 -43V43M385 -42V42M387 -38V38M389 -32V32M391 -10V10M393 -12V12M395 -14V14M397 -14V14M399 -21V21M401 -30V30M403 -40V40M405 -40V40M407 -28V28M409 -15V15M411 -15V15M413 -26V26M415 -41V41M417 -36V36M419 -19V19M421 -19V19M423 -28V28M425 -34V34M427 -39V39M429 -40V40M431 -37V37M433 -31V31M435 -17V17M439 -18V18M441 -10V10M443 -7V7M459 -39V39M461 -32V32M463 -23V23M465 -17V17M467 -13V13M469 -10V10M471 -7V7M473 -5V5M475 -4V4M477 -3V3M479 -2V2M481 -2V2M521 -39V39M523 -32V32M525 -26V26M527 -18V18M529 -13V13M531 -10V10M533 -8V8M535 -6V6M537 -4V4M539 -3V3M541 -2V2M543 -2V2M609 -16V16M611 -18V18M613 -25V25M615 -34V34M617 -30V30M619 -22V22M623 -25V25M625 -17V17M627 -28V28M629 -38V38M631 -37V37M633 -20V20M635 -20V20M637 -18V18M639 -9V9M641 -14V14M643 -30V30M645 -38V38M647 -39V39M649 -37V37M651 -35V35M653 -30V30M655 -25V25M657 -21V21M659 -14V14M661 -14V14M663 -29V29M665 -39V39M667 -41V41M669 -24V24M671 -28V28M673 -33V33M675 -39V39M677 -38V38M679 -27V27M681 -25V25M683 -20V20M685 -19V19M687 -31V31M689 -36V36M691 -40V40M693 -38V38M695 -35V35M697 -32V32M699 -22V22M701 -22V22M703 -22V22M705 -19V19M707 -20V20M709 -27V27M711 -26V26M713 -34V34M715 -42V42M717 -41V41M719 -38V38M721 -33V33M753 -17V17M755 -23V23M757 -33V33M759 -42V42M761 -46V46M763 -42V42M765 -39V39M767 -30V30M771 -14V14M773 -14V14M775 -20V20M777 -20V20M779 -27V27M781 -24V24M783 -30V30M785 -35V35M787 -32V32M789 -20V20M791 -27V27M793 -26V26M795 -30V30M797 -38V38M799 -44V44M801 -42V42M803 -38V38M805 -33V33M807 -28V28M809 -19V19M811 -10V10M813 -12V12M815 -14V14M817 -13V13"/>
+    <clipPath id="edit"><rect x="152" y="-52" width="569.2" height="104"/></clipPath>
+    <clipPath id="knocks"><rect x="456" y="-52" width="100" height="104"/></clipPath>
+    <pattern id="ticks" x="40" y="0" width="80" height="16" patternUnits="userSpaceOnUse">
+      <path stroke="#81818d" d="M.5 16V3M20.5 16v-5m20 5v-5m20 5v-5"/>
+    </pattern>
+    <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
+      <path stroke="#76758a" stroke-width="1.5" d="M1 0V5"/>
+    </pattern>
+    <g id="arrow" fill="none" stroke="#9999a5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 0H84m-9-8 10 8-10 8"/>
+    </g>
+  </defs>
+  <style>
+    @media (max-width: 560px) {
+      .roles { font-size: 31px }
+      .actions { font-size: 23px }
+      .markers, .duration { font-size: 22px }
+    }
+  </style>
+  <rect width="880" height="470" rx="16" fill="#191922"/>
+  <text x="38" y="56" font-size="37" font-family="Georgia, 'Times New Roman', serif" letter-spacing="-.8">The space after the knock</text>
+  <text class="duration" x="840" y="53" text-anchor="end" font-size="17" fill="#d2c5fc" font-family="Menlo, monospace">7.12 s selected</text>
+
+  <!-- The listening interval between the guest's two lines. -->
+  <g class="markers" font-size="17" font-weight="500" fill="#ffcf79">
+    <text x="152" y="100">In · 1.40 s</text>
+    <text x="721" y="100" text-anchor="end">Out · 8.52 s</text>
+    <text x="490" y="100" text-anchor="middle">Two knocks</text>
+    <path d="M459 144V111H521V144" stroke="#ffcf79" stroke-width="1.5" fill="none"/>
+    <path d="M454 140h10l-5 6zm62 0h10l-5 6z"/>
+  </g>
+  <g transform="translate(0 172)">
+    <rect x="152" y="-61" width="569.2" height="119" fill="#c1acff" opacity=".08"/>
+    <path d="M40 0H840" stroke="#76758a"/>
+    <g stroke-width="1.6" stroke-linecap="round">
+      <use xlink:href="#audio" stroke="#666675"/>
+      <use xlink:href="#audio" clip-path="url(#edit)" stroke="#c1acff"/>
+      <use xlink:href="#audio" clip-path="url(#knocks)" stroke="#ffcf79"/>
+    </g>
+    <path d="M152-61V58H721.2V-61" fill="none" stroke="#ffcf79" stroke-width="2"/>
+    <path d="M152-61h13l-13 13zm569.2 0h-13l13 13z" fill="#ffcf79"/>
+  </g>
+  <path d="M40 246H840" stroke="#51515e"/>
+  <rect x="40" y="230" width="801" height="16" fill="url(#ticks)"/>
+
+  <!-- Pencil and marked transcript. -->
+  <g transform="translate(157 318)" stroke="#191922" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="-46" y="-34" width="68" height="74" rx="4" transform="rotate(-9)" fill="url(#hatch)" stroke="#9594a8"/>
+    <rect x="-37" y="-40" width="68" height="81" rx="4" fill="#f6f5ee"/>
+    <path d="M-24-24H-3m-21 12H17M-24-3H14m-38 29H6"/>
+    <path d="M-27 4H17v13h-44z" fill="#c1acff" stroke="none"/>
+    <path d="M-24 10H8"/>
+    <g transform="translate(19 23) rotate(34)">
+      <path d="M0 6-7-11V-67Q-7-71-3-71H3Q7-71 7-67V-11Z" fill="#ffcf79"/>
+      <path d="M-7-61H7M-6-11H6L0 6Z" fill="#f6f5ee"/>
+      <path d="M0 6-2 0H2Z" fill="#191922"/>
+    </g>
+  </g>
+  <use xlink:href="#arrow" x="256" y="319"/>
+  <!-- Picture, cover and caption tracks. -->
+  <g transform="translate(440 318)" stroke-width="2.5" stroke="#191922" stroke-linejoin="round">
+    <rect x="-43" y="-33" width="95" height="67" rx="5" transform="rotate(10)" fill="url(#hatch)" stroke="#9594a8"/>
+    <rect x="-56" y="-37" width="101" height="75" rx="6" fill="#f6f5ee"/>
+    <rect x="-48" y="-29" width="85" height="45" rx="2" fill="#c1acff"/>
+    <path d="M-13-18 6-6-13 5Z" fill="#191922"/>
+    <path stroke-linecap="round" d="M-46 27H-18m7 0H17m7 0H35"/>
+    <rect x="8" y="1" width="54" height="37" rx="4" fill="#ffcf79"/>
+    <path d="M14 20h42m-36-5v10m5-15v20m5-13v6m12-9v12m5-10v8" stroke-width="2"/>
+  </g>
+  <use xlink:href="#arrow" x="540" y="319"/>
+  <!-- An approval belongs to the selected cut. -->
+  <g transform="translate(723 318)" stroke-width="2.5" stroke="#191922" stroke-linejoin="round">
+    <path d="M-48 30V-23Q-48-28-43-28H-15L-5-18H39Q44-18 44-13V30Z" fill="#c1acff"/>
+    <rect x="-26" y="-31" width="60" height="55" rx="3" transform="rotate(8)" fill="#f6f5ee"/>
+    <path d="M-46 37-53-5Q-54-10-49-10H49Q54-10 53-5L46 37Z" fill="#f6f5ee"/>
+    <path d="M-38 5H-17M-38 13H-25"/>
+    <circle cx="26" cy="4" r="28" fill="#ffcf79"/>
+    <path d="M13 5l9 9L40-6" fill="none" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <g text-anchor="middle" transform="translate(0 15)">
+    <g class="roles" font-size="25" font-weight="bold" letter-spacing="-.65">
+      <text x="157" y="394">You or an agent</text>
+      <text x="440" y="394">Local tools</text>
+      <text x="723" y="394">You</text>
+    </g>
+    <g class="actions" font-size="19" fill="#c0bfcd">
+      <text x="157" y="422">Select the passage</text>
+      <text x="440" y="422">Build the cut and cover</text>
+      <text x="723" y="422">Approve this version</text>
+    </g>
+  </g>
+</svg>

@@ -15,7 +15,9 @@ Open **One turn, zero distance**. Look at the topic, script, visual sketch, fixe
 
 The Short has a delivery target of 1080 × 1920. Its review proxy is 720 × 1280 at 30 fps. The native pipeline verifies the encoded movie, checks audio and picture durations, burns captions and writes SRT and WebVTT sidecars. The demo checks the three caption cues against the supplied script. Listen for timing and read the captions on the actual picture before signing off.
 
-To exercise automatic pickup, run the following in another terminal from the same checkout. The command is written for a POSIX shell. It runs the bundled [single-purpose adapter](../examples/studio/hold.mjs) once. It uses the current shot's packaged code and assets. Use it only with your trusted demo.
+### Run the demo worker
+
+Run the following in another terminal from the same checkout. If you already submitted the note in the [README demo](../README.md#local-setup), skip to step 3. The command runs the bundled [single-purpose adapter](../examples/studio/hold.mjs) once using the current shot's packaged code and assets. Use a POSIX shell and only run it with your trusted demo.
 
 ```sh
 node src/cli.mjs studio worker .folio/studio-demo rolling-wheel --once \
@@ -301,7 +303,7 @@ Both **Assembly** and `studio render` compile the latest saved production record
 
 ### First render from a trusted channel
 
-This independent example uses a fresh project, the starter episode as a template and the one shot with a bundled timed take. It selects a single shot and changes its final hold to 1.8 seconds. Run from the checkout with the [local prerequisites](../README.md#try-a-production).
+This independent example uses a fresh project, the starter episode as a template and the one shot with a bundled timed take. It selects a single shot and changes its final hold to 1.8 seconds. Run from the checkout with the [local prerequisites](../README.md#local-setup).
 
 ```sh
 T=$(mktemp -d)

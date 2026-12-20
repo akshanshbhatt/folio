@@ -2,7 +2,7 @@
 
 Review a local video in the browser, mark the picture or sound, and hand the saved notes to an editor. Folio keeps each round with its original cut. After a revision, you can jump to the same scene on the new cut, read the editor’s reply and approve or reopen each note.
 
-![Review Desk showing a pin beside the wheel’s final measurement on frame 397 and a draft request to hold the ending one second longer](diagrams/review-desk.png)
+![Folio Review Desk with a pin beside the 0 cm reading on frame 397 and a draft request to hold the ending one second longer](diagrams/review-frame.png)
 
 For a [Studio](studio.md) video, choose **Final review → Open Review Desk**. The desk runs on Studio’s port and uses the video ID as its project ID. Studio keeps the shared registry in `<studio-folder>/.folio/review` and each video’s review files in `<studio-folder>/videos/<id>/review/`. Pass the registry path to standalone review commands with [`--store`](studio.md#review-worker-contract).
 

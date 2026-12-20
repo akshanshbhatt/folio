@@ -40,6 +40,16 @@ demo=$(mktemp -d) &&
 
 Finish or cancel queued work before removing the project. Jobs can outlive the server. Inspect any unfamiliar channel, source bundle or workflow command before running it. These can execute code with your permissions.
 
+## Documentation visuals
+
+Keep the README focused on one working path. Put longer procedures and technical diagrams in the relevant guide. For a new illustration, start with a decision the reader can make. In the [interview example](docs/diagrams/interview-edit.svg), you can see what cutting the pause would remove and who approves the result.
+
+- Use an editable, self-contained SVG with a clear reading order. Label the important details directly. Check numbers against the example, give the image useful alt text and explain the takeaway in the surrounding prose.
+- Use the [Viewfinder originals](assets/brand/) for Folio. Use amber and ivory in the product, ink or ivory in documentation. When the identity changes, check browser tabs, empty states, generated catalogs, both READMEs and the pixels in screenshots.
+- Check the rendered page in light and dark themes at a phone width and at GitHub’s reading width (about 820 px). Look for clipped labels, illegible text and stale artwork. Give replacement images new descriptive paths when the branding changes, update all references and remove unused copies.
+
+Run `node tools/docs-screenshots.mjs` to preview both screenshots in a temporary folder. It uses the bundled demo, the local browser and a disposable Studio project. Only that browser session gets the monochrome artwork. To refresh the checked-in images, run `node tools/docs-screenshots.mjs docs/diagrams`, inspect both PNGs and run `node --test tests/documentation.test.mjs`.
+
 ## Share a reproducible change
 
 - For a bug, include the smallest example that reproduces it, the command or UI steps, and the expected and observed results. Add a regression test when practical. Use temporary directories for mutable test data.
