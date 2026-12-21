@@ -9,7 +9,7 @@ import {inspectSeries} from '../src/series.mjs';
 test('README links and shared documentation images resolve in a local checkout', () => {
   for (const page of ['README.md', 'docs/README.md', 'docs/architecture.md',
     'docs/production.md', 'docs/renderer-comparison.md', 'docs/renderers.md', 'docs/studio.md',
-    'docs/interactive-review.md', 'CONTRIBUTING.md', 'NOTICE.md']) {
+    'docs/interactive-review.md', 'docs/agent-handoff.md', 'docs/studio-roadmap.md', 'CONTRIBUTING.md', 'NOTICE.md']) {
     const source = readFileSync(join(ROOT, page), 'utf8');
     for (const [, target] of source.matchAll(/(?:\]\(|src(?:set)?=")([^")\s#]+)/g)) {
       if (/^https?:/.test(target)) continue;

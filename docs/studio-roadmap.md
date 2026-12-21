@@ -19,6 +19,8 @@ The [local Studio walkthrough](studio.md) starts with one real, captioned wheel 
 
 The [project queue](studio.md#set-priorities-and-reorder-jobs) runs one browser render or delivery at a time across all videos. Drag waiting jobs within or between the High, Normal and Low priority groups, or use the priority selector and arrow buttons. You can also pause, resume or cancel work before the final save. The local process can keep working through a server restart. Losing that process or restarting the machine requires checking the latest files and explicitly retrying unfinished work. Resuming from a saved checkpoint after a machine restart remains future work.
 
+The [automatic review handoff proposal](agent-handoff.md) describes one-time agent connections, producer selection per scene and recovery when a revision stalls.
+
 ## Build from the current tools
 
 1. **Trace an editorial revision across tools.** The [native renderer](studio.md#render-from-saved-stages) reads specific saved fields when invoked. Studio can snapshot a completed text output from a [workflow graph](workflows.md). Connect that graph, the [series asset library](series/README.md) and the [sound mixer](sound-mix.md) so a change to one spoken line identifies its take, captions, animation cues and affected scenes. Rebuild only the affected outputs. Keep old versions available.
