@@ -82,7 +82,7 @@ export async function startStudioServer(folder, port = 8766, options = {}) {
     },
   };
   const result = await startReviewServer({storeDir, port, studio});
-  const access = remoteAccess(result.port, remote => createReviewServer({storeDir,studio,remote}).server);
+  const access = remoteAccess(result.port, remote => createReviewServer({storeDir,studio,remote}).server, root, options.pairingDir);
   studio.access = access;
   result.server.once('close', () => { access.close(); jobs.close(); });
   if (options.tailscale) {

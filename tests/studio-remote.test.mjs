@@ -17,10 +17,12 @@ function fixture(t) {
 
 test('only a running Tailscale device with the assigned interface can host', () => {
   const host = '100.64.1.1', peer = '100.127.254.4';
-  const status = {BackendState:'Running', Self:{Online:true,TailscaleIPs:[host,'::1']},
-    Peer:{first:{TailscaleIPs:[peer,'192.168.0.2'],AllowedIPs:['0.0.0.0/0']}}};
+  const status = {BackendState:'Running', Self:{Online:true,ID:'host',HostName:'Desktop',TailscaleIPs:[host,'::1']},
+    Peer:{first:{ID:'peer',HostName:'Laptop',TailscaleIPs:[peer,'192.168.0.2'],AllowedIPs:['0.0.0.0/0']}}};
   const network = {utun:[{address:host}]};
-  assert.deepEqual(tailnet(status,network),{host,peers:new Set([host,peer])});
+  assert.deepEqual(tailnet(status,network),{host,peers:new Map([
+    [host,{id:'host',name:'Desktop'}],[peer,{id:'peer',name:'Laptop'}],
+  ])});
   assert.throws(()=>tailnet(status,{}),/Connect Tailscale/);
   assert.throws(()=>tailnet({...status,BackendState:'Stopped'},network),/Connect Tailscale/);
   for (const address of ['0.0.0.0','127.0.0.1','192.168.1.2','100.63.1.1','100.128.1.1','::']) {
@@ -65,7 +67,7 @@ test('pairing codes rotate, expire, lock after eight failures and grant one addr
   auth.logout(req,res);
   assert.equal(auth.authorized(req),false);
   pair();
-  auth.revoke();
+  auth.revoke(auth.status(true).pairings[0].id);
   assert.equal(auth.authorized(req),false);
 });
 
@@ -78,7 +80,7 @@ test('local Studio stays local without the setting and protects pairing details'
   const get = headers=>fetch(new URL('/api/remote',url),{headers});
   assert.equal((await get({})).status,403);
   assert.equal((await get({'X-Folio-Token':token,'x-forwarded-for':'192.168.0.2'})).status,403);
-  assert.deepEqual(await (await get({'X-Folio-Token':token})).json(),remote);
+  assert.deepEqual(await (await get({'X-Folio-Token':token})).json(),{...remote,pairings:[]});
   const action = new URL('/api/studio',url);
   const body = JSON.stringify({action:'remote-access',operation:'enable'});
   assert.equal((await fetch(action,{method:'POST',body})).status,403);

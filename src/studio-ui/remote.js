@@ -22,14 +22,34 @@ function copyControl(input, notice) {
   };
 }
 
+function browserRow(browser, revoke) {
+  const row = document.createElement('li');
+  row.className = 'remote-browser';
+  const details = document.createElement('div');
+  const name = document.createElement('bdi');
+  name.textContent = browser.name;
+  const duration = document.createElement('span');
+  duration.textContent = browser.remembered ? 'Until revoked' : '24 hours';
+  const info = document.createElement('div');
+  const date = new Date(browser.createdAt).toLocaleString([], {dateStyle:'medium',timeStyle:'medium'});
+  info.textContent = browser.address + ' · Paired ' + date;
+  details.append(name,duration,info);
+  const button = document.createElement('button');
+  button.textContent = 'Revoke';
+  button.setAttribute('aria-label','Revoke ' + browser.name + ' paired ' + date);
+  button.onclick = () => revoke(browser.id,button);
+  row.append(details,button);
+  return row;
+}
+
 export function mountRemote({button, dialog, modal, change, refresh, remote, clean, notice}) {
   button.hidden = !remote;
   if (!remote) return;
   const header = state => {
     button.classList.toggle('connected',state.enabled);
     // Keep the header state without retaining the one-time code after close.
-    const {local, enabled, devices, url} = state;
-    remote = {local, enabled, devices, url};
+    const {local, enabled, devices, url, remembered} = state;
+    remote = {local, enabled, devices, url, remembered};
     const label = state.local ? 'Tailscale on' : 'Connected';
     button.setAttribute('aria-description',state.enabled ? label : 'This computer only');
     button.title = state.enabled ? 'Remote access · ' + label : 'Remote access';
@@ -41,8 +61,10 @@ export function mountRemote({button, dialog, modal, change, refresh, remote, cle
       dialog('Remote access', `<section id="remotePanel">
         <div id="remoteStatus" class="connected">Connected over Tailscale</div>
         <p>Changes you save here go directly to the host computer. It runs the jobs you queue, even after you disconnect.</p>
-        <p class="tip">This session lasts up to 24 hours. You’ll need a new code to pair again.</p>
-        <div class="actions"><button id="remoteDisconnect">Disconnect this browser</button></div>
+        <p class="tip">${remote.remembered
+          ? 'This browser stays paired until revoked. Forgetting it or clearing site data means you’ll need a new code.'
+          : 'This session lasts up to 24 hours. You’ll need a new code to pair again.'}</p>
+        <div class="actions"><button id="remoteDisconnect">${remote.remembered ? 'Forget this browser' : 'Disconnect this browser'}</button></div>
       </section>`);
       const disconnect = modal.querySelector('#remoteDisconnect');
       disconnect.onclick = async () => {
@@ -61,33 +83,42 @@ export function mountRemote({button, dialog, modal, change, refresh, remote, cle
     }
 
     dialog('Remote access', `<section id="remotePanel">
-      <div id="remoteStatus" role="status"></div>
+      <div id="remoteStatus" role="status" tabindex="-1"></div>
       <div id="remoteOff">
         <p>Open this project in another browser over Tailscale. Paired browsers can watch cuts, edit the project, send reviews and run jobs on this computer.</p>
-        <p class="tip">Keep this computer awake and Studio running. Stopping Studio ends remote access.</p>
+        <p class="tip" id="remoteOffTip"></p>
         <div class="actions"><button class="primary" id="remoteEnable">Enable Tailscale</button></div>
       </div>
       <div id="remoteOn" hidden>
-        <p>Connect your other device to Tailscale, then open this address in its browser.</p>
+        <p>Connect the other device to Tailscale and open this address.</p>
         ${field('remoteUrl','Studio address')}
         <div id="remotePair">${field('remoteCode','One-time pairing code')}</div>
         <p class="tip" id="remoteExpiry"></p>
-        <p class="tip">Pair only browsers you trust with full project access. Turning this off disconnects every paired browser.</p>
+        <div id="remoteDuration" hidden>
+          <label><input id="remoteRemember" type="checkbox" aria-describedby="remoteDurationTip">Keep paired until revoked</label>
+          <p class="tip" id="remoteDurationTip">The default is 24 hours. Changing this issues a new code.</p>
+        </div>
+        <p class="tip" id="remoteOnTip"></p>
         <div class="actions">
           <button id="remoteNewCode">${icon('refresh')}New code</button>
           <button id="remoteDisable">Turn off</button>
         </div>
       </div>
+      <section id="remoteBrowsers" hidden>
+        <h3>Paired browsers</h3>
+        <ul></ul>
+      </section>
       <p class="remote-error" role="alert" hidden></p>
     </section>`);
     const panel = modal.querySelector('#remotePanel');
     const get = id => panel.querySelector('#' + id);
     const error = panel.querySelector('.remote-error');
     const address = get('remoteUrl'), code = get('remoteCode');
+    const remember = get('remoteRemember'), browsers = get('remoteBrowsers');
     copyControl(address, notice);
     copyControl(code, notice);
 
-    let busy = false, reading = false, version = 0;
+    let busy = false, reading = false, version = 0, previousRows;
     const visible = () => modal.open && panel.isConnected;
     function update(state) {
       const active = state.enabled;
@@ -100,23 +131,45 @@ export function mountRemote({button, dialog, modal, change, refresh, remote, cle
       if (address.value !== state.url) address.value = state.url || '';
       if (code.value !== state.code) code.value = state.code || '';
       get('remotePair').hidden = !code.value;
+      get('remoteDuration').hidden = !state.pairings;
+      remember.checked = remember.defaultChecked = Boolean(code.value && state.remember);
       const expiry = new Date(state.expiresAt);
       get('remoteExpiry').textContent = code.value
-        ? 'Expires at ' + expiry.toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'}) + '. A new code replaces this one.'
+        ? 'Code expires at ' + expiry.toLocaleTimeString() + '. A new code replaces this one.'
         : 'Choose New code to pair another browser.';
+      const pairings = state.pairings || [];
+      const persistent = pairings.some(item => item.remembered);
+      get('remoteOffTip').textContent = persistent
+        ? 'Enabling Tailscale restores access for the remembered browsers below.'
+        : 'Keep this computer awake and Studio running. Stopping Studio ends remote access.';
+      get('remoteOnTip').textContent = 'Pair only browsers you trust with full project access. ' + (persistent
+        ? 'Turning this off pauses access for remembered browsers.'
+        : 'Turning this off disconnects every paired browser.');
+      // Keep focus on the same button during routine status checks.
+      const rows = JSON.stringify(pairings);
+      if (rows !== previousRows) {
+        previousRows = rows;
+        browsers.hidden = !pairings.length;
+        const revoke = (id,control) => sync('revoke',control,{id});
+        browsers.querySelector('ul').replaceChildren(...pairings.map(item => browserRow(item,revoke)));
+      }
     }
-    async function sync(operation, control) {
+    async function sync(operation, control, options) {
       if (busy || !visible() || (!operation && reading)) return;
       const ticket = ++version;
       // A status read can finish after a newer request to change access.
-      const controls = panel.querySelectorAll('.actions button');
+      const controls = panel.querySelectorAll('.actions button, .remote-browser button, #remoteRemember, #remotePair button');
       if (operation) {
         busy = true;
         error.hidden = true;
         for (const item of controls) item.disabled = true;
+        if (operation === 'pair') {
+          code.value = '';
+          get('remoteExpiry').textContent = 'Creating a new code…';
+        }
       } else reading = true;
       try {
-        const state = operation ? await change({action:'remote-access',operation}) : await refresh();
+        const state = operation ? await change({action:'remote-access',operation,...options}) : await refresh();
         if (ticket !== version || button.onclick !== openRemote) return;
         // The host may dismiss the dialog while Tailscale is starting.
         if (!visible() && (!operation || modal.querySelector('#remotePanel'))) return;
@@ -133,18 +186,26 @@ export function mountRemote({button, dialog, modal, change, refresh, remote, cle
         error.dataset.kind = operation ? 'change' : 'read';
         error.textContent = err.message;
         error.hidden = false;
+        if (operation === 'pair') {
+          remember.checked = remember.defaultChecked;
+          get('remotePair').hidden = true;
+          get('remoteExpiry').textContent = '';
+        }
       } finally {
         if (operation) {
           busy = false;
           for (const item of controls) item.disabled = false;
-          const focus = remote.enabled ? code : get('remoteEnable');
+          const focus = operation === 'revoke' ? get('remoteStatus')
+            : control === remember ? remember : remote.enabled ? code : get('remoteEnable');
           if (visible()) (error.hidden ? focus : control).focus();
         } else reading = false;
       }
     }
     get('remoteEnable').onclick = e => sync('enable',e.currentTarget);
     get('remoteDisable').onclick = e => sync('disable',e.currentTarget);
-    get('remoteNewCode').onclick = e => sync('pair',e.currentTarget);
+    const issueCode = e => sync('pair',e.currentTarget,{remember:remember.checked});
+    get('remoteNewCode').onclick = issueCode;
+    remember.onchange = issueCode;
     update(remote);
     sync();
     const timer = setInterval(() => {

@@ -90,10 +90,18 @@ Work from another device while your project and render queue stay on the host. T
 
 1. Connect both devices to Tailscale. On the host, check that [`tailscale status`](https://tailscale.com/docs/reference/tailscale-cli) works in the terminal that starts Studio. Keep the host awake and Studio running.
 2. Open your project on the host with `folio studio serve DIR --open`. In the top bar, choose **Remote access** (the devices icon beside the keyboard), then **Enable Tailscale**.
-3. Open the displayed **Studio address** in the other device’s browser. Enter the one-time code and choose **Connect to Studio**. Bookmark the address. The code expires after ten minutes, one use or eight incorrect attempts.
-4. Try the [wheel demo](#try-a-real-revision). Edit the topic on the second device and save. In the idle host tab the new text should appear within a few seconds. Under **Final review**, open Review Desk, seek to the ending, pin the wheel and submit a note. The host can pick it up in the same review round.
+3. Choose how long to pair the next browser. Leave the box empty for up to **24 hours**. For your own travel laptop, check **Keep paired until revoked**. Changing the option replaces the one-time code immediately.
+4. On the laptop, open the displayed **Studio address** in your usual browser profile. Enter the new code and choose **Connect to Studio**. The code expires after ten minutes, one use or eight incorrect attempts. The next pairing defaults to 24 hours again.
 
-**Before you travel**, try pairing on the device you’ll take with you. A session lasts up to 24 hours. For another browser or an expired session, choose **New code** on the host. Keep a way to reach that screen while away. **Disconnect this browser** signs out just that browser. **Turn off** on the host disconnects everyone. Stopping Studio also ends access. Disconnecting leaves queued and running jobs in place.
+<img src="diagrams/remember-browser.png" width="482" alt="Keep paired until revoked checked in Remote access. This issues a new one-time code.">
+
+**Before you travel**, bookmark the address, close the browser and reopen it. On the host, the laptop should appear under **Paired browsers** with **Until revoked**. Try the [wheel demo](#try-a-real-revision) and save a topic edit on the laptop. The new text should appear in the idle host tab within a few seconds.
+
+- **Revoke** removes an individual browser on the host, even with Tailscale access turned off. Check the device, browser and pairing time to distinguish profiles. You can also choose **Forget this browser** on a remembered device or **Disconnect this browser** on a temporary one.
+- **Turn off** disconnects everyone and ends temporary sessions. Remembered browsers can reconnect when you enable access on the same host, project folder and port. Stopping Studio has the same effect. Disconnecting leaves queued and running jobs in place.
+- Folio sets no time limit on remembered access. Use a regular window and retain site data. Folio renews the browser cookie during use. [Browsers can expire or remove cookies](https://developer.chrome.com/blog/cookie-max-age-expires), including after a long absence. A missing cookie, changed Tailscale device identity or address, or a different browser profile requires another code. Revoke any unused entries on the host.
+
+If you paired with an earlier version of Studio, restart it, check **Keep paired until revoked** and pair once more. Existing temporary sessions stay temporary.
 
 **Who can edit?** Pair only trusted devices. A paired browser can read project data including paths, stream and download available files, edit stages, submit reviews and run jobs on the host. A running review worker may act on submitted notes. There is no viewer-only role. Only the local browser can issue codes or manage access.
 
@@ -101,7 +109,7 @@ Work from another device while your project and render queue stay on the host. T
 
 **Connection details.** Studio uses HTTP over [Tailscale’s encrypted connection](https://tailscale.com/docs/concepts/tailscale-encryption). Browsers may show an HTTP warning or require manual copying. Use the exact address shown. Studio needs a directly assigned [Tailscale IPv4 address](https://tailscale.com/docs/concepts/tailscale-ip-addresses) and a visible peer. Allow the chosen TCP port (default 8766) between these devices in your Tailscale policy and host firewall. Keep the port private. Avoid port forwarding, public proxies and untrusted services on the same address. Studio periodically rechecks Tailscale status and disables access if the check fails or the address changes.
 
-To start with remote access enabled for this run, use `folio studio serve DIR --tailscale --open`. The terminal prints both addresses. Get the code from **Remote access** in local Studio. Restarting requires a fresh pairing. The standalone `npm run review` server stays local.
+To start with remote access enabled for this run, use `folio studio serve DIR --tailscale --open`. The terminal prints both addresses. Get the code from **Remote access** in local Studio. For remembered browsers, reuse the same port on restart. Avoid `--port 0`, which picks a free port each time. The standalone `npm run review` server stays local.
 
 ## Working in Studio
 

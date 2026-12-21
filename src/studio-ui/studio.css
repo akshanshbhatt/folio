@@ -256,6 +256,19 @@ dialog code { margin-top:5px }
 #remoteUrl { resize:none; min-height:0; word-break:break-all }
 #remotePanel .remote-field button { padding:7px 12px; align-self:center; min-height:41px }
 #remotePanel #remoteCode { color:var(--amber); font-weight:650; letter-spacing:.05em }
+#remoteDuration { margin:16px 0 }
+#remoteDuration label { display:flex; align-items:center; gap:9px; cursor:pointer; font-size:14px; color:var(--text) }
+#remoteRemember { width:16px; height:16px; padding:0; flex:none; accent-color:var(--amber) }
+#remoteRemember:focus-visible { outline:2px solid var(--amber); outline-offset:3px }
+#remotePanel #remoteDurationTip { margin:4px 0 0 25px }
+#remoteBrowsers { margin-top:20px; padding-top:18px; border-top:1px solid var(--line) }
+#remoteBrowsers ul { list-style:none; margin:4px 0 0; padding:0 }
+.remote-browser { display:flex; justify-content:space-between; align-items:center; gap:12px; padding-top:12px }
+.remote-browser + .remote-browser { border-top:1px solid var(--line); margin-top:12px }
+.remote-browser>div { font-size:13px; color:var(--muted); overflow-wrap:anywhere }
+.remote-browser bdi { font-size:14px; color:var(--text); font-weight:600 }
+.remote-browser span { display:inline-block; margin-left:8px; color:var(--secondary) }
+.remote-browser button { flex:none; color:var(--warn) }
 #remotePanel .remote-error { color:var(--warn); overflow-wrap:anywhere }
 #remoteDisable { margin-left:auto }
 #copy { margin:16px 0 }

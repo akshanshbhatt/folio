@@ -2,6 +2,16 @@ const form = document.querySelector('form');
 const code = document.querySelector('#code');
 const button = document.querySelector('button');
 const error = form.querySelector('[role=alert]');
+// A link from another site can arrive without a SameSite=Strict cookie.
+// Check again from Studio's origin before asking for a second pairing.
+fetch('/api/studio/revision',{cache:'no-store'}).then(response => {
+  if (!response.ok || button.disabled || code.value) return;
+  // Force a document navigation even for a link with a tab fragment.
+  const target = location.href;
+  if (location.hash) history.replaceState(null,'','/studio/?pairing');
+  location.replace(target);
+}).catch(() => { /* Keep the code form usable after a network interruption. */ });
+
 form.onsubmit = async event => {
   event.preventDefault();
   if (button.disabled) return;

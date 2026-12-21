@@ -48,11 +48,23 @@ try {
   await page.getByLabel('Storyboard').waitFor();
   await capture('studio-storyboard.png');
 
-  // Show the local default. Never enable network access or capture a pairing code.
+  // Show the local default. The optional duration control uses only the disposable demo.
   await page.locator('#remoteAccess').click();
   await page.locator('#remoteEnable').waitFor();
   await page.mouse.move(0,0);
   await page.locator('#modal').screenshot({path:join(output,'remote-access.png'),animations:'disabled'});
+  if (process.env.FOLIO_TAILSCALE_TEST === '1') {
+    await page.locator('#remoteEnable').click();
+    await page.locator('#remoteRemember').check();
+    await page.waitForSelector('#remoteRemember:enabled:checked');
+    await page.mouse.move(0,0);
+    // Crop to the choice itself. Never capture an address or a one-time code.
+    const duration = page.locator('#remoteDuration');
+    await duration.evaluate(el => { el.style.padding = '16px'; el.style.background = '#191a1e'; });
+    await duration.screenshot({path:join(output,'remember-browser.png'),animations:'disabled'});
+    await page.locator('#remoteDisable').click();
+    await page.locator('#remoteEnable').waitFor();
+  }
   await page.keyboard.press('Escape');
 
   await page.setViewportSize({width:1120, height:850});

@@ -162,19 +162,23 @@ async function authorize(remote, req, res, url) {
     sendJson(res,200,{paired:true});
     return false;
   }
-  if (auth.authorized(req)) {
-    if (req.method === 'POST' && url.pathname === '/api/remote/logout') {
-      auth.logout(req,res);
-      sendJson(res,200,{paired:false});
-      return false;
-    }
-    return true;
+  if (req.method === 'POST' && url.pathname === '/api/remote/logout' && auth.authorized(req)) {
+    auth.logout(req,res);
+    sendJson(res,200,{paired:false});
+    return false;
   }
+  // Same-origin subrequests can include a Strict cookie that was withheld
+  // from the initial navigation. Serve the pairing assets in either case.
+  if (req.method === 'GET' && ['/pair.js','/pair.css'].includes(url.pathname)) {
+    sendFile(req,res,join(ROOT,'src','studio-ui',url.pathname.slice(1)));
+    return false;
+  }
+  const session = auth.accept(req,res);
+  if (session) return session;
   if (req.method === 'GET' && ['/favicon.svg','/brand/folio-header.svg'].includes(url.pathname)) return true;
   const pages = ['/', '/review', '/studio', '/studio/', '/studio/index.html'];
-  const assets = {'/pair.js':'pair.js','/pair.css':'pair.css'};
-  if (req.method === 'GET' && (pages.includes(url.pathname) || Object.hasOwn(assets,url.pathname))) {
-    sendFile(req,res,join(ROOT,'src','studio-ui',assets[url.pathname] ?? 'pair.html'));
+  if (req.method === 'GET' && pages.includes(url.pathname)) {
+    sendFile(req,res,join(ROOT,'src','studio-ui','pair.html'));
   } else sendJson(res,401,{error:'Pair this browser in Studio to continue.'},req.method === 'HEAD');
   return false;
 }
@@ -200,7 +204,8 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
       }
       const url = new URL(req.url || '/', `http://${host}`);
       if (url.origin !== 'http://' + host) throw new ReviewError('Invalid request origin.',403);
-      if (remote && !await authorize(remote,req,res,url)) return;
+      const session = remote && await authorize(remote,req,res,url);
+      if (remote && !session) return;
       const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
       const isHead = req.method === 'HEAD';
       const written = result => {
@@ -220,7 +225,7 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
             if (remote) {
               throw new ReviewError('Manage access from local Studio.',403);
             }
-            return sendJson(res,200,await studio.access.change(body.operation));
+            return sendJson(res,200,await studio.access.change(body.operation,body));
           }
           return written(await studio.change(body));
         }
@@ -251,7 +256,7 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
           return sendFile(req, res, join(BRAND_DIR, parts[1]));
         }
         if (studio && url.pathname === '/api/studio') {
-          const access = remote ? {local:false,enabled:true} : studio.access.info();
+          const access = remote ? {local:false,enabled:true,...(session.remembered ? {remembered:true} : {})} : studio.access.info();
           return sendJson(res, 200, {token,remote:access,revision:studio.revision(),data:studio.read(url.searchParams)}, isHead);
         }
         if (studio && url.pathname === '/api/studio/revision') {

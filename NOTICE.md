@@ -19,7 +19,7 @@ Studio and Review Desk use the amber and ivory artwork. The documentation uses t
 
 The [Studio camera illustration](src/studio-ui/camera.webp) is rendered from the [Blender source](tools/studio-camera.py) included in this repository. The raised nameplate uses the [Studio header artwork](assets/brand/folio-header.svg). The browser uses the finished image directly.
 
-The [Studio](docs/diagrams/studio-storyboard.png) and [Review Desk](docs/diagrams/review-frame.png) screenshots show the sketch and rendered shot from the bundled [rolling-wheel demo](src/studio-demo.mjs). The [Remote access dialog](docs/diagrams/remote-access.png) shows the local default before pairing. The [capture script](tools/docs-screenshots.mjs) supplies the example comments and monochrome header artwork.
+The [Studio](docs/diagrams/studio-storyboard.png) and [Review Desk](docs/diagrams/review-frame.png) screenshots show the sketch and rendered shot from the bundled [rolling-wheel demo](src/studio-demo.mjs). The [Remote access dialog](docs/diagrams/remote-access.png) shows the local default before pairing. The [pairing duration](docs/diagrams/remember-browser.png) shows the optional setting for a trusted browser. The [capture script](tools/docs-screenshots.mjs) supplies the example comments and monochrome header artwork.
 
 The [interview illustration](docs/diagrams/interview-edit.svg) uses the waveform of the [sample recording](examples/studio-session/material/interview.wav). The cut points and both knocks come from the [timed transcript](examples/studio-session/material/transcript.json) and the [sample edit](examples/studio-session/editorial/story.json).
 

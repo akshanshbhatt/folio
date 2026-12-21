@@ -6,7 +6,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Studio and review
 
-- [Pair a browser over Tailscale](docs/studio.md#use-studio-over-tailscale) to watch cuts, edit a project, submit reviews and control jobs on the host. Studio refreshes saved changes across browsers and protects open drafts. Remote access is off by default.
+- [Pair a browser over Tailscale](docs/studio.md#use-studio-over-tailscale) to watch cuts, edit a project, submit reviews and control jobs on the host. Studio refreshes saved changes across browsers and protects open drafts. Remote access is off by default. Choose a 24-hour session or remember a trusted browser across Studio restarts. Revoke browsers individually from the host.
 - [Switch a scene’s renderer](docs/studio.md#switch-and-compare-scene-renderers) in Studio or the CLI, render a new cut and compare up to four pictures at the same scene time. [Wheel studies](docs/studio.md#compare-the-four-wheels) renders the same take in Folio, Remotion, HyperFrames and Blender, in both 16:9 and 9:16.
 - Studio and Review Desk share the Viewfinder logo and a [favicon](assets/brand/favicon.svg) that adapts to the browser theme. The desk keeps the logo beside the link back to Studio.
 - [Keyboard controls](docs/studio.md#keyboard-controls) cover forms, action search, storyboard drawing and job submission. [Review Desk](docs/interactive-review.md#review-with-the-keyboard) adds keyboard pins, note shortcuts and help. Newly generated viewing catalogs support keyboard search.
