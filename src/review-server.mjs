@@ -1,6 +1,6 @@
 /**
- * Local loopback HTTP server for Folio Interactive Review Desk.
- * Pure Node.js node:http with CSRF token protection, strict loopback binding,
+ * Studio and Review Desk use loopback by default. Studio can opt in to a
+ * second Tailscale listener with browser pairing, separate CSRF credentials,
  * and HTTP 206 Partial Content byte-range video streaming.
  */
 import {createServer} from 'node:http';
@@ -43,9 +43,10 @@ function setSecurityHeaders(res, contentType, contentLength = null) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+    "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
   );
   if (contentLength !== null) res.setHeader('Content-Length', String(contentLength));
 }
@@ -146,8 +147,40 @@ async function readJsonBody(req, maxBytes = 4_000_000) {
   });
 }
 
-export function createReviewServer({storeDir = null, studio = null} = {}) {
-  const store = new ReviewStore(storeDir);
+// No project data or write token reaches the pairing screen. API and media
+// clients always get a JSON 401 rather than HTML when a session has expired.
+async function authorize(remote, req, res, url) {
+  const {auth,peers} = remote;
+  const origin = req.headers.origin;
+  if (!peers.has(req.socket.remoteAddress) ||
+      ((origin || req.method === 'POST') && origin !== url.origin)) {
+    throw new ReviewError('This device or origin is not allowed.',403);
+  }
+  if (req.method === 'POST' && url.pathname === '/api/remote/pair') {
+    const body = await readJsonBody(req,512);
+    auth.pair(req,res,body.code);
+    sendJson(res,200,{paired:true});
+    return false;
+  }
+  if (auth.authorized(req)) {
+    if (req.method === 'POST' && url.pathname === '/api/remote/logout') {
+      auth.logout(req,res);
+      sendJson(res,200,{paired:false});
+      return false;
+    }
+    return true;
+  }
+  if (req.method === 'GET' && ['/favicon.svg','/brand/folio-header.svg'].includes(url.pathname)) return true;
+  const pages = ['/', '/review', '/studio', '/studio/', '/studio/index.html'];
+  const assets = {'/pair.js':'pair.js','/pair.css':'pair.css'};
+  if (req.method === 'GET' && (pages.includes(url.pathname) || Object.hasOwn(assets,url.pathname))) {
+    sendFile(req,res,join(ROOT,'src','studio-ui',assets[url.pathname] ?? 'pair.html'));
+  } else sendJson(res,401,{error:'Pair this browser in Studio to continue.'},req.method === 'HEAD');
+  return false;
+}
+
+export function createReviewServer({storeDir = null, studio = null, remote = null} = {}) {
+  const store = new ReviewStore(storeDir,remote ? studio.owns : null);
   const token = randomBytes(24).toString('base64url');
 
   const server = createServer(async (req, res) => {
@@ -155,13 +188,25 @@ export function createReviewServer({storeDir = null, studio = null} = {}) {
       const host = req.headers.host || '';
       const addr = server.address();
       const port = typeof addr === 'object' && addr ? addr.port : 8765;
-      if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
-        return sendJson(res, 403, {error: 'Loopback host required.'});
+      const suffix = port === 80 ? '' : ':' + port;
+      const allowed = remote
+        ? host === remote.host + suffix && req.socket.localAddress === remote.host
+        : host === '127.0.0.1' + suffix || host === 'localhost' + suffix;
+      if (!allowed) {
+        return sendJson(res, 403, {error: remote ? 'Use the Studio Tailscale address.' : 'Loopback host required.'});
       }
-
+      if (studio && (req.headers.forwarded || req.headers['x-forwarded-for'] || req.headers['x-forwarded-host'])) {
+        throw new ReviewError('Connect directly to Studio.',403);
+      }
       const url = new URL(req.url || '/', `http://${host}`);
+      if (url.origin !== 'http://' + host) throw new ReviewError('Invalid request origin.',403);
+      if (remote && !await authorize(remote,req,res,url)) return;
       const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
       const isHead = req.method === 'HEAD';
+      const written = result => {
+        if (studio) res.setHeader('X-Folio-Revision', studio.changed());
+        sendJson(res,200,result);
+      };
 
       if (req.method === 'POST') {
         const origin = req.headers.origin || '';
@@ -169,12 +214,22 @@ export function createReviewServer({storeDir = null, studio = null} = {}) {
           return sendJson(res, 403, {error: 'Reload the local review desk before editing.'});
         }
         const body = await readJsonBody(req);
+        if (remote && !remote.auth.authorized(req)) throw new ReviewError('Pair this browser again.',401);
         if (studio && url.pathname === '/api/studio') {
-          return sendJson(res, 200, await studio.change(body));
+          if (body.action === 'remote-access') {
+            if (remote) {
+              throw new ReviewError('Manage access from local Studio.',403);
+            }
+            return sendJson(res,200,await studio.access.change(body.operation));
+          }
+          return written(await studio.change(body));
         }
         if (parts.length === 4 && parts[0] === 'api' && parts[1] === 'review') {
           const [, , pid, op] = parts;
-          if (op === 'comment') return sendJson(res, 200, await store.upsertComment(pid, body));
+          if (remote && !['comment','delete-comment','submit','decide'].includes(op)) {
+            throw new ReviewError('Agent actions are local only.',403);
+          }
+          if (op === 'comment') return written(await store.upsertComment(pid, body));
           const {round_id: rid, comment_id: cid, expected_updated_at: expected} = body;
           const updates = {
             'delete-comment': () => store.deleteDraftComment(pid, rid, cid, expected),
@@ -183,7 +238,7 @@ export function createReviewServer({storeDir = null, studio = null} = {}) {
             start: () => store.startRoundWork(pid, rid, body.agent),
             address: () => store.markCommentAddressed(pid, rid, cid, body.reply, body.version, body.files_changed, body.agent),
           };
-          if (Object.hasOwn(updates, op)) return sendJson(res, 200, await store.withProjectLock(pid, updates[op]));
+          if (Object.hasOwn(updates, op)) return written(await store.withProjectLock(pid, updates[op]));
         }
         return sendJson(res, 404, {error: 'Unknown endpoint.'});
       }
@@ -196,12 +251,22 @@ export function createReviewServer({storeDir = null, studio = null} = {}) {
           return sendFile(req, res, join(BRAND_DIR, parts[1]));
         }
         if (studio && url.pathname === '/api/studio') {
-          return sendJson(res, 200, {token, data:studio.read(url.searchParams)}, isHead);
+          const access = remote ? {local:false,enabled:true} : studio.access.info();
+          return sendJson(res, 200, {token,remote:access,revision:studio.revision(),data:studio.read(url.searchParams)}, isHead);
+        }
+        if (studio && url.pathname === '/api/studio/revision') {
+          return sendJson(res,200,{revision:studio.revision()},isHead);
+        }
+        if (studio && url.pathname === '/api/remote') {
+          if (remote || req.headers['x-folio-token'] !== token) {
+            throw new ReviewError('Manage access from local Studio.',403);
+          }
+          return sendJson(res,200,studio.access.info(true),isHead);
         }
         if (studio && parts[0] === 'studio' && parts.length <= 2) {
           const name = parts[1] || 'index.html';
           if (name === 'DMSans.ttf') return sendFile(req, res, join(ROOT, 'assets', 'fonts', name));
-          if (['index.html','studio.js','studio.css','scene-renderers.js','standouts.js','jobs.js','queue-drag.js','board.js','board.css','icons.js','camera.webp'].includes(name)) {
+          if (['index.html','studio.js','studio.css','remote.js','live.js','scene-renderers.js','standouts.js','jobs.js','queue-drag.js','board.js','board.css','icons.js','camera.webp'].includes(name)) {
             return sendFile(req, res, join(ROOT, 'src', 'studio-ui', name));
           }
         }

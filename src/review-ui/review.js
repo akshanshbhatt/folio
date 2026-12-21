@@ -61,7 +61,7 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     } : {cache: 'no-store'};
     const r = await fetch(url, options);
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), {status:r.status});
     return j;
   }
 
@@ -1399,10 +1399,11 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
         if (watcherChanged) renderHandoffBanner();
       }
       if (newVersion) toast(`New version available · ${fresh.project.active_version}`);
-    } catch {
+    } catch (error) {
       if (start === revision) {
         updateWatcherBadge(null);
-        el.watcherBadge.querySelector('span').textContent = 'Reconnecting…';
+        el.watcherBadge.querySelector('span').textContent = error.status === 401 ? 'Pair again in Studio' : 'Reconnecting…';
+        if (error.status === 401) toast('Pair in another Studio tab to keep your unsaved marks here.');
       }
     }
   }

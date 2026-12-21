@@ -474,7 +474,9 @@ function nativeCut(bundle, {version = 'v1', project, title, notes} = {}) {
 }
 
 export class ReviewStore {
-  constructor(storeDir = null) {
+  constructor(storeDir = null, allowProject = null) {
+    // A Studio registry can also contain standalone Review Desk projects.
+    this.allowProject = allowProject;
     const chosen = storeDir || process.env.FOLIO_REVIEW_STORE || resolve(process.cwd(), '.folio', 'review');
     this.storeDir = resolve(chosen);
     mkdirSync(this.storeDir, {recursive: true});
@@ -505,7 +507,9 @@ export class ReviewStore {
   }
 
   _projectRoot(projectId) {
-    return resolve(this._projectEntry(projectId).project_root);
+    const root = resolve(this._projectEntry(projectId).project_root);
+    if (this.allowProject && !this.allowProject(projectId,root)) throw new ReviewNotFound('Unknown Studio video.');
+    return root;
   }
 
   // A CLI and a running desk can both be updating the same round. Keep the
@@ -709,6 +713,7 @@ export class ReviewStore {
     const reg = this._loadRegistry();
     const items = [];
     for (const [pid, entry] of Object.entries(reg.projects || {})) {
+      if (this.allowProject && !this.allowProject(pid,entry.project_root)) continue;
       const projPath = join(entry.project_root, 'review', 'project.json');
       if (!exists(projPath)) continue;
       try {

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Pair this browser · Folio Studio</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/pair.css">
+  <script type="module" src="/pair.js"></script>
+</head>
+<body>
+  <main>
+    <img src="/brand/folio-header.svg" alt="Folio Studio" width="142" height="38">
+    <h1>Pair this browser</h1>
+    <p>Open <strong>Remote access</strong> in Studio on the host computer. Enter the one-time code shown there.</p>
+    <form method="post" action="/api/remote/pair">
+      <label for="code">Pairing code</label>
+      <input id="code" type="text" placeholder="XXXX-XXXX-XXXX" maxlength="24" autocapitalize="characters"
+             spellcheck="false" autocomplete="one-time-code" required autofocus>
+      <p role="alert" hidden></p>
+      <button>Connect to Studio</button>
+    </form>
+    <p class="note">Only pair a browser you trust. It can edit the project, submit reviews and run jobs on the host for up to 24 hours.</p>
+  </main>
+</body>
+</html>

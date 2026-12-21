@@ -19,7 +19,9 @@ node src/cli.mjs review register \
 npm run review
 ```
 
-The server listens on `127.0.0.1:8765` by default. Use `npm run review -- --port 8766` to choose another port. Run registration, serving and watcher commands from the same directory so they share `.folio/review`. To use another directory for the registry, set `FOLIO_REVIEW_STORE` or pass `--store DIR` to each command. Select **Refresh** to find cuts registered after opening the desk.
+To review from another device, [pair a browser in Studio](studio.md#use-studio-over-tailscale) and choose **Final review → Open Review Desk**. This shares the project’s cuts and review rounds. Only pair a device you trust with full editing and job access.
+
+The standalone server listens on `127.0.0.1:8765` by default. Use `npm run review -- --port 8766` to choose another port. Run registration, serving and watcher commands from the same directory so they share `.folio/review`. To use another directory for the registry, set `FOLIO_REVIEW_STORE` or pass `--store DIR` to each command. Select **Refresh** to find cuts registered after opening the desk.
 
 ### Review a full Folio render
 

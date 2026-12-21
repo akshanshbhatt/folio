@@ -48,6 +48,13 @@ try {
   await page.getByLabel('Storyboard').waitFor();
   await capture('studio-storyboard.png');
 
+  // Show the local default. Never enable network access or capture a pairing code.
+  await page.locator('#remoteAccess').click();
+  await page.locator('#remoteEnable').waitFor();
+  await page.mouse.move(0,0);
+  await page.locator('#modal').screenshot({path:join(output,'remote-access.png'),animations:'disabled'});
+  await page.keyboard.press('Escape');
+
   await page.setViewportSize({width:1120, height:850});
   await page.goto(new URL('/?project=' + video, url).href);
   await page.waitForFunction(() => document.querySelector('video').readyState >= 2);

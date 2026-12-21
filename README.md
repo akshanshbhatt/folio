@@ -23,7 +23,7 @@ node src/cli.mjs studio demo .folio/studio-demo
 node src/cli.mjs studio serve .folio/studio-demo --open
 ```
 
-To reopen the project, run just the last command. In the guides, `folio` stands for `node src/cli.mjs`.
+To reopen the project, run just the last command. To work from another device, [pair a browser over Tailscale](docs/studio.md#use-studio-over-tailscale). In the guides, `folio` stands for `node src/cli.mjs`.
 
 1. Open **One turn, zero distance → Visual ideas**. The sketch predicts where a dot on the rim lands after one turn.
 2. Go to **Final review → Open Review Desk**. Pause when **0 cm** appears, [pin the measurement](docs/interactive-review.md) and enter **Hold the ending one second longer.**

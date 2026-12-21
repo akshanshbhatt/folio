@@ -25,7 +25,8 @@ const shortcut = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 const composing = e => e.isComposing || e.keyCode === 229;
 let home, ctx, token, timer, dirty = false, sketch, disposeJobs;
 let edits = 0, board;
-let standouts;
+let standouts, live, calendarMonth;
+let writes = 0, generation = 0;
 const savingPerformance = new Set();
 
 function notice(message) {
@@ -44,6 +45,23 @@ function dialog(title, body, wide = false) {
   $('close').onclick = () => modal.close();
   if (!modal.open) modal.showModal();
   modal.querySelector('input:not([type=hidden]),textarea,select')?.focus();
+}
+// IP-based HTTP origins may lack the Clipboard API. Keep a selectable
+// fallback so a remote editor can still take a prompt or command with them.
+async function copyText(value, message, field) {
+  try {
+    await navigator.clipboard.writeText(value);
+    notice(message);
+  } catch {
+    if (!field) {
+      dialog('Copy text', '<textarea readonly rows="6" aria-label="Text to copy"></textarea>');
+      field = modal.querySelector('textarea');
+      field.value = value;
+    }
+    field.focus();
+    field.select();
+    notice('Copy the selected text with your keyboard or device menu.');
+  }
 }
 async function run(action, button) {
   if (button?.disabled) return;
@@ -82,17 +100,31 @@ function submit(form, action) {
     run(() => action(fields(form)), button);
   };
 }
-async function request(params = {}, body, signal) {
+async function request(params = {}, body, signal, envelope = false) {
   const response = await fetch('/api/studio?' + new URLSearchParams(params), body ? {
     method:'POST', headers:{'Content-Type':'application/json','X-Folio-Token':token}, body:JSON.stringify(body),
   } : {cache:'no-store', signal});
+  if (response.status === 401) live?.expired();
   const result = await response.json();
   if (!response.ok) throw Object.assign(Error(result.error || 'Could not open project.'), {status:response.status});
-  if (body) return result;
+  if (body) {
+    live?.written(response.headers.get('X-Folio-Revision'));
+    return result;
+  }
   token = result.token;
-  return result.data;
+  return envelope ? result : result.data;
 }
-const change = op => request({}, {video, ...op});
+async function change(op) {
+  writes++;
+  generation++;
+  try { return await request({}, {video, ...op}); }
+  finally { writes--; }
+}
+async function remoteState() {
+  const response = await fetch('/api/remote', {cache:'no-store', headers:{'X-Folio-Token':token}});
+  if (!response.ok) throw Error('Could not check remote access.');
+  return response.json();
+}
 window.addEventListener('beforeunload', e => {
   if (dirty) { e.preventDefault(); e.returnValue = true; }
 });
@@ -162,7 +194,8 @@ const duration = seconds => [Math.floor(seconds/60), String(Math.floor(seconds%6
 const media = (id, cut) => '/review-media/' + id + '?path=' + encodeURIComponent(cut.video_rel);
 const assetUrl = (id, rel, download = false) => '/studio-asset/' + encodeURIComponent(id) + '?path=' + encodeURIComponent(rel) + (download ? '&download=1' : '');
 const newButton = `<button class="primary" id="new" aria-label="＋ New video">${icon('plus')} New video</button>`;
-function calendar(month = new Date()) {
+function calendar(month = calendarMonth || new Date()) {
+  calendarMonth = month;
   const y = month.getFullYear(), m = month.getMonth(), today = dateKey(new Date());
   const events = home.videos.flatMap(v => ['finish','release'].filter(k => v[k]).map(k =>
     ({v, key:k, day:v[k], label:(k === 'release' ? 'Release' : 'Production due') + (v.format === 'short' ? ' · Short' : '')})))
@@ -346,8 +379,7 @@ function projectPage() {
     </div>
     <div id="gallery"></div></div>`;
   $('folder').onclick = () => run(async () => {
-    await navigator.clipboard.writeText(home.root);
-    notice('Project folder copied.');
+    await copyText(home.root,'Project folder copied.');
   });
   const tabs = standouts ? ['videos','standouts','calendar'] : ['videos','calendar'];
   function show(tab) {
@@ -537,8 +569,7 @@ function showCommand() {
     update();
   }
   $('copyCommand').onclick = () => run(async () => {
-    await navigator.clipboard.writeText(code.textContent);
-    notice('Command copied.');
+    await copyText(code.textContent,'Command copied.');
   }, $('copyCommand'));
 }
 function thumbnailPanel() {
@@ -670,8 +701,7 @@ function showAssignment() {
   submit($('promptForm'), async () => {
     const box = modal.querySelector('textarea');
     box.select();
-    await navigator.clipboard.writeText(box.value);
-    notice('Prompt copied.');
+    await copyText(box.value,'Prompt copied.',box);
   });
 }
 function comparison(entry, canvasId) {
@@ -825,8 +855,7 @@ function videoPage(sceneTools, compareCount) {
   for (const btn of document.querySelectorAll('[data-copy-id]')) {
     btn.onclick = () => run(async () => {
       const val = copyValues[Number(btn.dataset.copyId)] ?? '';
-      await navigator.clipboard.writeText(val);
-      notice('Copied ' + (btn.dataset.copyLabel || 'text') + '.');
+      await copyText(val,'Copied ' + (btn.dataset.copyLabel || 'text') + '.');
     }, btn);
   }
   if ($('cutForm')) {
@@ -940,10 +969,12 @@ window.addEventListener('keydown', e => {
 });
 // Completing a background render must never replace work typed during a read.
 function canRefresh(snapshot) {
-  return ctx === snapshot && !dirty && !modal.open && !savingPerformance.size && !$('save').disabled &&
-    !sketch?.pending &&
-    !$('comment').elements.text.value && $('comment').elements.author.value === 'Human' &&
-    !$('cutForm')?.dataset.edited;
+  if (snapshot !== (ctx ?? home) || dirty || modal.open || writes || savingPerformance.size ||
+      sketch?.pending || document.querySelector('.queue-source')) return false;
+  if (!video) return !$('working')?.value;
+  const player = document.querySelector('.cut video');
+  return (!player || player.paused) && !$('save').disabled && !$('comment').elements.text.value &&
+    $('comment').elements.author.value === 'Human' && !$('cutForm')?.dataset.edited;
 }
 // A save refreshes stage versions and job inputs. Capture other drafts at the
 // last possible moment, including anything typed while the request was pending.
@@ -989,17 +1020,31 @@ function rememberWork() {
     }
   };
 }
-async function load(ifCurrent, compareCount) {
-  if (ifCurrent && !canRefresh(ifCurrent)) return false;
-  const [project, current] = await Promise.all([request(), video ? request({video,target}) : null]);
+async function load(ifCurrent, compareCount, background = false) {
+  // Check again after the fetch. A save or local interaction may have begun
+  // while the read was travelling over a slower connection.
+  const serial = generation;
+  const safe = () => !ifCurrent || (serial === generation && canRefresh(ifCurrent) &&
+    (!background || (!document.hidden && !$('trustRender')?.checked && !$('standoutFormat')?.value &&
+      !document.querySelector('.patterns [data-tag]:not([data-tag=""])[aria-pressed=true]'))));
+  if (!safe()) return false;
+  const signal = background ? AbortSignal.timeout(10000) : undefined;
+  const [projectState, videoState] = await Promise.all([
+    request({},null,signal,true), video ? request({video,target},null,signal,true) : null,
+  ]);
+  const project = projectState.data, current = videoState?.data ?? null;
   // An already-running server can serve updated UI files before restart.
   // Load the controls only when the API supports them.
   const tools = project.performance && await import('./standouts.js');
   const sceneTools = current?.sceneRenderers && target.startsWith('scene/') && await import('./scene-renderers.js');
-  if (ifCurrent && !canRefresh(ifCurrent)) return false;
+  const remoteTools = projectState.remote && await import('./remote.js');
+  const liveTools = projectState.revision && !live && await import('./live.js');
+  if (!safe()) return false;
   // The canvas commits only on pen-up. A slow save can finish mid-stroke.
   while (sketch?.pending) await sketch.pending;
   const restore = rememberWork();
+  const x = window.scrollX, y = window.scrollY;
+  const player = document.querySelector('.cut video');
   disposeJobs?.();
   home = project; ctx = current;
   standouts = tools?.createStandouts({home, esc, href, formats, dialog, modal, submit, save:savePerformance});
@@ -1025,6 +1070,17 @@ async function load(ifCurrent, compareCount) {
     poll:() => request(params, null, AbortSignal.timeout(10000)), change, refresh:() => load(current)});
   if ($('studioCommand')) showCommand();
   restore();
+  if (background) {
+    const next = document.querySelector('.cut video');
+    if (player?.currentTime && next?.src === player.src) next.currentTime = player.currentTime;
+    window.scrollTo(x,y);
+  }
+  remoteTools?.mountRemote({button:$('remoteAccess'), dialog, modal, change, refresh:remoteState,
+    remote:projectState.remote, notice, clean});
+  if (liveTools) live = liveTools.watchProject({app:$('app'), modal, refresh:() => load(ctx ?? home,null,true)});
+  // Concurrent reads can straddle a write. Leave a mismatched pair pending
+  // so that the next check fetches a consistent view.
+  live?.snapshot(videoState && videoState.revision !== projectState.revision ? '' : projectState.revision);
   return true;
 }
 load(null, Number(url.searchParams.get('compare'))).catch(error => {

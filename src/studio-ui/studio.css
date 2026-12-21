@@ -71,6 +71,21 @@ kbd { font:500 11px var(--mono); letter-spacing:-.03em; border:1px solid #393b42
 .bar-actions button { color:var(--secondary); font-weight:500; background:transparent; border-color:transparent; padding:6px 10px }
 .bar-actions button:hover { color:var(--text); background:var(--layer) }
 #shortcuts .icon { width:20px; height:20px }
+#remoteAccess { position:relative }
+#remoteAccess .icon { width:20px; height:20px }
+#remoteAccess.connected { color:var(--ok) }
+#remoteAccess.connected:after {
+  content:""; position:absolute; top:3px; right:4px; width:6px; height:6px;
+  border-radius:50%; background:var(--ok); box-shadow:0 0 0 2px #151619;
+}
+#liveChanges {
+  position:fixed; z-index:9; right:18px; bottom:18px; max-width:min(430px,calc(100% - 36px));
+  display:flex; align-items:center; gap:13px; padding:12px 15px; color:var(--text); font-size:14px;
+  background:var(--layer); box-shadow:0 6px 24px #0006; border:1px solid #414349;
+  border-left:3px solid var(--amber); border-radius:9px; overflow-wrap:anywhere;
+}
+#liveChanges button { flex:none; color:var(--amber); background:var(--surface) }
+body:has(#liveChanges:not([hidden])) #toast { top:16px; bottom:auto }
 #find { color:var(--muted) }
 #find kbd { margin-left:5px }
 #settings { position:relative }
@@ -228,6 +243,21 @@ dialog code { margin-top:5px }
 #close { padding:6px; min-height:31px; flex:none; background:transparent; border-color:transparent; color:var(--secondary) }
 #close:hover { background:var(--hover); color:white }
 #close .icon { width:20px; height:20px }
+#remoteStatus { display:flex; align-items:center; flex-wrap:wrap; gap:7px; font-size:14px; font-weight:600 }
+#remoteStatus:before { content:""; width:8px; height:8px; border-radius:50%; background:var(--muted) }
+#remoteStatus.connected:before { background:var(--ok) }
+#remotePanel p { white-space:normal; margin:10px 0; color:var(--secondary) }
+#remotePanel .tip { color:var(--muted) }
+#remotePanel .actions { flex-wrap:wrap; margin-top:16px }
+#remotePanel .primary { margin-top:0 }
+#remotePanel .remote-field { margin-top:17px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 9px }
+#remotePanel label { grid-column:1 / -1 }
+#remotePanel :is(input,textarea) { font:14px/1.5 var(--mono) }
+#remoteUrl { resize:none; min-height:0; word-break:break-all }
+#remotePanel .remote-field button { padding:7px 12px; align-self:center; min-height:41px }
+#remotePanel #remoteCode { color:var(--amber); font-weight:650; letter-spacing:.05em }
+#remotePanel .remote-error { color:var(--warn); overflow-wrap:anywhere }
+#remoteDisable { margin-left:auto }
 #copy { margin:16px 0 }
 #results { margin-top:12px }
 #results :is(a,button) { display:flex; width:100%; align-items:center; justify-content:flex-start; gap:12px; padding:11px 10px; border-radius:6px; font-size:14px; background:none; border:none; text-align:left; font-weight:400 }
@@ -630,6 +660,9 @@ dialog code { margin-top:5px }
   input,select,textarea,#working { font-size:16px }
 }
 @media (max-width:540px) {
+  #liveChanges { flex-wrap:wrap; gap:8px }
+  #remotePanel :is(input,textarea) { font-size:16px }
+  #remoteUrl { height:calc(3em + 20px) }
   #crumbs { display:none }
   .tabs { justify-content:space-between; column-gap:8px }
   .tabs>button .icon { display:none }
@@ -652,6 +685,7 @@ dialog code { margin-top:5px }
   #results span { max-width:36% }
 }
 @media (max-width:375px) {
+  #remoteUrl { height:calc(4.5em + 20px) }
   .bar-actions { gap:4px }
   .bar-actions button { padding-inline:6px }
   #settings:before { display:none }

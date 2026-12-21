@@ -82,6 +82,27 @@ node src/cli.mjs studio rename "$P" sunrise --base 2 --title "First light"
 - Only supplied settings change. Use `--finish ""` or `--release ""` to clear a date. Set `--format unset`, `hd`, `uhd`, `short` or `custom`. Switching to custom requires both `--width` and `--height`. Planning accepts integers from 1 through 16384 per side. [Master output](#render-from-saved-stages) has tighter limits.
 - Data commands print JSON on stdout. Add `--json` for a JSON error on stderr with `error` and `code` fields and a nonzero exit status. A conflicting edit has code `409`. For `serve`, `--json` prints the local URL and root at startup.
 
+## Use Studio over Tailscale
+
+Work from another device while your project and render queue stay on the host. The browser plays the original cut and sends edits straight to the same files. Studio starts with access limited to this computer.
+
+![Studio’s Remote access dialog starts on This computer only. Enable Tailscale allows paired browsers to edit and run jobs on this computer.](diagrams/remote-access.png)
+
+1. Connect both devices to Tailscale. On the host, check that [`tailscale status`](https://tailscale.com/docs/reference/tailscale-cli) works in the terminal that starts Studio. Keep the host awake and Studio running.
+2. Open your project on the host with `folio studio serve DIR --open`. In the top bar, choose **Remote access** (the devices icon beside the keyboard), then **Enable Tailscale**.
+3. Open the displayed **Studio address** in the other device’s browser. Enter the one-time code and choose **Connect to Studio**. Bookmark the address. The code expires after ten minutes, one use or eight incorrect attempts.
+4. Try the [wheel demo](#try-a-real-revision). Edit the topic on the second device and save. In the idle host tab the new text should appear within a few seconds. Under **Final review**, open Review Desk, seek to the ending, pin the wheel and submit a note. The host can pick it up in the same review round.
+
+**Before you travel**, try pairing on the device you’ll take with you. A session lasts up to 24 hours. For another browser or an expired session, choose **New code** on the host. Keep a way to reach that screen while away. **Disconnect this browser** signs out just that browser. **Turn off** on the host disconnects everyone. Stopping Studio also ends access. Disconnecting leaves queued and running jobs in place.
+
+**Who can edit?** Pair only trusted devices. A paired browser can read project data including paths, stream and download available files, edit stages, submit reviews and run jobs on the host. A running review worker may act on submitted notes. There is no viewer-only role. Only the local browser can issue codes or manage access.
+
+**What syncs?** Active Studio tabs check for saved changes on this server every two seconds. If you’re editing, Studio keeps your draft and offers **Open latest** in another tab. Compare your changes there before saving again. There’s no live co-typing or offline write queue. Refresh for changes made directly on disk, through the CLI or by another server. Review Desk checks for saved rounds separately. Playback quality and seeking depend on the original file and connection speed.
+
+**Connection details.** Studio uses HTTP over [Tailscale’s encrypted connection](https://tailscale.com/docs/concepts/tailscale-encryption). Browsers may show an HTTP warning or require manual copying. Use the exact address shown. Studio needs a directly assigned [Tailscale IPv4 address](https://tailscale.com/docs/concepts/tailscale-ip-addresses) and a visible peer. Allow the chosen TCP port (default 8766) between these devices in your Tailscale policy and host firewall. Keep the port private. Avoid port forwarding, public proxies and untrusted services on the same address. Studio periodically rechecks Tailscale status and disables access if the check fails or the address changes.
+
+To start with remote access enabled for this run, use `folio studio serve DIR --tailscale --open`. The terminal prints both addresses. Get the code from **Remote access** in local Studio. Restarting requires a fresh pairing. The standalone `npm run review` server stays local.
+
 ## Working in Studio
 
 Choose a title in **Videos** to open its production stages. For a registered cut, the preview opens **Final review**. Studio samples frames from the cut in your browser and keeps the project folder unchanged. Switch between grid and list views with the controls next to **New video**.
@@ -157,7 +178,7 @@ Studio creates `videos/<id>/standout.json` on the first edit. It holds the lates
 
 ### Choose the render source
 
-Use `studio serve DIR [--port 8766] [--open] [--channel DIR [--episode ID]] [--recordings DIR]`. The server resolves external paths at startup. Its choices apply to every video it serves. To change them, restart the server with the new flags and reopen the video.
+Use `studio serve DIR [--port 8766] [--open] [--tailscale] [--channel DIR [--episode ID]] [--recordings DIR]`. The server resolves external paths at startup. Its choices apply to every video it serves. To change them, restart the server with the new flags and reopen the video.
 
 - **Picture.** A startup `--channel` takes precedence over the active cut. Use `--episode` with that channel to select a template. Otherwise Studio looks for the video ID in the channel. Without a channel flag, the active cut must have a local Folio bundle with its packaged project and receipt. An imported MP4 alone cannot supply a render source.
 - **Sound.** Studio uses startup `--recordings` first, then Audio's saved `config.recordings`, then the `takes/` folder in the selected channel or bundle. Provide aligned recordings for the selected shots. See [stage fields](#stage-fields-the-renderer-reads) for the required layout and transcript checks.

@@ -9,7 +9,7 @@ import {openBrowser} from './review-cli.mjs';
 
 const help = `folio studio init DIR [--title NAME] [--agent NAME] [--voice PROVIDER] [--brief TEXT] [--compute TEXT]
 folio studio demo NEW_DIR [--format hd|short] [--renderers]
-folio studio serve DIR [--port 8766] [--open] [--channel DIR [--episode ID]] [--recordings DIR]
+folio studio serve DIR [--port 8766] [--open] [--tailscale] [--channel DIR [--episode ID]] [--recordings DIR]
 folio studio discover ROOT [ROOT ...]
 folio studio list DIR
 folio studio search DIR QUERY [--video ID]
@@ -36,7 +36,7 @@ Results are JSON. Add --json for JSON errors on stderr. See docs/studio.md for e
 const projectFlags = 'title agent brief compute voice';
 const videoFlags = 'title agent voice format width height finish release';
 const allowed = {
-  init:projectFlags, demo:'format renderers', serve:'port open channel episode recordings', discover:'', list:'', search:'video',
+  init:projectFlags, demo:'format renderers', serve:'port open tailscale channel episode recordings', discover:'', list:'', search:'video',
   add:videoFlags, 'edit-project':'base '+projectFlags, 'edit-video':'base '+videoFlags, rename:'base title',
   performance:'base standout tags note', context:'target agent channel episode', compare:'target from to',
   renderer:'target base use channel episode',
@@ -95,7 +95,7 @@ async function execute(argv) {
   const flags = Object.values(allowed).join(' ').split(' ').filter(Boolean);
   const {values, positionals, tokens} = parseArgs({args:argv, allowPositionals:true, tokens:true,
     options:{...Object.fromEntries(flags.map(k => [k, {type:'string'}])),
-      renderers:{type:'boolean'}, once:{type:'boolean'}, open:{type:'boolean'}, json:{type:'boolean'}, help:{type:'boolean', short:'h'}}});
+      tailscale:{type:'boolean'}, renderers:{type:'boolean'}, once:{type:'boolean'}, open:{type:'boolean'}, json:{type:'boolean'}, help:{type:'boolean', short:'h'}}});
   const [action, dir, videoId] = positionals;
   if (!action || values.help) return console.log(help);
   if (!Object.hasOwn(allowed, action)) throw Error('Unknown Studio command: '+action+'. See folio studio --help.');
@@ -128,9 +128,12 @@ async function execute(argv) {
     return print(compareRevisions(root, videoId, o.target, number(o.from,'from'), o.to == null ? undefined : number(o.to,'to')));
   }
   if (action === 'serve') {
-    const {url, server} = await startStudioServer(root, Number(o.port ?? 8766), o);
-    if (values.json) print({url,root});
-    else console.log('Folio Studio ' + url + '\nProject ' + root);
+    const {url, server, remote} = await startStudioServer(root, Number(o.port ?? 8766), o);
+    if (values.json) print({url,root,...(remote.enabled ? {remote:remote.url} : {})});
+    else {
+      console.log('Folio Studio ' + url + '\nProject ' + root);
+      if (remote.enabled) console.log('Tailscale ' + remote.url + '\nGet a pairing code from Remote access in local Studio.');
+    }
     if (o.open) openBrowser(url);
     await new Promise(done => {
       const stop = () => server.close(() => done());

@@ -1,19 +1,29 @@
 import {join} from 'node:path';
-import {startReviewServer} from './review-server.mjs';
+import {randomBytes} from 'node:crypto';
+import {remoteAccess} from './studio-remote.mjs';
+import {createReviewServer, startReviewServer} from './review-server.mjs';
 import {channelChoices} from './scene-renderers.mjs';
 import {ReviewError} from './review-engine.mjs';
 import {localPath, realFile} from './project-file.mjs';
-import {changeStudio, getStudio, openStudio, revision, studioContext, studioCutIndex} from './studio.mjs';
+import {changeStudio, getStudio, openStudio, revision, studioContext, studioCutIndex, videoFolder} from './studio.mjs';
 import {registerStudioCut} from './studio-cuts.mjs';
 import {controlJob, jobHistory, jobService, jobSettings, jobSource, nextVersion, projectQueue} from './studio-jobs.mjs';
 
-// Only the CLI selects external inputs. Browser jobs use the same loopback
-// and token checks as edits and can only invoke the fixed local pipeline.
+// The two listeners share a single project and job service. External inputs
+// are still selected by the host CLI, never by a browser request.
 export async function startStudioServer(folder, port = 8766, options = {}) {
   const {root, storeDir} = openStudio(folder);
   const source = jobSource(options);
   const jobs = jobService(root,source);
+  const instance = randomBytes(10).toString('base64url');
+  let serial = 0;
   const studio = {
+    revision:() => instance + ':' + serial,
+    changed:() => instance + ':' + (++serial),
+    owns(id, directory) {
+      try { return videoFolder(root,id) === directory; }
+      catch { return false; }
+    },
     read(query) {
       const video = query.get('video'), target = query.get('target');
       if (query.has('jobs')) {
@@ -72,6 +82,12 @@ export async function startStudioServer(folder, port = 8766, options = {}) {
     },
   };
   const result = await startReviewServer({storeDir, port, studio});
-  result.server.once('close',jobs.close);
-  return {...result, url:result.url + 'studio/'};
+  const access = remoteAccess(result.port, remote => createReviewServer({storeDir,studio,remote}).server);
+  studio.access = access;
+  result.server.once('close', () => { access.close(); jobs.close(); });
+  if (options.tailscale) {
+    try { await access.change('enable'); }
+    catch (error) { result.server.close(); throw error; }
+  }
+  return {...result, url:result.url + 'studio/', remote:access.info()};
 }
