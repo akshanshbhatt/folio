@@ -80,7 +80,7 @@ The editor needs access to the source project. Choose **Copy resume prompt** to 
 node src/cli.mjs review watch --project my-film
 ```
 
-The watcher reports the next submitted round as JSON and exits. Use `node src/cli.mjs review inbox` to list pending work. **Agent listening** in the standalone desk or **Listener active** in Studio can indicate a watcher. Only the [optional Studio worker](studio.md#review-worker-contract) runs a trusted revision command on submission.
+The watcher reports the next submitted round as JSON and exits. Use `node src/cli.mjs review inbox` to list pending work. **Agent listening** in the standalone desk or **Listener active** in Studio can indicate a watcher. In Studio, [Stage agents](agent-handoff.md) can route new submissions to Codex or Antigravity. The [optional Studio worker](studio.md#review-worker-contract) can instead run a trusted custom editor.
 
 For example, an editor can start the round, rebuild the cut, then register the result and reply to each note.
 

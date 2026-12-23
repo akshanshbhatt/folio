@@ -50,6 +50,7 @@ Folio ships workflow adapters for **Blender, HyperFrames and [Remotion](docs/ren
 | Edit an interview | [See the edit](docs/architecture.md) · [Run it locally](examples/studio-session/README.md) · [Bring your own assistant](docs/subscriptions.md) |
 | Animate a shot | [Motion graphics](docs/motion-studio.md) · [Maps](docs/map-studio.md) · [Camera cues](docs/cue-direction.md) |
 | Bring in existing work | [Blender, HyperFrames, Remotion and footage](docs/renderers.md) · [Voice](docs/voice.md) · [Stereo mix](docs/sound-mix.md) |
+| Assign agents by stage | [Use Codex or Antigravity for drafts and automatic review revisions](docs/agent-handoff.md) |
 | Revise a cut | [Review your own MP4](docs/interactive-review.md#review-your-own-mp4) · [Compare revisions](docs/studio.md#search-and-compare) |
 | Make a series | [Two-episode pilot](examples/kitchen-series/README.md) · [Reusable assets](docs/series/README.md) · [Offline catalog](docs/catalog.md) |
 

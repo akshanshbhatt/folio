@@ -221,6 +221,11 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
         const body = await readJsonBody(req);
         if (remote && !remote.auth.authorized(req)) throw new ReviewError('Pair this browser again.',401);
         if (studio && url.pathname === '/api/studio') {
+          if (typeof body.action === 'string' && body.action.startsWith('agent-')) {
+            if (remote) throw new ReviewError('Manage agent connections on the Studio host.',403);
+            const data = await studio.agents.change(body);
+            return body.action === 'agent-discover' ? sendJson(res,200,data) : written(data);
+          }
           if (body.action === 'remote-access') {
             if (remote) {
               throw new ReviewError('Manage access from local Studio.',403);
@@ -243,7 +248,16 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
             start: () => store.startRoundWork(pid, rid, body.agent),
             address: () => store.markCommentAddressed(pid, rid, cid, body.reply, body.version, body.files_changed, body.agent),
           };
-          if (Object.hasOwn(updates, op)) return written(await store.withProjectLock(pid, updates[op]));
+          if (Object.hasOwn(updates, op)) {
+            const result = await store.withProjectLock(pid, updates[op]);
+            if (studio?.agents && op === 'submit') {
+              // Submit has already committed. A failed dispatch must not make
+              // the browser resubmit or lose the saved notes.
+              try { await studio.agents.submit(pid,rid); }
+              catch { result.handoffError = 'Notes saved. Check the handoff in Studio before retrying.'; }
+            }
+            return written(result);
+          }
         }
         return sendJson(res, 404, {error: 'Unknown endpoint.'});
       }
@@ -257,7 +271,11 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
         }
         if (studio && url.pathname === '/api/studio') {
           const access = remote ? {local:false,enabled:true,...(session.remembered ? {remembered:true} : {})} : studio.access.info();
-          return sendJson(res, 200, {token,remote:access,revision:studio.revision(),data:studio.read(url.searchParams)}, isHead);
+          return sendJson(res, 200, {token,remote:access,revision:studio.revision(),data:studio.read(url.searchParams,!remote)}, isHead);
+        }
+        if (studio && url.pathname === '/api/studio/agents') {
+          if (req.headers['x-folio-token'] !== token) throw new ReviewError('Reload Studio.',403);
+          return sendJson(res,200,studio.agents.view(url.searchParams.get('video'),!remote),isHead);
         }
         if (studio && url.pathname === '/api/studio/revision') {
           return sendJson(res,200,{revision:studio.revision()},isHead);
@@ -271,7 +289,7 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
         if (studio && parts[0] === 'studio' && parts.length <= 2) {
           const name = parts[1] || 'index.html';
           if (name === 'DMSans.ttf') return sendFile(req, res, join(ROOT, 'assets', 'fonts', name));
-          if (['index.html','studio.js','studio.css','remote.js','live.js','scene-renderers.js','standouts.js','jobs.js','queue-drag.js','board.js','board.css','icons.js','camera.webp'].includes(name)) {
+          if (['index.html','studio.js','studio.css','agents.js','remote.js','live.js','scene-renderers.js','standouts.js','jobs.js','queue-drag.js','board.js','board.css','icons.js','camera.webp'].includes(name)) {
             return sendFile(req, res, join(ROOT, 'src', 'studio-ui', name));
           }
         }
@@ -286,7 +304,12 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
         }
         if (parts.length === 3 && parts[0] === 'api' && parts[1] === 'review') {
           const ver = url.searchParams.get('version') || null;
-          return sendJson(res, 200, {...store.getState(parts[2], ver), token, ...(studio ? {studio:true} : {})}, isHead);
+          const data = store.getState(parts[2],ver);
+          if (studio?.agents) {
+            const {enabled,jobs} = studio.agents.view(parts[2],!remote);
+            data.handoff = {enabled,jobs:jobs.filter(j=>j.round).map(({round,status,step,message})=>({round,status,step,message}))};
+          }
+          return sendJson(res, 200, {...data, token, ...(studio ? {studio:true} : {})}, isHead);
         }
         if (studio && parts.length === 2 && parts[0] === 'studio-asset') {
           const rel = url.searchParams.get('path') || '';

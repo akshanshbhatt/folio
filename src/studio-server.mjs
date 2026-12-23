@@ -7,6 +7,7 @@ import {ReviewError} from './review-engine.mjs';
 import {localPath, realFile} from './project-file.mjs';
 import {changeStudio, getStudio, openStudio, revision, studioContext, studioCutIndex, videoFolder} from './studio.mjs';
 import {registerStudioCut} from './studio-cuts.mjs';
+import {agentService} from './studio-agents.mjs';
 import {controlJob, jobHistory, jobService, jobSettings, jobSource, nextVersion, projectQueue} from './studio-jobs.mjs';
 
 // The two listeners share a single project and job service. External inputs
@@ -24,7 +25,7 @@ export async function startStudioServer(folder, port = 8766, options = {}) {
       try { return videoFolder(root,id) === directory; }
       catch { return false; }
     },
-    read(query) {
+    read(query,local=true) {
       const video = query.get('video'), target = query.get('target');
       if (query.has('jobs')) {
         if (!query.has('queue')) return jobHistory(root,video);
@@ -43,6 +44,7 @@ export async function startStudioServer(folder, port = 8766, options = {}) {
         catch { ctx.sceneRenderers = {}; }
       }
       ctx.jobs = {...jobSettings(root,ctx,source), ...jobHistory(root,video)};
+      ctx.agents = this.agents.view(video,local);
       return ctx;
     },
     async change(op) {
@@ -81,13 +83,15 @@ export async function startStudioServer(folder, port = 8766, options = {}) {
       return file;
     },
   };
+  studio.agents = agentService(root,studio.changed,options.agents);
   const result = await startReviewServer({storeDir, port, studio});
   const access = remoteAccess(result.port, remote => createReviewServer({storeDir,studio,remote}).server, root, options.pairingDir);
   studio.access = access;
-  result.server.once('close', () => { access.close(); jobs.close(); });
+  result.server.once('close', () => { access.close(); jobs.close(); studio.agents.close(); });
   if (options.tailscale) {
     try { await access.change('enable'); }
     catch (error) { result.server.close(); throw error; }
   }
+  await studio.agents.recover();
   return {...result, url:result.url + 'studio/', remote:access.info()};
 }

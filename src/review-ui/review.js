@@ -216,6 +216,13 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     el.watcherBadge.className = `watcher-badge ${live ? 'live' : 'offline'}`;
     el.watcherBadge.querySelector('span').textContent = live ? 'Agent listening' : 'Agent offline';
     if (state.data?.studio) {
+      if (w && state.data.handoff?.enabled) {
+        const busy = state.data.handoff.jobs.some(j=>['queued','running'].includes(j.status));
+        el.watcherBadge.className = 'watcher-badge live';
+        el.watcherBadge.querySelector('span').textContent = busy ? 'Agent working' : 'Auto handoff on';
+        el.watcherBadge.title = 'Submit sends notes and marked images to the agents assigned in Studio. Plan usage may apply.';
+        return;
+      }
       el.watcherBadge.querySelector('span').textContent = live ? 'Listener active' : 'No listener';
       el.watcherBadge.title = 'A listener may be a one-shot inbox watcher or a running revision worker.';
     }
@@ -345,6 +352,17 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
       return;
     }
     const prompt = `Apply the submitted review package at "${state.data.project_root_abs}/review/rounds/${rd.round_id}/REVIEW.md" to the referenced project.`;
+    const job = state.data.handoff?.jobs.find(j=>j.round===rd.round_id);
+    if (job && job.status !== 'returned') {
+      const working = ['running','queued'].includes(job.status);
+      el.handoffBanner.className = 'handoff-banner';
+      const link = '/studio/?' + new URLSearchParams({video:state.projectId,stage:'review'});
+      el.handoffBanner.innerHTML = `<div class="handoff-row"><strong>${working ? escapeHtml(job.step) :
+        job.status==='cancelled' ? 'Handoff cancelled' : 'Handoff stopped'}</strong>
+        <a class="btn tiny" href="${link}">View in Studio</a></div>
+        ${job.message ? '<p>'+escapeHtml(job.message)+'</p>' : ''}`;
+      return;
+    }
     const label = rd.status === 'in_progress' ? 'Revision in progress'
       : state.data.watcher?.active ? 'Submitted to inbox' : 'Waiting for agent';
     el.handoffBanner.className = 'handoff-banner';
@@ -1118,7 +1136,7 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     perform(async () => {
       const result = await post('submit', {round_id: rd.round_id, expected_updated_at: rd.updated_at});
       applyRound(result.round);
-      toast(`Submitted ${rd.round_id} for revision`);
+      toast(result.handoffError || `Submitted ${rd.round_id} for revision`);
     });
   };
 
@@ -1389,7 +1407,8 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
       const changed = JSON.stringify(fresh.rounds) !== JSON.stringify(state.data.rounds)
         || fresh.project.versions.length !== state.data.project.versions.length;
       const newVersion = fresh.project.active_version !== state.data.project.active_version;
-      const watcherChanged = fresh.watcher?.active !== state.data.watcher?.active;
+      const watcherChanged = fresh.watcher?.active !== state.data.watcher?.active ||
+        JSON.stringify(fresh.handoff) !== JSON.stringify(state.data.handoff);
       state.data = fresh;
       state.token = fresh.token;
       if (!state.activeRoundId) state.activeRoundId = fresh.rounds.at(-1)?.round_id;

@@ -101,7 +101,7 @@ node src/cli.mjs series inspect "$s" --episode flashback --role mixer --shot doo
 
 ## Close the review loop
 
-A reviewer pins a frame or marks an interval in [Review Desk](interactive-review.md). **Submit review** saves the round locally. A person can take the notes. A running [Studio worker](studio.md#review-worker-contract) can also send the active version, video context, round and outstanding note IDs to a configured command. The command returns a fresh MP4 and a reply per note. Folio registers the cut and the reviewer approves or reopens each item. The demo worker handles one specific timing request.
+A reviewer pins a frame or marks an interval in [Review Desk](interactive-review.md). **Submit review** saves the round locally. A person can take the notes. With [Stage agents](agent-handoff.md), Codex and Antigravity can each propose edits for their assigned notes and Studio can apply them to one review copy. A running [Studio worker](studio.md#review-worker-contract) can also send the active version, video context, round and outstanding note IDs to a configured command. The command returns a fresh MP4 and a reply per note. Folio registers the cut and the reviewer approves or reopens each item. The demo worker handles one specific timing request.
 
 A scene ID helps follow a note into a new cut. A pin alone cannot tell which Blender object, HTML element or React prop produced a pixel. Keep the editable source and check the revised shot.
 

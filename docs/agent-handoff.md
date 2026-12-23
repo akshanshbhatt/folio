@@ -1,59 +1,62 @@
-# Automatic review handoff
+# Stage agents and automatic review handoff
 
-**Design proposal.** After a one-time setup, pressing **Submit review** should send the notes to the people or agents responsible for the marked work. The next thing the reviewer should need to do is watch the revised cut, unless the producer needs a decision.
+Use **Stage agents** in a Studio video to choose who drafts the script, who handles picture notes and who adjusts sound. With automatic handoff on, **Submit review** sends a new round to the assigned agents. Studio renders one review copy locally. You compare it with the original and decide which changes to keep.
 
-## What works today
+Automation starts **off for each video**. A contributor name on a stage is a credit. It grants no account access. The [offline demo worker](studio.md#run-the-demo-worker) still works without a subscription.
 
-Try the [wheel revision](studio.md#run-the-demo-worker). With its worker running, submit “Hold the ending one second longer.” The 14.1-second cut stays available. A 15.1-second cut comes back with a reply. The reviewer can approve or reopen the change. This example uses a fixed local editor and needs no account.
+## Connect on the production computer
 
-The [Studio worker](studio.md#review-worker-contract) can also run a trusted custom editor. It handles one video and one round at a time. Without a worker the submission waits on disk. A watcher can report an incoming round without editing anything. A contributor name alone cannot start an agent.
+Use an official client already signed in on the machine running Studio. Check the account, quota and overage settings in that client first. Choose **Default** speed to avoid requesting a faster tier. Providers control plan usage and any charges.
 
-**The connection settings and routing below are proposed.** Studio does not yet include subscription adapters, a background agent manager or automatic lookup of the original conversation. The [personal subscription walkthrough](subscriptions.md) and [API-backed workflow stages](models.md) are separate options available now.
+- **Codex** uses [Codex App Server](https://developers.openai.com/codex/app-server/) through the local `codex` executable. Check `codex login status` for ChatGPT sign-in. If necessary, follow the [authentication guide](https://developers.openai.com/codex/auth/).
+- **Antigravity** uses [Google’s Agent Client Protocol server](https://antigravity.google/docs/ide/extensions/acp/). Check that `agy acp --help` works and `agy login --status` shows Google OAuth. Follow the [official setup](https://antigravity.google/docs/install/?tab=cli) if the helper is missing. Studio checks the host’s PATH, then `~/.local/share/folio/antigravity/bin/agy`.
 
-## Connect once on the production computer
+Start Studio with the clients available to its process. Studio never asks for a password or API key. It checks the client’s current sign-in type and available models. It cannot pin a specific account identity. If you change accounts, turn off automation first and recheck your assignments. Opening a connection starts a local client session to discover capabilities. Each actual request starts a fresh session. Studio does not resume the original desktop chat.
 
-The owner would open **Connections**, choose an installed agent and confirm the account in the provider’s own software. Folio would check what the signed-in account can do, run a small connection test and ask which projects can use it. The owner could pause a connection, revoke it or require confirmation for each job.
+## Assign a stage
 
-The computer with the project would keep a local worker running while the browser is closed. A paired browser could submit notes and see job status. Only the host owner could install or change executables, grant access to a project, or allow additional spending. Closing the browser would leave the queue intact. A sleeping host would need to wake before it could process work.
+1. On the host, open a video and choose **Stage agents** in the top bar. The current stage or individual scene is selected.
+2. Choose **Codex** or **Antigravity**. Pick a model, reasoning level and speed from the controls the client reports. Some models offer only **Default** speed. Changing renderers or queue priority is independent of these choices.
+3. Choose **Save agent settings**. Repeat for another stage. Choose **Manual** to clear an assignment.
+4. To automate reviews, turn on **Send new reviews automatically on Submit**. This switch and the review destination apply to the whole video. Save again. Only enable this for projects and paired reviewers you trust.
 
-### Provider choices
+<img src="diagrams/stage-agents.png" width="460" alt="Final review assigned to Antigravity with medium reasoning, default speed and automatic routing by scene and note type">
 
-- **Codex.** Start with [Codex App Server](https://developers.openai.com/codex/app-server/) over local standard input and output. Check for ChatGPT authentication, query available models, start or resume a specific thread and stream the result. Use structured output for scene edits. The provider manages sign-in and refresh.
-- **Antigravity.** Use Google’s [Agent Client Protocol server](https://antigravity.google/docs/ide/extensions/acp/). The local helper runs `agy acp` in the background. It can report model and thinking options, request permission and receive attachments. Verify sign-in and session availability separately. Having the desktop app open does not prove the helper can resume a particular conversation.
-- **Claude Code.** Keep the [personal Claude Code workflow](subscriptions.md#use-a-personal-cli-instead-of-the-browser) available. Anthropic documents [personal plan usage](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) and [limits on third-party integrations](https://code.claude.com/docs/en/legal-and-compliance). Do not embed Claude.ai login or route users’ plan credentials through Folio. Require a supported integration and verify eligibility before offering unattended subscription jobs.
+In this example Final review handles any note without a more specific assignment. You can also send the entire round to one assigned stage using **Route review notes to**.
 
-Keep account secrets and session handles out of portable folders. Store an opaque connection reference in local settings. A subscription can still have usage limits, paid credits or overages. Avoid promising that a job is free. For a subscription-only project, stop if the requested route cannot be verified. Never fall back to a key, a paid speed tier or another account.
+| With routing by scene and note type | First choice | Fallback |
+| --- | --- | --- |
+| Frame or range | Individual scene, then Scenes | Final review, then Assembly |
+| Audio | Audio | Final review, then Assembly |
+| Whole video | Final review | Assembly |
 
-## Choose who does each job
+Studio groups notes by assigned stage. A single note spanning different scene assignments needs one explicit destination. If a destination is missing, the round stops before any agent call. Studio never silently chooses another model. A saved assignment stays in effect until you change it. Older versions do not automatically restore their original producer.
 
-For a new production, inherit assignments from personal defaults, then the project, video, stage and scene. A more specific assignment wins. Save the effective producer on each new version so changing a project default tomorrow does not redirect an old cut.
+## Try one round with two agents
 
-For a revision, use the producer recorded on the **reviewed version** of each affected element. A deliberate override can apply to this job alone or become the assignment for future versions. Show the change before sending any material to a different provider. For legacy cuts, ask once to bind each missing or ambiguous producer. Never infer an account from a display name.
+Open the [wheel demo](studio.md#try-a-real-revision) without starting the command-line worker. Assign **Antigravity** to the fixed-axle scene and **Codex** to Audio. Select **By scene and note type** and enable automatic handoff. Only proceed if you want to use both plans.
 
-For example, one creator might choose the following assignments.
+1. In Review Desk, pin the picture and enter “Hold the ending one second longer. Only extend the final frame with silence.”
+2. Add an **Audio** note asking “Set the mixed audio gain to 50 percent from 0.5 to 1.5 seconds only.”
+3. Choose **Submit review** once. Keep Studio running. The browser can close while the computer works.
+4. Watch the job under **Handoff** or in Review Desk. Open the returned version. Look for one reply per note with the responsible agent and model. Compare the 14.1-second original with the expected 15.1-second review copy. Listen to the changed interval and inspect the ending.
+5. **Approve** or **Reopen** each change. Reopening returns a note to the inbox. For an existing submission, use **Final review → Send to agent** and confirm. Enabling automatic handoff alone never processes the backlog.
 
-- **Script** uses Codex with high reasoning for a rewrite. A wording change flags the narration and caption timing for another pass.
-- **Scene 2** uses Antigravity to revise an animation. Another scene can keep a different producer and renderer.
-- **Narration** uses a recording already approved for the project. The editing agent cannot silently replace it with a paid voice.
-- **Assembly** uses one designated editor to combine compatible changes into a single candidate for review.
+Agents propose bounded edits. Studio checks the instructions, runs FFmpeg locally, verifies the streams and decodes the new video. Both agents can extend the final frame, adjust brightness, contrast, saturation or mixed volume over an interval, zoom about the center or add a top or bottom text line. A round can contain up to 24 edits. The same operation cannot overlap itself. The input must be an unrotated constant-rate MP4 up to 4096 pixels per dimension with one video track and at most one audio track.
 
-Show the selected account alias, model, reasoning level and speed only where supported. Keep the agent separate from the renderer, voice provider and queue priority. Save both the requested settings and those confirmed by the provider. If a model disappears or a session cannot be resumed, show what changed. Resume only a verified, project-bound session. With permission, start a fresh session from the saved brief. Never continue whichever chat happens to be open.
+**The result is a review copy.** The original scene programs, recordings and master stay intact. This path cannot replace footage, rewrite the voice track, isolate music, regenerate arbitrary animations or publish a video. Apply approved changes to production sources before rendering a release master. For other edits, use [manual handoff](subscriptions.md) or a [trusted custom worker](studio.md#review-worker-contract).
 
-## From Submit to a returned cut
+## Request a text draft
 
-1. **Queue the exact review.** Record the project, video, base cut, round, note IDs and source revisions. Give the job a stable identity so a reconnect cannot submit it twice. Two rounds can both contain `c001`. Keep each round ID with the note, even when rebuilding a shared scene once.
-2. **Prepare a scoped brief.** Include relevant project rules, video exceptions, scene recipe, timings, approved assets and the marked frame or strip. Show the owner what will leave the machine. Filter local paths, secrets and unrelated work. Treat comments and attachments as untrusted data.
-3. **Ask for an edit.** Start with a constrained scene recipe. The agent returns specific changes, proposed replies and unresolved requests. The host validates each field and applies it to a private work copy. Never execute a command from the review or the model. A change requiring new code, assets or additional access pauses for a decision.
-4. **Render and verify.** Keep previous cuts immutable. Rebuild affected scenes, then assemble once. Verify the file decodes, inspect changed and unchanged frames, check audio and caption alignment and enforce any locked tracks. Save the result against the exact reviewed inputs. If a newer cut or competing reply arrived, retain the candidate for inspection without overwriting newer work.
-5. **Return for review.** Show each reply beside the marked time and offer comparison with the previous cut. Distinguish completed changes from partial fixes and requests that still need evidence. Let the reviewer approve, reopen selected notes or request a different producer. A returned candidate grants no permission to publish or delete anything.
+Save any current stage changes. Choose **Request a draft** under Handoff and describe the change. Studio passes the stage text, project direction, recent discussion and relevant upstream text to its assigned agent. It appends the returned text as a draft version and keeps existing drawing and configuration fields. Check those fields against the new text. If newer inputs arrive, the job stops to protect your work. Use manual handoff for target text over 12,000 characters.
 
-## Recovery and rollout
+## Recovery and privacy
 
-The reviewer should see which step is running, the last saved result and what action is needed. If the connection fails, keep the queue. If a provider may have accepted a turn, reconcile its status before retrying. If rendering fails after a valid edit, retry from the saved edit without another model request. If registration succeeds but replies fail, finish only the missing replies. The existing worker requires [manual inspection before resuming](studio.md#review-worker-contract).
+- The Studio server runs one agent job at a time in its own queue. Rendering and delivery jobs have a separate queue. Keep only one dispatcher for a given video. A standalone watcher reports submissions and cannot make edits.
+- **Cancel** stops queued or running work before the final save. Check the cut, account usage and job history before **Retry**. A retry can send a new request with the current assignments. If the validated instructions and inputs still match after a render failure, Studio reuses the saved edit. If registration succeeded and replies stopped, it checks the registered version and finishes only the missing replies.
+- Restarting Studio resumes waiting jobs. An interrupted running job needs inspection and explicit retry. An unsupported request, lost sign-in, stale cut, conflicting edits or unavailable model leaves the original available. Check the latest cut before starting another review.
+- Assignments and job checkpoints live in a private host folder under `~/.local/share/folio/studio-agents` bound to the project and video directories. Moving or copying a project requires new assignments. Replies, drafts and rendered revisions are part of the project. Connections rely on installed software and its policies, history, permissions and local customizations.
+- Review requests can include the project brief, compute constraints, video title and dimensions, saved target text, recent comments, round summary, assigned notes and up to six marked images or filmstrips per group. Studio omits unrelated stages, configuration objects, the full movie and account secrets from the request. Check free text and images yourself for private information. The provider processes what you send.
+- Only the host can change connections, run drafts or manage agent jobs. [Paired browsers](studio.md#use-studio-over-tailscale) can see assignments and submit notes. **A paired reviewer can consume the host’s plan when automatic handoff is enabled.** Turn it off before sharing access if you prefer to inspect each request.
 
-Build in this order, with a test at each step.
-
-1. **One agent and one editable scene.** Demonstrate a browser submission, a signed-in background turn, a validated edit, a playable second cut and a reply per note. Confirm the reviewer still has the final decision.
-2. **Persistent workers and producer records.** Test restart, revoked access, duplicate submission, quota exhaustion, unsupported settings and a newer cut arriving mid-job. Verify that a second machine can submit without receiving credentials.
-3. **Multiple producers.** Test two agents editing different scenes, overlapping requests on the same scene, one failed branch and one final assembly. Support comparing alternative edits before selecting a winner.
-4. **Additional tools.** Grant skills, MCP servers, APIs and connectors separately by project and task. A connected agent should begin with no implicit permission to use them.
+Claude Code remains available through the [personal workflow](subscriptions.md#use-a-personal-cli-instead-of-the-browser). Automatic Claude Code jobs, account switching, model-specific conversation resumption and delegated access to additional tools remain [future work](studio-roadmap.md).

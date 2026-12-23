@@ -89,7 +89,7 @@ function readRound(store, id, dir, roundId) {
   return {round, project: state.project};
 }
 
-async function workOnRound({root, video, dir, store, command, getContext, signal, timeoutMs, log}, roundId, resume) {
+async function workOnRound({root, video, dir, store, command, execute, expectedVersion, owner, getContext, signal, timeoutMs, log}, roundId, resume) {
   const {id} = video;
   need(/^round-\d+$/.test(roundId), 'Invalid review round ID.');
   const reviewPath = realFile(dir, `review/rounds/${roundId}/REVIEW.md`);
@@ -98,7 +98,9 @@ async function workOnRound({root, video, dir, store, command, getContext, signal
     const current = readRound(store, id, dir, roundId);
     const expected = resume ? 'in_progress' : 'submitted';
     need(current.round.status === expected, `Expected ${roundId} to be ${expected}.`);
-    return {round: store.startRoundWork(id, roundId, agent).round, project: current.project};
+    need(!expectedVersion || current.project.active_version === expectedVersion, 'The active cut changed before this handoff.');
+    need(!resume || !owner || current.round.started_by === owner, 'Another worker claimed this review.');
+    return {round: store.startRoundWork(id, roundId, owner || agent).round, project: current.project};
   });
 
   const activeVersion = project.active_version;
@@ -125,12 +127,13 @@ async function workOnRound({root, video, dir, store, command, getContext, signal
     const context = getContext();
     const currentVideo = context?.video?.id === video.id ? context.video : video;
     step = 'running the revision command';
-    const result = await runCommand(command, dir, {
+    const request = {
       task: 'Address the outstanding review notes on the active cut. Preserve prior versions. Write a new MP4 in the video folder. ' +
         'Return JSON with a fresh version, file path, optional manifest path, and replies keyed by outstanding comment ID. ' +
         'Folio will register the cut and post the replies. Leave approval to the owner.',
       context, video: currentVideo, activeVersion, round, outstanding, reviewPath,
-    }, signal, timeoutMs);
+    };
+    const result = execute ? await execute(request) : await runCommand(command, dir, request, signal, timeoutMs);
     step = 'checking the returned cut and replies';
     const {version, replies} = result ?? {};
     need(typeof version === 'string' && /^v\d+[a-zA-Z0-9._-]*$/.test(version) &&
@@ -152,7 +155,8 @@ async function workOnRound({root, video, dir, store, command, getContext, signal
     await store.withProjectLock(id, () => {
       checkCurrent(version);
       for (const cid of outstanding) {
-        store.markCommentAddressed(id, roundId, cid, replies[cid], version, [relative(dir, file)], agent);
+        const author = execute && result.authors?.[cid] || agent;
+        store.markCommentAddressed(id, roundId, cid, replies[cid], version, [relative(dir, file)], author);
       }
     });
     report('addressed');
@@ -167,9 +171,11 @@ async function workOnRound({root, video, dir, store, command, getContext, signal
 export async function runReviewWorker({
   root, video, command, getContext, once = false, signal, log = () => {},
   resumeRound = null, timeoutMs = 3_600_000, intervalMs = 1_000,
+  execute, submittedRound, expectedVersion, owner,
 }) {
   need(isAbsolute(root) && safeId(video?.id) && video.id !== 'projects', 'Expected a studio directory and video ID.');
-  need(Array.isArray(command) && command.every(arg => typeof arg === 'string' && !arg.includes('\0')) && command[0]?.trim(),
+  need(execute ? typeof execute === 'function' && (submittedRound || resumeRound) && !command :
+    Array.isArray(command) && command.every(arg => typeof arg === 'string' && !arg.includes('\0')) && command[0]?.trim(),
     'Supply a trusted review command and its arguments.');
   need(typeof getContext === 'function', 'Supply the video context reader.');
   need([timeoutMs, intervalMs].every(n => Number.isFinite(n) && n >= 1 && n <= 2 ** 31 - 1), 'Invalid worker timing.');
@@ -179,10 +185,11 @@ export async function runReviewWorker({
   need(realpathSync(dir) === dir, 'The video folder cannot be a symbolic link.');
   const store = new ReviewStore(join(root, '.folio', 'review'));
   const lock = join(store.storeDir, `worker-${video.id}.lock`);
-  const options = {root, video, dir, store, command, getContext, signal, timeoutMs, log};
+  const options = {root, video, dir, store, command, execute, expectedVersion, owner, getContext, signal, timeoutMs, log};
   await claimWorker(lock);
   try {
     if (resumeRound) return await workOnRound(options, resumeRound, true);
+    if (submittedRound) return await workOnRound(options, submittedRound, false);
     log(`Waiting for submitted reviews of ${video.id}.`);
     while (!signal?.aborted) {
       const next = store.pendingReviews(video.id).find(r => r.status === 'submitted');

@@ -23,7 +23,7 @@ const fields = form => Object.fromEntries(new FormData(form));
 const modal = $('modal');
 const shortcut = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 const composing = e => e.isComposing || e.keyCode === 229;
-let home, ctx, token, timer, dirty = false, sketch, disposeJobs;
+let home, ctx, token, timer, dirty = false, sketch, disposeJobs, disposeAgents;
 let edits = 0, board;
 let standouts, live, calendarMonth;
 let writes = 0, generation = 0;
@@ -123,6 +123,14 @@ async function change(op) {
 async function remoteState() {
   const response = await fetch('/api/remote', {cache:'no-store', headers:{'X-Folio-Token':token}});
   if (!response.ok) throw Error('Could not check remote access.');
+  return response.json();
+}
+async function agentState() {
+  const response = await fetch('/api/studio/agents?' + new URLSearchParams({video}), {
+    cache:'no-store', headers:{'X-Folio-Token':token}, signal:AbortSignal.timeout(10000),
+  });
+  if (response.status === 401) live?.expired();
+  if (!response.ok) throw Error('Could not check agent progress.');
   return response.json();
 }
 window.addEventListener('beforeunload', e => {
@@ -427,6 +435,7 @@ function finder() {
       $('comment').elements.text.focus();
     }],
     ['Video settings','settings',() => editVideo(ctx.video)],
+    ...(ctx.agents ? [['Stage agents','agents',() => $('agents').click()]] : []),
     ['Add scene','scenes',newScene],
     ['Toggle focus mode','focus',() => { $('focus').click(); focusEditor(); }],
   );
@@ -655,10 +664,11 @@ function reviewPanel() {
     ${rd ? `${cut?.video_rel ? `<video controls playsinline preload="metadata" aria-label="Active cut" src="${media(video,cut)}"></video>` : ''}
       <div class="row"><h3>Cut ${esc(rd.active)}</h3><a class="button" href="${desk(rd.active)}">Open Review Desk ${icon('upRight')}</a></div>
       ${buildStatus()}
-      <p>${rd.watcher.active ? 'Listener active' : 'Agent offline'} · ${rd.versions.map(v => `<a href="${desk(v.version)}">${esc(v.version)}</a>`).join(' / ')}</p>
-      ${rd.watcher.active ? '' : '<p>Submitted notes stay in the review inbox until an editor or worker picks them up.</p>'}
+      <p><span id="reviewListener">${rd.watcher.active ? 'Listener active' : 'Agent offline'}</span> · ${rd.versions.map(v => `<a href="${desk(v.version)}">${esc(v.version)}</a>`).join(' / ')}</p>
+      <p id="reviewWaiting" ${rd.watcher.active ? 'hidden' : ''}>Submitted notes stay in the review inbox until an editor or worker picks them up.</p>
       ${rd.rounds.slice().reverse().map(r => `<div class="checklist"><strong><a href="${desk(r.version)}&round=${esc(r.id)}">${esc(r.id)}</a> · ${esc(r.status.replace('_',' '))}</strong>
-        ${r.worker?.status === 'failed' ? `<p class="alert">Worker stopped during ${esc(r.worker.step)}. Check the terminal and any new cut before using --resume ${esc(r.id)}.</p>` : ''}
+        ${ctx.agents?.local && r.status === 'submitted' ? `<button type="button" data-agent-send="${esc(r.id)}" hidden>Send to agent</button>` : ''}
+        ${r.worker?.status === 'failed' && !ctx.agents?.jobs.some(job => job.round === r.id) ? `<p class="alert">Worker stopped during ${esc(r.worker.step)}. Check the terminal and any new cut before using --resume ${esc(r.id)}.</p>` : ''}
         ${r.notes.map(n => `<div class="request"><span>${['approved','addressed'].includes(n.status) ? '✓' : '○'}</span>
           <div><a href="${desk(n.addressedIn || r.version)}&round=${esc(r.id)}">${esc(n.text)}</a> · ${esc(n.status)}
           ${n.replies.length ? '<p>'+esc(n.replies.at(-1).text)+'</p>' : ''}</div></div>`).join('')}</div>`).join('')}` : '<h2>Bring in the first cut</h2>'}
@@ -774,6 +784,7 @@ function videoPage(sceneTools, compareCount) {
           ${standouts?.controls(v) ?? ''}
         </div>
         <div class="actions">
+          ${ctx.agents ? `<button id="agents" title="Stage agents" aria-label="Stage agents" aria-haspopup="dialog">${icon('agents')}<span>Stage agents</span></button>` : ''}
           <button id="spec" title="Video settings" aria-label="Video settings">${icon('settings')}<span>Video settings</span></button>
           <button id="focus"></button>
         </div>
@@ -815,7 +826,8 @@ function videoPage(sceneTools, compareCount) {
       </div>
       <div class="side">
         <section><h3>${icon('person')}Handoff</h3>
-          <p>Assigned to <b>${esc(a.agent)}</b></p>
+          ${ctx.agents ? '<div id="agentSummary"></div><div id="agentJobs" aria-live="polite"></div>' : ''}
+          <p>${ctx.agents ? 'Manual handoff to' : 'Assigned to'} <b>${esc(a.agent)}</b></p>
           <button class="all" id="handoff" aria-label="Prepare handoff ↗">Prepare handoff ${icon('upRight')}</button>
           <details><summary>Inputs and constraints</summary>
             <p>${esc(home.project.brief || 'No project brief yet.')}</p>
@@ -962,7 +974,7 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     if (e.repeat) return;
     if (modal.open) {
-      const form = modal.querySelector('#projectForm, #videoForm, #sceneForm, #performanceForm, #rendererForm');
+      const form = modal.querySelector('#projectForm, #videoForm, #sceneForm, #performanceForm, #rendererForm, #agentForm');
       if (form) form.querySelector('button.primary:enabled')?.click();
     } else if (dirty) $('save')?.click();
   }
@@ -1036,6 +1048,7 @@ async function load(ifCurrent, compareCount, background = false) {
   // An already-running server can serve updated UI files before restart.
   // Load the controls only when the API supports them.
   const tools = project.performance && await import('./standouts.js');
+  const agentTools = current?.agents && await import('./agents.js');
   const sceneTools = current?.sceneRenderers && target.startsWith('scene/') && await import('./scene-renderers.js');
   const remoteTools = projectState.remote && await import('./remote.js');
   const liveTools = projectState.revision && !live && await import('./live.js');
@@ -1046,6 +1059,7 @@ async function load(ifCurrent, compareCount, background = false) {
   const x = window.scrollX, y = window.scrollY;
   const player = document.querySelector('.cut video');
   disposeJobs?.();
+  disposeAgents?.();
   home = project; ctx = current;
   standouts = tools?.createStandouts({home, esc, href, formats, dialog, modal, submit, save:savePerformance});
   sketch?.dispose(); sketch = null;
@@ -1064,6 +1078,8 @@ async function load(ifCurrent, compareCount, background = false) {
   $('crumbs').innerHTML = '<a href="/studio/">'+esc(home.project.title)+'</a>' + (video ? icon('next')+'<span>'+esc(ctx.video.title)+'</span>' : '');
   if (video) videoPage(sceneTools, compareCount);
   else projectPage();
+  disposeAgents = agentTools?.mountAgents({ctx, home, target, dialog, modal, submit, change, esc, href, notice,
+    clean, poll:agentState, refresh:() => load(current, null, true)});
   const params = {jobs:'1', queue:'1'};
   if (video) params.video = video;
   disposeJobs = mountJobs($('studioJobs'), {ctx, home, queuePanel:$('jobQueue'), target, esc, href, clean, notice,

@@ -142,6 +142,11 @@ test('Tailscale pairing gates Studio, video ranges and Review Desk and writes ba
   const headers = {origin, 'X-Folio-Token':state.token};
   assert.equal((await api.get(origin+'/api/remote',{headers})).status(),403);
   const post = (path,data,options=headers) => api.post(origin+path,{headers:options,data});
+  const agentState = await api.get(origin+'/api/studio/agents?video=rolling-wheel',{headers});
+  assert.equal((await agentState.json()).local,false);
+  for (const action of ['agent-discover','agent-save','agent-send','agent-draft','agent-cancel','agent-retry']) {
+    assert.equal((await post('/api/studio',{action,video:demo.video,agent:'codex'})).status(),403);
+  }
   for (const h of [headers,{...headers,origin:'https://invalid.example'},{origin}]) {
     assert.equal((await post('/api/studio',{action:'remote-access',operation:'disable'},h)).status(),403);
   }

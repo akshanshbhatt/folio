@@ -11,7 +11,7 @@ The [local Studio walkthrough](studio.md) starts with one real, captioned wheel 
 | Projects | One local project per server. Discover folders from explicit roots, list videos, edit settings and rename titles from the CLI while retaining IDs | Reopen recent folders, relocate a project, share scoped series defaults and bind stages to approved asset revisions |
 | Stage records | Versioned stage and scene JSON, sketches and named comments. Search current writing and compare saved revisions from the CLI | Pin each media artifact by digest, add a machine-readable interchange schema, stage branches, visually compare synced cuts and accept alternatives |
 | Art direction | A drawable board and shot-specific direction, visual identity, elements and recipe fields | Arrange references and storyboard panels spatially, connect them to named elements, and show reusable controls across shots |
-| People and tools | Agent-neutral context and CLI saves, existing workflow text import, explicit local review worker with failure recovery | Capability negotiation and consent for model, provider and tool adapters. Route a revision to its previous model by default. Let the creator explicitly switch, compare and keep either result |
+| People and tools | Agent-neutral context and CLI saves, existing workflow text import, Codex and Antigravity assignments by stage, automatic review edits, local worker with failure recovery | Capability negotiation and consent for model, provider and tool adapters. Route a revision to its previous model by default. Let the creator explicitly switch, compare and keep either result |
 | Human review | Exact-frame marks, range and audio feedback, round checklist, replies, remapped times, approval and reopen | Associate each change with the exact code, scene, sound and frame revisions it produced. Select requests for a follow-up pass or undo one independently. Detect shared edits before reverting |
 | Rendering | Browser and CLI build review cuts and masters from saved inputs, trusted code and timed recordings. The CLI can also run an explicit voice worker | Preview the effect of a stage change on individual shots |
 | Release | Browser and CLI copy a current Studio master, available captions, poster, optional thumbnail, metadata, rights notes, dates, checksums and warnings to a new local folder | Bind release approval to the complete package. Add optional platform publication and post-release retention controls |
@@ -19,7 +19,7 @@ The [local Studio walkthrough](studio.md) starts with one real, captioned wheel 
 
 The [project queue](studio.md#set-priorities-and-reorder-jobs) runs one browser render or delivery at a time across all videos. Drag waiting jobs within or between the High, Normal and Low priority groups, or use the priority selector and arrow buttons. You can also pause, resume or cancel work before the final save. The local process can keep working through a server restart. Losing that process or restarting the machine requires checking the latest files and explicitly retrying unfinished work. Resuming from a saved checkpoint after a machine restart remains future work.
 
-The [automatic review handoff proposal](agent-handoff.md) describes one-time agent connections, producer selection per scene and recovery when a revision stalls.
+[Stage agents](agent-handoff.md) connects Codex and Antigravity to text drafts and bounded edits on review copies. Production source edits, conversation resumption and restoring historical producer settings remain future work.
 
 ## Build from the current tools
 

@@ -7,6 +7,7 @@ You can make your first Folio video with the chat account you already use. In th
 | I want to describe the video and have an assistant operate Folio | [Open Folio in Codex or Claude Code](#let-your-assistant-operate-folio) |
 | I already use ChatGPT or Claude in my browser | [Send a brief and bring the answer back](#get-a-story-edit) |
 | I prefer one terminal command for the AI step | [Run the same brief through a signed-in CLI](#use-a-personal-cli-instead-of-the-browser) |
+| I want a signed-in agent to draft a stage or receive a submitted round | [Set up Codex or Antigravity in Studio](agent-handoff.md) |
 | I want Folio to call models on a schedule | [Configure an API-backed stage](#choose-how-to-run-the-next-production) |
 
 ## Install Folio once

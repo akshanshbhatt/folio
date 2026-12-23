@@ -15,6 +15,8 @@ Open **One turn, zero distance**. Look at the topic, script, visual sketch, fixe
 
 The Short has a delivery target of 1080 × 1920. Its review proxy is 720 × 1280 at 30 fps. The native pipeline verifies the encoded movie, checks audio and picture durations, burns captions and writes SRT and WebVTT sidecars. The demo checks the three caption cues against the supplied script. Listen for timing and read the captions on the actual picture before signing off.
 
+For a subscription-backed revision, use [Stage agents](agent-handoff.md). You can assign one agent to the scene and another to Audio, then submit both notes together. The following offline example uses a separate worker.
+
 ### Run the demo worker
 
 Run the following in another terminal from the same checkout. If you already submitted the note in the [README demo](../README.md#local-setup), skip to step 3. The command runs the bundled [single-purpose adapter](../examples/studio/hold.mjs) once using the current shot's packaged code and assets. Use a POSIX shell and only run it with your trusted demo.
@@ -103,7 +105,7 @@ Work from another device while your project and render queue stay on the host. T
 
 If you paired with an earlier version of Studio, restart it, check **Keep paired until revoked** and pair once more. Existing temporary sessions stay temporary.
 
-**Who can edit?** Pair only trusted devices. A paired browser can read project data including paths, stream and download available files, edit stages, submit reviews and run jobs on the host. A running review worker may act on submitted notes. There is no viewer-only role. Only the local browser can issue codes or manage access.
+**Who can edit?** Pair only trusted devices. A paired browser can read project data including paths, stream and download available files, edit stages, submit reviews and run jobs on the host. When [automatic handoff](agent-handoff.md) is enabled, a paired browser can submit notes that consume the host’s subscription. A running review worker may also act on submissions. There is no viewer-only role. Only the local browser can issue codes or manage access.
 
 **What syncs?** Active Studio tabs check for saved changes on this server every two seconds. If you’re editing, Studio keeps your draft and offers **Open latest** in another tab. Compare your changes there before saving again. There’s no live co-typing or offline write queue. Refresh for changes made directly on disk, through the CLI or by another server. Review Desk checks for saved rounds separately. Playback quality and seeking depend on the original file and connection speed.
 
@@ -503,11 +505,11 @@ node src/cli.mjs review inbox --store "$STORE" --project rolling-wheel
 
 Standalone `review watch` reports a submission and exits. **Listener active** can mean either a watcher or a worker.
 
-Explicitly start a trusted adapter with `studio worker DIR VIDEO --command '["executable","/absolute/path/to/adapter"]'`. Programs run directly with your user permissions, environment and video folder as their working directory. They are unsandboxed and can spend money or send data if configured to do so. Only the CLI can start a review worker. Never use review text as shell code.
+Explicitly start a trusted adapter with `studio worker DIR VIDEO --command '["executable","/absolute/path/to/adapter"]'`. Programs run directly with your user permissions, environment and video folder as their working directory. They are unsandboxed and can spend money or send data if configured to do so. Only the CLI can launch a custom command as a review worker. Never use review text as shell code.
 
 - The worker claims one video, waits for a submitted round and marks the round in progress. It sends one JSON document on stdin with `task`, `context`, `video`, `activeVersion`, `round`, `outstanding` and `reviewPath`. The editor can inspect the original frames, marked images, filmstrips and source recipes locally.
 - The command writes a fresh MP4 under that video directory. It returns a single JSON document on stdout, for example `{"version":"v2","file":"renders/v2.mp4","manifest":"renders/v2.json","replies":{"c001":"Held the shot longer."}}`. The manifest is optional. Send logs to stderr. The default time limit is one hour and the stdout limit is 2 MiB.
 - Folio requires a fresh version and path and a reply for every outstanding comment. It checks for concurrent review changes, registers the cut, posts replies and leaves the decision to the reviewer. It cannot judge creative correctness. Registration and replies are separate writes. Inspect the returned cut and remaining replies after interruption.
 - The listener continues after success unless started with `--once`. A failure stops the worker. Check the terminal and refresh **Final review** for the failed step. The round stays in progress. After inspecting the files, repeat the command with `--resume round-001` in place of `--once` to retry just that round. If a cut was registered already, check it before rendering again. You can finish replies with the [review CLI](interactive-review.md#hand-off-a-round-and-check-the-revision).
 
-A compatible command can automate this return path. The worker does not discover or wake an existing Codex, Antigravity or Claude Code conversation. A stage's preferred contributor and voice label are separate from the executable chosen by the operator. See the [automatic review handoff proposal](agent-handoff.md) for the planned connection and routing settings.
+A compatible command can automate this return path. The worker does not discover or wake an existing Codex, Antigravity or Claude Code conversation. A stage's preferred contributor and voice label are separate from the executable chosen by the operator. For built-in Codex and Antigravity connections, see [Stage agents and automatic review handoff](agent-handoff.md).
