@@ -379,6 +379,8 @@ For example, register v2 and start a draft before the response arrives. The edit
 
 Leave the candidate and its source files in place until registration finishes. If another cut wins, the source changes or access expires, check the active version and refresh the list. Reconnect if necessary. Review the intended inputs before registering again. If a connection drops after sending the request, check whether the version already exists before retrying. Keep the previous version and avoid resubmitting an agent job.
 
+Use the [local measurement guide](registration-performance.md) to compare registration with reuse of an already verified render.
+
 ## Switch and compare scene renderers
 
 A scene ID follows a shot across cuts. Give one scene two implementations, keep the same narration, and compare both at the same moment. Folio can run its own component, a [Remotion composition](renderers.md#set-up-remotion), a HyperFrames HTML project or a Blender script or file. Each visual needs an implementation for the renderer you choose. Folio does not translate one scene language into another.
