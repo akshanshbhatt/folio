@@ -12,19 +12,8 @@ import {localPath, realFile, replaceJson} from './project-file.mjs';
 import {ReviewConflict, ReviewError, ReviewStore} from './review-engine.mjs';
 import {checkScriptPlan, scriptDigest, storyAvailable, verifyScriptPlan} from './studio-script.mjs';
 import {OperationError} from './studio-operation-schema.mjs';
-
-export const stages = [
-  ['idea', 'Topic', [], 'What question will draw the audience in? What will they learn?'],
-  ['story', 'Story', ['idea'], 'Outline the opening, turning points and payoff. Link evidence for factual claims.'],
-  ['script', 'Script', ['story'], 'Write the narration, dialogue and timing cues.'],
-  ['visuals', 'Visual ideas', ['script'], 'Sketch the framing. Describe what moves and why.'],
-  ['scenes', 'Scenes', ['visuals'], 'Plan the shot order. Add individual scenes to record their direction and recipes.'],
-  ['audio', 'Audio', ['script'], 'Plan the voice, music, effects, transcript and cue timing.'],
-  ['assembly', 'Assembly', ['scenes', 'audio'], 'Stitch the shots and sound. Check sync, transitions and captions.'],
-  ['review', 'Final review', ['assembly'], 'Record editorial decisions here. Use Review Desk for frame-specific requests.'],
-  ['thumbnail', 'Thumbnail', ['visuals'], 'Describe the key image, title treatment and alternatives.'],
-  ['release', 'Release', ['review', 'thumbnail'], 'Review the delivery checklist and prepare the publishing copy.'],
-].map(([id, label, needs, guide]) => ({id, label, needs, guide}));
+import {relatedTargets, stages} from './studio-stages.mjs';
+export {stages};
 export const formats = {unset: null, hd: [1920, 1080], uhd: [3840, 2160], short: [1080, 1920], custom: null};
 export const statuses = ['draft', 'requested', 'working', 'failed', 'ready'];
 const need = (ok, message) => { if (!ok) throw new ReviewError(message); };
@@ -91,18 +80,25 @@ export function initStudio(folder, options = {}) {
   return {root: realpathSync(root), project};
 }
 // An ambiguous or lossy read must never be used to approve a replacement.
-function studioRecord(file) {
+function studioRecord(file, checkPins = false) {
   const bytes = readFileSync(file);
   try {
     const source = new TextDecoder('utf-8', {fatal:true}).decode(bytes);
-    const value = JSON.parse(source);
+    // Traversal needs exact integer spellings on the revision and its pins.
+    // Track the containing object so fractional output settings remain valid.
+    const inexact = checkPins ? new WeakSet() : null;
+    const value = JSON.parse(source, checkPins ? function (key, item, context) {
+      if (typeof item === 'number' && context.source !== String(item)) inexact.add(this);
+      return item;
+    } : undefined);
+    if (inexact?.has(value) || inexact?.has(value?.inputs)) throw new ReviewError('Check the revision numbers.');
     if (duplicateJsonKey(source) === undefined) return value;
   } catch { /* Parser errors may contain private text. */ }
   throw new ReviewError('Check the Studio record for invalid UTF-8, JSON or duplicate keys.');
 }
-export function openStudio(folder) {
+export function openStudio(folder, {checkPins = false} = {}) {
   const root = realpathSync(folder);
-  const project = studioRecord(local(root, 'studio.json', false));
+  const project = studioRecord(local(root, 'studio.json', false), checkPins);
   need(project.schema === 1 && project.title, 'Unknown studio project format.');
   local(root, 'videos');
   // Catalog reads must also work on a read-only volume or a brand-new project.
@@ -113,8 +109,8 @@ export function openStudio(folder) {
 export function videoFolder(root, videoId) {
   return local(local(root, 'videos'), id(videoId));
 }
-export function readVideo(root, videoId) {
-  const data = studioRecord(local(videoFolder(root, videoId), 'video.json', false));
+export function readVideo(root, videoId, {checkPins = false} = {}) {
+  const data = studioRecord(local(videoFolder(root, videoId), 'video.json', false), checkPins);
   need(data.schema === 1 && data.id === videoId, 'Video ID and directory must agree.');
   return data;
 }
@@ -167,13 +163,13 @@ function targetFolder(dir, target, make = false) {
   return make ? subfolder(parent, key) : local(parent, key, true, true);
 }
 const revisionFile = version => 'v' + version + '.json';
-function versions(folder) {
-  if (!lstatSync(folder, {throwIfNoEntry: false})) return [];
+function versions(folder, required = false) {
+  if (!required && !lstatSync(folder, {throwIfNoEntry: false})) return [];
   return readdirSync(folder).filter(s => /^v[1-9]\d*\.json$/.test(s)).map(s => Number(s.slice(1, -5))).sort((a,b) => a-b);
 }
-function readRevision(folder, version) {
+function readRevision(folder, version, checkPins = false) {
   need(Number.isSafeInteger(version) && version > 0, 'Choose a saved revision.');
-  const data = studioRecord(local(folder, revisionFile(version), false));
+  const data = studioRecord(local(folder, revisionFile(version), false), checkPins);
   need(data.version === version && data.schema === 1, 'Invalid stage revision.');
   const parent = dirname(folder);
   const target = (basename(parent) === 'scenes' ? 'scene/' : '') + basename(folder);
@@ -183,12 +179,42 @@ function readRevision(folder, version) {
 export function revision(root, videoId, target, version) {
   return readRevision(targetFolder(videoFolder(root, videoId), target), version);
 }
-function allTargets(dir) {
-  const keys = stages.map(s => s.id);
+export function verifyStudioRevision(root, videoId, target, version) {
+  const folder = targetFolder(videoFolder(root, videoId), target);
+  const {inputs, outputs} = readRevision(folder, version, true);
+  // Old Assembly pins may differ from today's set of scenes. Check the
+  // shape and fixed prerequisites without following any historical edges.
+  need(plain(inputs) && Object.values(inputs).every(n => Number.isSafeInteger(n) && n >= 0) &&
+    relatedTargets(target, 'input', () => []).every(key => Object.hasOwn(inputs, key)), 'Check the saved input versions.');
+  need(plain(outputs), 'Check the saved outputs.');
+  outputFor(outputs, target);
+}
+function listedFolder(entry, visible, prefix = '') {
+  if (!safeId(entry.name)) return false;
+  if (!visible) return entry.isDirectory();
+  // Ignore hidden entries first. An allowed ID in a non-directory slot
+  // must not silently disappear from a traversal.
+  if (!visible(prefix + entry.name)) return false;
+  need(entry.isDirectory(), 'Expected a local Studio folder.');
+  return true;
+}
+export function studioTargets(dir, visible) {
+  const keys = stages.map(s => s.id).filter(key => !visible || visible(key));
   for (const entry of readdirSync(local(dir, 'scenes'), {withFileTypes:true}).sort((a,b) => a.name.localeCompare(b.name))) {
-    if (entry.isDirectory() && safeId(entry.name)) keys.push('scene/' + id(entry.name));
+    if (listedFolder(entry, visible, 'scene/')) keys.push('scene/' + id(entry.name));
   }
   return keys;
+}
+// A listing needs the revision numbers, never the text or discussion. Check
+// the actual directory and file slots before advertising a saved version.
+export function studioVersions(dir, target) {
+  const folder = targetFolder(dir, target);
+  const numbers = versions(folder, target.startsWith('scene/'));
+  for (const [index, version] of numbers.entries()) {
+    need(version === index + 1, 'Check the retained revision history.');
+    accessSync(local(folder, revisionFile(version), false), constants.R_OK);
+  }
+  return numbers;
 }
 function records(dir, keys) {
   return Object.fromEntries(keys.map(target => {
@@ -202,12 +228,11 @@ function records(dir, keys) {
   }));
 }
 function inputsFor(target, items) {
-  const needs = target.startsWith('scene/') ? ['visuals'] : [...stages.find(s => s.id === target).needs];
-  if (target === 'assembly') needs.push(...Object.keys(items).filter(key => key.startsWith('scene/')));
+  const needs = relatedTargets(target, 'input', () => Object.keys(items).filter(key => key.startsWith('scene/')));
   return Object.fromEntries(needs.map(key => [key, items[key]?.current?.version || 0]));
 }
 export function studioItems(dir) {
-  return itemsFor(dir, allTargets(dir));
+  return itemsFor(dir, studioTargets(dir));
 }
 function itemsFor(dir, keys) {
   const items = records(dir, keys);
@@ -240,10 +265,14 @@ export function studioCutIndex(root, video) {
   const data = json(file);
   return data.project_id === video ? data : null;
 }
+export function studioVideoIds(root, visible) {
+  return readdirSync(local(root, 'videos'), {withFileTypes:true})
+    .filter(entry => listedFolder(entry, visible)).map(entry => entry.name);
+}
+
 export function getStudio(folder) {
   const {root, project} = openStudio(folder);
-  const videos = readdirSync(join(root, 'videos'), {withFileTypes:true}).filter(e => e.isDirectory() && safeId(e.name))
-    .map(e => readVideo(root, e.name)).sort((a, b) => a.title.localeCompare(b.title));
+  const videos = studioVideoIds(root).map(id => readVideo(root, id)).sort((a, b) => a.title.localeCompare(b.title));
   const cuts = {}, performance = {};
   for (const v of videos) {
     const data = studioCutIndex(root,v.id);
@@ -316,11 +345,15 @@ function saveRevision(dir, project, video, op, {items = studioItems(dir), operat
 // Local operator pilot. Bind approvals to the actual project and video
 // directories, never to a model-supplied path or a display name.
 function scriptBinding(dir) {
+  return studioBinding(dirname(dirname(dir)), dir);
+}
+
+export function studioBinding(root, dir) {
   function identity(path) {
     const {dev, ino, birthtimeNs} = lstatSync(path, {bigint:true});
     return digest(String(dev), String(ino), String(birthtimeNs));
   }
-  return {projectId:identity(dirname(dirname(dir))), videoId:identity(dir),
+  return {projectId:identity(root), videoId:dir ? identity(dir) : null,
     actorId:digest('local', process.getuid?.() ?? userInfo().username)};
 }
 

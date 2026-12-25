@@ -4,6 +4,8 @@ An editor briefs a writer on an axle. While the writer works, a second editor ch
 
 Use this path for a text change to an existing Script. The operator chooses the project, video and files, reviews the proposed text and authorizes one plan. The commands run locally without Studio open. They do not contact a provider, render, approve or release anything.
 
+Before rewriting, [trace what depends on the Script](studio-traversal.md). Recheck the affected work after saving a new draft.
+
 ## Reproduce the conflict
 
 From the checkout, make a disposable Workshop project.

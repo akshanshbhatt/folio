@@ -42,4 +42,6 @@ For future work, follow the [development process](../development/README.md). Lin
 
 ## Script revisions
 
-The [Script pilot](https://github.com/akshanshbhatt/folio/pull/13) implements the guarded edit in [proposal 09](09-agent-operations.md). See the [Workshop walkthrough](../studio-operations.md), [CLI tests](../../tests/studio-operations.test.mjs), [agent input checks](../../tests/studio-agent-inputs.test.mjs) and [concurrent saves](../../tests/studio-operation-races.test.mjs). Broader traversal and delegated access remain proposals.
+The [Script pilot](https://github.com/akshanshbhatt/folio/pull/13) implements the guarded edit in [proposal 09](09-agent-operations.md). See the [Workshop walkthrough](../studio-operations.md), [CLI tests](../../tests/studio-operations.test.mjs), [agent input checks](../../tests/studio-agent-inputs.test.mjs) and [concurrent saves](../../tests/studio-operation-races.test.mjs).
+
+The read-only portion of 09-A covers [listing videos, targets and revisions](../studio-traversal.md) and [reviewing shared consumers](../studio-consumer-review.md). See the [CLI checks](../../tests/studio-traversal.test.mjs), [permission checks](../../tests/studio-traversal-scope.test.mjs) and [review limits](../../tests/studio-consumer-review.test.mjs). Wider assignment reads and delegated approval remain proposals.

@@ -6,11 +6,12 @@ import {createCanvas, loadImage} from '@napi-rs/canvas';
 import {ROOT, json} from '../src/common.mjs';
 import {inspectSeries} from '../src/series.mjs';
 
+const traversalPages = ['docs/studio-traversal.md', 'docs/studio-consumer-review.md'];
 const proposalPages = ['docs/development', 'docs/specs', '.github'].flatMap(dir =>
   readdirSync(join(ROOT, dir), {recursive: true}).filter(file => file.endsWith('.md')).map(file => join(dir, file)));
 
 test('guide, proposal and template links and shared images resolve in a local checkout', () => {
-  for (const page of ['README.md', 'docs/README.md', 'docs/architecture.md',
+  for (const page of ['README.md', 'docs/README.md', 'docs/architecture.md', 'CHANGELOG.md', ...traversalPages,
     'docs/production.md', 'docs/renderer-comparison.md', 'docs/renderers.md', 'docs/studio.md', 'docs/studio-operations.md',
     'docs/interactive-review.md', 'docs/agent-handoff.md', 'docs/studio-roadmap.md', 'CONTRIBUTING.md', 'NOTICE.md',
     'AGENTS.md', ...proposalPages]) {
@@ -48,8 +49,8 @@ test('pasted PR outlines identify the failure guide without relying on their tem
   }
 });
 
-test('complete JSON examples in proposals and templates parse', () => {
-  for (const page of proposalPages) {
+test('complete JSON examples in traversal guides, proposals and templates parse', () => {
+  for (const page of [...traversalPages, ...proposalPages]) {
     const source = readFileSync(join(ROOT, page), 'utf8');
     for (const [, , block] of source.matchAll(/^(`{3,}|~{3,})json\s*\n([\s\S]*?)^\1\s*$/gm)) {
       assert.doesNotThrow(() => JSON.parse(block), page);
