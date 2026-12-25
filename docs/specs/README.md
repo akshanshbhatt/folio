@@ -38,4 +38,6 @@ Workshop is a synthetic series proposed for the tests. The first video, `gears`,
 
 The open-source example must use redistributable fixtures. Real channel identities, reference cuts, tool credentials and private recipes remain in the creator’s workspace.
 
+The [agent operations proposal](09-agent-operations.md) shows how a writer can inspect a scoped assignment and save one draft without overwriting a newer decision.
+
 For future work, follow the [development process](../development/README.md). Link the decision, implementation PRs and verified guide as each proposal is adopted.
