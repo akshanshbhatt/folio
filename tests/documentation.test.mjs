@@ -11,7 +11,7 @@ const proposalPages = ['docs/development', 'docs/specs', '.github/PULL_REQUEST_T
 
 test('guide, proposal and template links and shared images resolve in a local checkout', () => {
   for (const page of ['README.md', 'docs/README.md', 'docs/architecture.md',
-    'docs/production.md', 'docs/renderer-comparison.md', 'docs/renderers.md', 'docs/studio.md',
+    'docs/production.md', 'docs/renderer-comparison.md', 'docs/renderers.md', 'docs/studio.md', 'docs/studio-operations.md',
     'docs/interactive-review.md', 'docs/agent-handoff.md', 'docs/studio-roadmap.md', 'CONTRIBUTING.md', 'NOTICE.md',
     'AGENTS.md', '.github/pull_request_template.md', ...proposalPages]) {
     const source = readFileSync(join(ROOT, page), 'utf8');

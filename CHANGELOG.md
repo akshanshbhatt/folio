@@ -6,6 +6,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Studio and review
 
+- [Preview a Script edit and save one reviewed draft](docs/studio-operations.md). If Story changes, keep the proposed wording and compare the new assignment. A plain CLI save now refuses a stale Script. Full handoffs can pass the reviewed `--if-assignment` digest.
 - [Assign Codex and Antigravity by stage or scene](docs/agent-handoff.md). Request text drafts or opt into automatic handoff on Submit. Studio combines supported edits in one review copy and leaves approval to the reviewer.
 - [Pair a browser over Tailscale](docs/studio.md#use-studio-over-tailscale) to watch cuts, edit a project, submit reviews and control jobs on the host. Studio refreshes saved changes across browsers and protects open drafts. Remote access is off by default. Choose a 24-hour session or remember a trusted browser across Studio restarts. Revoke browsers individually from the host.
 - [Switch a scene’s renderer](docs/studio.md#switch-and-compare-scene-renderers) in Studio or the CLI, render a new cut and compare up to four pictures at the same scene time. [Wheel studies](docs/studio.md#compare-the-four-wheels) renders the same take in Folio, Remotion, HyperFrames and Blender, in both 16:9 and 9:16.

@@ -106,13 +106,15 @@ function alive(pid){
 }
 // Use an atomic hard link to a fully written token. A second lock elects one
 // reaper if an owner dies. A different host's active lock is always respected.
-export async function withLock(lock,task) {
+export async function withLock(lock,task,{signal,deadline=Date.now()+30*60*1000}={}) {
+  signal?.throwIfAborted();
   mkdirSync(dirname(lock),{recursive:true});
   const owner={host:hostname(),pid:process.pid,id:randomUUID()}, token=lock+'.claim-'+owner.id;
   writeFileSync(token,JSON.stringify(owner));let held=false;
-  const deadline=Date.now()+30*60*1000;
   try{
     while(!held) {
+      signal?.throwIfAborted();
+      if(Date.now()>=deadline)throw Object.assign(Error('Timed out waiting for another writer: '+lock),{code:'LOCK_TIMEOUT'});
       try{linkSync(token,lock);held=true;continue;}
       catch(e){if(e.code!=='EEXIST')throw e;}
       let previous;
@@ -120,16 +122,15 @@ export async function withLock(lock,task) {
       if(previous.host===owner.host&&Number.isSafeInteger(previous.pid)&&!alive(previous.pid)){
         await withLock(lock+'.reap-'+previous.id,()=>{
           try{if(json(lock).id===previous.id)unlinkSync(lock);}catch(e){if(e.code!=='ENOENT')throw e;}
-        });
+        },{signal,deadline});
         continue;
       }
-      if(Date.now()>deadline)throw Error('Timed out waiting for another writer: '+lock);
-      await wait(150);
+      await wait(Math.min(150, deadline-Date.now()),undefined,{signal});
     }
     return await task();
   }finally{
-    if(held)unlinkSync(lock);
-    rmSync(token,{force:true});
+    try{if(held)unlinkSync(lock);}
+    finally{rmSync(token,{force:true});}
   }
 }
 export async function publishBundle({folder,input,tmp,expected,checkInputs=()=>{},projectHashes={}}) {

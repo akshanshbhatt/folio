@@ -293,6 +293,8 @@ Each revision is a new JSON file. For example, the following script record depen
 
 The optional output fields are `config` and, for visual ideas, `board`. The board stores normalized pen strokes. An input of zero means that work had no saved revision yet. Studio writes new files exclusively, serializes project edits and rejects a mismatched base. Project settings, schedules and discussions are mutable. Files are ordinary local files, so preserve the originals outside Studio too.
 
+For a text edit to an existing Script, try the [guarded script walkthrough](studio-operations.md). It checks the Story twice, preserves configuration and gives you a receipt you can recover after a lost reply.
+
 **Prepare handoff** gives a contributor a prompt with a command to retrieve the project brief, video settings, all current records, comments, review references, target, inputs and base version. The contributor needs local file access. Only share that full context with someone authorized to see the video. Keep credentials out of prompts and records.
 
 ```sh
@@ -303,11 +305,17 @@ printf '%s\n' "A shadow crosses the dial." > "$T/rewrite.md"
 node src/cli.mjs studio context "$P" sunrise --target script
 node src/cli.mjs studio save "$P" sunrise --target script --base 0 --file "$T/script.md" --agent "Writer A"
 node src/cli.mjs studio note "$P" sunrise --target script --base 1 --author "Director" --text "Open on the shadow."
-node src/cli.mjs studio save "$P" sunrise --target script --base 1 --file "$T/rewrite.md" --status ready
+node src/cli.mjs studio context "$P" sunrise --target script > "$T/assignment.json"
+cat "$T/assignment.json"
+guard=$(node -p 'require(process.argv[1]).assignment.digest' "$T/assignment.json")
+node src/cli.mjs studio save "$P" sunrise --target script --base 1 \
+  --if-assignment "$guard" --file "$T/rewrite.md" --status ready
 node src/cli.mjs studio search "$P" shadow --video sunrise
 node src/cli.mjs studio compare "$P" sunrise --target script --from 1 --to 2
 node src/cli.mjs studio restore "$P" sunrise --target script --base 2 --from 1
 ```
+
+For a Script handoff with full outputs, keep `assignment.digest` from the context you actually reviewed. Pass it as `--if-assignment DIGEST` alongside the same `--base` on `studio save`. On conflict, keep your draft and compare fresh context before trying again. Without that guard, a save refuses an already stale Script but cannot detect a changed brief, discussion or a Story edit before the first Script. Other targets still check only their base on CLI save. Manual edits in the browser keep their existing base and direct input checks.
 
 Use `--target scene/opening` for one shot. Read `assignment.base` from `context --target` for a save, comment or restore. This is the target's latest version, initially zero. A comment leaves that counter unchanged. The restore above creates script version 3 as a draft. Supply a complete output object with `--outputs file.json` to keep structured configuration or a drawing. A save replaces the entire output of that target. The previous contributor or model label carries forward. Set `--agent` to change it. A new target falls back to the video and then project preference. The labels carry intent, without authenticating an identity, choosing a provider account or launching a session.
 

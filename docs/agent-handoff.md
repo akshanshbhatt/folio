@@ -50,6 +50,8 @@ Agents propose bounded edits. Studio checks the instructions, runs FFmpeg locall
 
 Save any current stage changes. Choose **Request a draft** under Handoff and describe the change. Studio passes the stage text, project direction, recent discussion and relevant upstream text to its assigned agent. It appends the returned text as a draft version and keeps existing drawing and configuration fields. Check those fields against the new text. If newer inputs arrive, the job stops to protect your work. Use manual handoff for target text over 12,000 characters.
 
+For a Script request, Studio checks that Story is current before calling the writer and checks the assignment again while holding the save lock. For example, if a producer changes the brief while the draft is waiting to save, the previous script stays in place. Read the updated direction before starting another job. To keep proposed words in a separate file and review the exact change before saving, use the [local script walkthrough](studio-operations.md).
+
 ## Recovery and privacy
 
 - The Studio server runs one agent job at a time in its own queue. Rendering and delivery jobs have a separate queue. Keep only one dispatcher for a given video. A standalone watcher reports submissions and cannot make edits.

@@ -4,6 +4,7 @@ import {digest} from './common.mjs';
 import {realFile} from './project-file.mjs';
 import {ReviewError, ReviewStore} from './review-engine.mjs';
 import {changeStudio, studioContext} from './studio.mjs';
+import {storyAvailable} from './studio-script.mjs';
 import {nextVersion, projectQueue} from './studio-jobs.mjs';
 import {runReviewWorker} from './studio-worker.mjs';
 import {revisionInstructions, revisionSchema, validateRevision} from './studio-revision.mjs';
@@ -56,6 +57,8 @@ export async function draftStage({root,video,job,ask,progress,signal}) {
   const get = () => studioContext(root,video,target);
   const ctx = get();
   const current = ctx.items[target]?.current;
+  if (target === 'script') need(storyAvailable(ctx.items) && !ctx.items.story.stale,
+    'Review Story and its inputs before requesting a Script draft.');
   need(draftKey(ctx) === job.input, 'The saved stage or its inputs changed. Start a fresh draft.');
   const prompt = [intro,'Write the full replacement stage text in text and one short change description in summary.',
     'Keep required asset and production constraints. Do not claim to have made any media.',
@@ -69,7 +72,8 @@ export async function draftStage({root,video,job,ask,progress,signal}) {
   signal.throwIfAborted();
   need(draftKey(get()) === job.input, 'The saved stage or its inputs changed. Start a fresh draft.');
   const entry = await changeStudio(root,{action:'save',video,target,agent:author(profile),base:ctx.assignment.base,
-    inputs:ctx.assignment.inputs,outputs:{...current?.outputs,text:draft.text},summary:draft.summary,status:'draft'});
+    inputs:ctx.assignment.inputs,assignmentDigest:ctx.assignment.digest,
+    outputs:{...current?.outputs,text:draft.text},summary:draft.summary,status:'draft'});
   return 'v'+entry.version;
 }
 
