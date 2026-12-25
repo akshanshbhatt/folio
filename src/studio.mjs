@@ -6,7 +6,7 @@ import {setImmediate as yieldToIO} from 'node:timers/promises';
 import {basename, dirname, join, resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {digest, json, safeId, write} from './common.mjs';
+import {digest, duplicateJsonKey, json, safeId, write} from './common.mjs';
 import {withLock} from './integrity.mjs';
 import {localPath, realFile, replaceJson} from './project-file.mjs';
 import {ReviewConflict, ReviewError, ReviewStore} from './review-engine.mjs';
@@ -90,9 +90,19 @@ export function initStudio(folder, options = {}) {
   mkdirSync(join(root, 'videos'));
   return {root: realpathSync(root), project};
 }
+// An ambiguous or lossy read must never be used to approve a replacement.
+function studioRecord(file) {
+  const bytes = readFileSync(file);
+  try {
+    const source = new TextDecoder('utf-8', {fatal:true}).decode(bytes);
+    const value = JSON.parse(source);
+    if (duplicateJsonKey(source) === undefined) return value;
+  } catch { /* Parser errors may contain private text. */ }
+  throw new ReviewError('Check the Studio record for invalid UTF-8, JSON or duplicate keys.');
+}
 export function openStudio(folder) {
   const root = realpathSync(folder);
-  const project = json(local(root, 'studio.json', false));
+  const project = studioRecord(local(root, 'studio.json', false));
   need(project.schema === 1 && project.title, 'Unknown studio project format.');
   local(root, 'videos');
   // Catalog reads must also work on a read-only volume or a brand-new project.
@@ -104,7 +114,7 @@ export function videoFolder(root, videoId) {
   return local(local(root, 'videos'), id(videoId));
 }
 export function readVideo(root, videoId) {
-  const data = json(local(videoFolder(root, videoId), 'video.json', false));
+  const data = studioRecord(local(videoFolder(root, videoId), 'video.json', false));
   need(data.schema === 1 && data.id === videoId, 'Video ID and directory must agree.');
   return data;
 }
@@ -163,7 +173,7 @@ function versions(folder) {
 }
 function readRevision(folder, version) {
   need(Number.isSafeInteger(version) && version > 0, 'Choose a saved revision.');
-  const data = json(local(folder, revisionFile(version), false));
+  const data = studioRecord(local(folder, revisionFile(version), false));
   need(data.version === version && data.schema === 1, 'Invalid stage revision.');
   const parent = dirname(folder);
   const target = (basename(parent) === 'scenes' ? 'scene/' : '') + basename(folder);
@@ -187,7 +197,7 @@ function records(dir, keys) {
     const comments = join(folder, 'comments.json');
     return [target, {
       current: latest ? readRevision(folder, latest) : null,
-      comments: lstatSync(comments, {throwIfNoEntry:false}) ? json(local(folder, 'comments.json', false)) : [],
+      comments: lstatSync(comments, {throwIfNoEntry:false}) ? studioRecord(local(folder, 'comments.json', false)) : [],
     }];
   }));
 }
@@ -196,7 +206,10 @@ function inputsFor(target, items) {
   if (target === 'assembly') needs.push(...Object.keys(items).filter(key => key.startsWith('scene/')));
   return Object.fromEntries(needs.map(key => [key, items[key]?.current?.version || 0]));
 }
-export function studioItems(dir, keys = allTargets(dir)) {
+export function studioItems(dir) {
+  return itemsFor(dir, allTargets(dir));
+}
+function itemsFor(dir, keys) {
   const items = records(dir, keys);
   function changed(target) {
     const row = items[target];
@@ -320,7 +333,7 @@ function scriptHost(folder, videoId, writing = false) {
 }
 
 function scriptItems(dir) {
-  return studioItems(dir, ['idea','story','script']);
+  return itemsFor(dir, ['idea','story','script']);
 }
 
 export function scriptSnapshot(folder, videoId) {
@@ -420,7 +433,7 @@ export async function changeStudio(folder, op) {
       const version = versions(target).at(-1) || 0;
       checkBase(op.base, version);
       const file = local(targetFolder(dir, op.target, true), 'comments.json', false, true);
-      const list = lstatSync(file, {throwIfNoEntry: false}) ? json(file) : [];
+      const list = lstatSync(file, {throwIfNoEntry: false}) ? studioRecord(file) : [];
       const comment = {author, text: message, version, created: timestamp()};
       write(file, [...list, comment]);
       return comment;

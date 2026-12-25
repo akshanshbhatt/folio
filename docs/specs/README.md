@@ -38,10 +38,8 @@ Workshop is a synthetic series proposed for the tests. The first video, `gears`,
 
 The open-source example must use redistributable fixtures. Real channel identities, reference cuts, tool credentials and private recipes remain in the creator’s workspace.
 
-The [agent operations proposal](09-agent-operations.md) shows how a writer can inspect a scoped assignment and save one draft without overwriting a newer decision.
-
 For future work, follow the [development process](../development/README.md). Link the decision, implementation PRs and verified guide as each proposal is adopted.
 
 ## Script revisions
 
-The first implementation of [proposal 09](https://github.com/akshanshbhatt/folio/pull/12) covers the stale Script case. See the [Workshop walkthrough](../studio-operations.md), [CLI tests](../../tests/studio-operations.test.mjs) and [concurrent saves](../../tests/studio-operation-races.test.mjs). Broader traversal and delegated access remain proposals.
+The [Script pilot](https://github.com/akshanshbhatt/folio/pull/13) implements the guarded edit in [proposal 09](09-agent-operations.md). See the [Workshop walkthrough](../studio-operations.md), [CLI tests](../../tests/studio-operations.test.mjs), [agent input checks](../../tests/studio-agent-inputs.test.mjs) and [concurrent saves](../../tests/studio-operation-races.test.mjs). Broader traversal and delegated access remain proposals.

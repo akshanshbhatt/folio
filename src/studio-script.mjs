@@ -39,6 +39,13 @@ export function storyAvailable({script, story}) {
   return Number.isSafeInteger(previous) && previous >= 0 && previous <= (story.current?.version ?? 0);
 }
 
+// A missing first Story and a saved Story whose only direction is private
+// configuration require different handoffs.
+export function storyVisible({story}) {
+  const text = story.current?.outputs?.text;
+  return !story.current || (typeof text === 'string' && !!text.trim());
+}
+
 function currentRead(snapshot, expected) {
   const {video, items:{script, story}} = snapshot;
   const base = script.current?.version;
@@ -46,7 +53,7 @@ function currentRead(snapshot, expected) {
   if (expected && expected.base !== base) throw new OperationError('STALE_TARGET', 'base');
   if (!script.current) throw new OperationError('UNAVAILABLE', 'target');
   const inputs = {story:story.current?.version ?? 0};
-  if (!storyAvailable(snapshot.items)) throw new OperationError('UNAVAILABLE', 'story');
+  if (!storyAvailable(snapshot.items) || !storyVisible(snapshot.items)) throw new OperationError('UNAVAILABLE', 'story');
   if (story.stale || (expected && expected.inputs.story !== inputs.story)) throw new OperationError('STALE_INPUT', 'story');
   const assignmentDigest = scriptDigest(snapshot);
   if (expected && expected.assignmentDigest !== assignmentDigest) {

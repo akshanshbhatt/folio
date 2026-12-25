@@ -264,7 +264,7 @@ test('09-B · recheck a torn read once and stop if the assignment keeps changing
     const bytes = read(file,...args);
     if (!String(file).endsWith('/studio.json')) return bytes;
     reads++;
-    return JSON.stringify({...JSON.parse(bytes),brief:String(keepChanging ? reads : Math.min(reads,2))});
+    return Buffer.from(JSON.stringify({...JSON.parse(bytes),brief:String(keepChanging ? reads : Math.min(reads,2))}));
   });
   assert.equal((await studioOperation(root,request)).direction.brief, '2');
   assert.equal(reads, 4);
@@ -299,4 +299,48 @@ test('09-F · a caller cannot change approved text while the writer yields', asy
   approved.text = 'Unreviewed change';
   await saving;
   assert.equal(ctx().items.script.current.outputs.text, text);
+});
+
+test('09-B · a Story with private configuration alone requires manual review', async t => {
+  const {change, reject, read, preview, video, target} = await workshop(t);
+  read();
+  await change({action:'save', target:'story', base:1, outputs:{config:{note:'PRIVATE-DIRECTION'}}});
+  reject('UNAVAILABLE', 'read', video, target);
+  reject('UNAVAILABLE', ...preview);
+});
+
+test('09-B · malformed stored inputs cannot become a replacement assignment', async t => {
+  const {root, video, target, reject, read, plan, apply} = await workshop(t);
+  read();
+  const p = plan();
+  const file = join(root, 'videos', video, 'stages/story/v1.json');
+  const source = readFileSync(file, 'utf8');
+  const invalid = Buffer.from(source);
+  invalid[invalid.indexOf('axle')] = 0xff;
+  for (const data of [invalid, source.replace('"text":', '"text":"PRIVATE-DIRECTION","text":')]) {
+    fs.writeFileSync(file, data);
+    reject('UNAVAILABLE', 'read', video, target);
+    reject('UNAVAILABLE', ...apply(p));
+  }
+});
+
+test('09-G · failure at the publication link leaves only the prior version and permits one retry', async t => {
+  const {root, read, plan, ctx, ops, apply} = await workshop(t);
+  read();
+  const approved = plan(), before = treeHash(root);
+  let attempts = 0;
+  intercept(t, 'linkSync', (link, source, target) => {
+    if (String(target).endsWith('v2.json')) {
+      attempts++;
+      throw Object.assign(Error('Simulated full volume'), {code:'ENOSPC'});
+    }
+    return link(source,target);
+  });
+  const request = {version:1,operation:'apply',plan:approved,accept:approved.planDigest};
+  await assert.rejects(studioOperation(root, request), {code:'UNKNOWN_RESULT'});
+  assert.equal(attempts, 1);
+  assert.equal(treeHash(root), before);
+  assert.equal(ops(...apply(approved)).replayed, false);
+  assert.equal(ops(...apply(approved)).replayed, true);
+  assert.equal(ctx().items.script.current.version, 2);
 });

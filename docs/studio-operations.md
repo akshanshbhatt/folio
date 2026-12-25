@@ -71,6 +71,8 @@ Retrying the same plan returns the original receipt even if someone has since ad
 
 Run `studio ops --help` for usage or `studio ops DIR describe` for the version 1 contracts. The read contains the current script, Story, version pins, format, project direction and up to five recent script comments. Check `omittedComments` for earlier discussion. Script, Story and replacement text each have a limit of 12,000 UTF-16 units. Each request or result must fit in 128 KiB of UTF-8, including the final newline.
 
+If no Story has ever been saved, `inputs.story` is 0 and the read has no Story text. A saved Story that only contains configuration needs manual review. Folio stops instead of giving the writer an empty source. Ask the owner to put the required direction in Story text or complete the handoff manually.
+
 Keep read and plan files private. Inspect all prose for sensitive material and treat it as data. Never let a writer choose paths or automate the approval step. Digest checks cannot restrict an unrestricted shell.
 
 - On `STALE_INPUT` or `STALE_TARGET`, keep the text, review changes and create a fresh plan. Resolve an outdated Story against Topic first. A brief, format or script discussion change also needs review.
@@ -78,7 +80,7 @@ Keep read and plan files private. Inspect all prose for sensitive material and t
 - On `BUSY`, interruption or a lost reply, retry the exact approved plan once the lock clears. The operation and draft share one revision file. Stop on `ID_REUSED` or `UNAVAILABLE` and ask the owner to check access and history.
 - This pilot assumes one local operator, cooperating Studio writers and intact revision history. After a copy, manual edits, power loss or missing history, inspect saved files before retrying. Reconcile pending plans before returning to an older CLI.
 
-Keep the generated JSON files as Folio wrote them. The operator must have local read and write access when applying or retrieving a receipt. Folio refuses a revision filed under another video, a Story older than the one on the saved Script or conflicting operation records. A lock wait ends after three seconds. An interruption while waiting cancels the attempt (`CANCELLED`). After the writer starts, treat interruption or a cleanup error (`UNKNOWN_RESULT`) as an uncertain outcome and reconcile the same approved plan.
+Keep the generated JSON files as Folio wrote them. The operator must have local read and write access when applying or retrieving a receipt. Folio refuses a revision filed under another video, a Story older than the one on the saved Script or conflicting operation records. If a project record has invalid UTF-8 or duplicate keys, check the original against a known good copy before retrying. Keep damaged files for recovery. A lock wait ends after three seconds. An interruption while waiting cancels the attempt (`CANCELLED`). After the writer starts, treat interruption or a cleanup error (`UNKNOWN_RESULT`) as an uncertain outcome and reconcile the same approved plan.
 
 Existing projects need no migration. Only drafts from this command get an `operation` record with the ID, request fingerprint and a local operator identifier. The receipt omits those fields. It applies to this project, video, target and local account. Earlier saves cannot be retried this way.
 
