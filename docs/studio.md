@@ -377,7 +377,7 @@ Place a finished MP4 in the video's `cuts/` folder, refresh **Final review** and
 
 For example, register v2 and start a draft before the response arrives. The editor keeps the draft on the revision you saw. Finish or copy the draft before refreshing the cut list. If another editor saved a change, compare the two versions before saving again. A saved note on v1 stays with v1.
 
-Leave the candidate and its source files in place until registration finishes. If another cut wins, the source changes or access expires, check the active version and refresh the list. Reconnect if necessary. Review the intended inputs before registering again. If a connection drops after sending the request, check whether the version already exists before retrying. Keep the previous version and avoid resubmitting an agent job.
+Leave the project, candidate, source files and local assets in place until registration finishes. If another cut wins, the source changes or access expires, check the active version and refresh the list. Reconnect if necessary. Review the intended inputs before registering again. If a connection drops or a folder moves, check the original project for a saved version, worker lock and replies. Confirm the worker has stopped and inspect the agent history before retrying. A second submission could repeat a paid request.
 
 Use the [local measurement guide](registration-performance.md) to compare registration with reuse of an already verified render.
 

@@ -5,18 +5,21 @@ import {isAbsolute, join, relative} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {exists, json, safeId, write} from './common.mjs';
+import {watchOutputFiles} from './export-files.mjs';
 import {withLock} from './integrity.mjs';
 import {localPath, realFile} from './project-file.mjs';
 import {ReviewStore} from './review-engine.mjs';
-import {registerStudioCut} from './studio-cuts.mjs';
+import {registerStudioCut, watchStudioFolders} from './studio-cuts.mjs';
 
 const need = (ok, message) => { if (!ok) throw Error(message); };
 const agent = 'Studio worker';
 
 // Serialize only the claim. A second listener should report the live owner
 // immediately, and the desk must remain writable while a command is running.
-async function claimWorker(lock) {
+async function claimWorker(lock, folders) {
+  const claim = watchOutputFiles('review handoff');
   await withLock(lock + '.claim', () => {
+    need(folders(), 'The Studio folder changed while claiming the review.');
     if (exists(lock)) {
       const owner = json(lock);
       let live = true;
@@ -26,7 +29,12 @@ async function claimWorker(lock) {
       need(!live, `A review worker is already running on ${owner.host} (PID ${owner.pid}).`);
     }
     write(lock, {pid: process.pid, host: hostname()});
+    claim.add(lock);
   });
+  return () => {
+    try { claim.check(); return folders(); }
+    catch { return false; }
+  };
 }
 
 async function runCommand(command, cwd, request, signal, timeoutMs) {
@@ -89,11 +97,18 @@ function readRound(store, id, dir, roundId) {
   return {round, project: state.project};
 }
 
-async function workOnRound({root, video, dir, store, command, execute, expectedVersion, owner, getContext, signal, timeoutMs, log}, roundId, resume) {
+async function workOnRound({root, video, dir, store, command, execute, expectedVersion, owner, getContext, signal, timeoutMs, log, checkWorker}, roundId, resume) {
   const {id} = video;
   need(/^round-\d+$/.test(roundId), 'Invalid review round ID.');
+  const review = join(dir,'review'), rounds = join(review,'rounds');
+  const ownRound = watchStudioFolders(review,rounds,join(rounds,roundId));
+  const checkOwner = () => {
+    checkWorker();
+    need(ownRound(), 'The review folder changed. Inspect the original round and agent history before retrying.');
+  };
   const reviewPath = realFile(dir, `review/rounds/${roundId}/REVIEW.md`);
   const {round, project} = await store.withProjectLock(id, () => {
+    checkOwner();
     signal?.throwIfAborted();
     const current = readRound(store, id, dir, roundId);
     const expected = resume ? 'in_progress' : 'submitted';
@@ -108,9 +123,13 @@ async function workOnRound({root, video, dir, store, command, execute, expectedV
   let step = 'preparing the brief';
   // Never copy a command line or stderr into the browser. Either can
   // contain credentials. The terminal retains the detailed diagnostic.
-  const report = status => write(progress, {round:roundId, status, step, updated:new Date().toISOString()});
+  const report = status => {
+    checkOwner();
+    write(progress, {round:roundId, status, step, updated:new Date().toISOString()});
+  };
   const outstanding = round.comments.filter(c => c.status === 'in_progress').map(c => c.comment_id);
   const checkCurrent = version => {
+    checkOwner();
     const current = readRound(store, id, dir, roundId);
     // Registration adds offsets to every earlier note, leaving the review itself intact.
     if (version !== activeVersion) {
@@ -134,6 +153,7 @@ async function workOnRound({root, video, dir, store, command, execute, expectedV
       context, video: currentVideo, activeVersion, round, outstanding, reviewPath,
     };
     const result = execute ? await execute(request) : await runCommand(command, dir, request, signal, timeoutMs);
+    checkOwner();
     step = 'checking the returned cut and replies';
     const {version, replies} = result ?? {};
     need(typeof version === 'string' && /^v\d+[a-zA-Z0-9._-]*$/.test(version) &&
@@ -153,6 +173,7 @@ async function workOnRound({root, video, dir, store, command, execute, expectedV
     // Once published, finish the replies as one serialized operation, even
     // if the listener is asked to stop. Approval remains an owner decision.
     step = 'posting replies';
+    checkOwner();
     await store.withProjectLock(id, () => {
       checkCurrent(version);
       for (const cid of outstanding) {
@@ -186,13 +207,20 @@ export async function runReviewWorker({
   need(realpathSync(dir) === dir, 'The video folder cannot be a symbolic link.');
   const store = new ReviewStore(join(root, '.folio', 'review'));
   const lock = join(store.storeDir, `worker-${video.id}.lock`);
-  const options = {root, video, dir, store, command, execute, expectedVersion, owner, getContext, signal, timeoutMs, log};
-  await claimWorker(lock);
+  // Losing the video or round still permits release of our original claim.
+  // A different store or lock must not receive even a failure status.
+  const ownVideo = watchStudioFolders(join(root,'videos'),dir);
+  const owned = await claimWorker(lock, watchStudioFolders(root,join(root,'.folio'),store.storeDir));
+  const checkWorker = () => need(owned() && ownVideo(),
+    'The Studio folder or worker claim changed. Inspect the original project and agent history before retrying.');
+  const options = {root, video, dir, store, command, execute, expectedVersion, owner, getContext, signal, timeoutMs, log, checkWorker};
   try {
+    checkWorker();
     if (resumeRound) return await workOnRound(options, resumeRound, true);
     if (submittedRound) return await workOnRound(options, submittedRound, false);
     log(`Waiting for submitted reviews of ${video.id}.`);
     while (!signal?.aborted) {
+      checkWorker();
       const next = store.pendingReviews(video.id).find(r => r.status === 'submitted');
       if (next) {
         store.clearWatcherHeartbeat();
@@ -205,7 +233,9 @@ export async function runReviewWorker({
       }
     }
   } finally {
-    store.clearWatcherHeartbeat();
-    rmSync(lock, {force: true});
+    if (owned()) {
+      store.clearWatcherHeartbeat();
+      rmSync(lock, {force: true});
+    }
   }
 }

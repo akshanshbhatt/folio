@@ -53,6 +53,17 @@ function directoryId(path) {
   if (info?.isDirectory()) return [info.dev,info.ino,info.birthtimeNs].join(':');
 }
 
+// A matching path and even an identical copy of the metadata cannot transfer
+// a pending render or review command to a different project.
+export function watchStudioFolders(...paths) {
+  const original = paths.map(directoryId);
+  if (!original.every(Boolean)) throw new ReviewConflict('Missing Studio folder.');
+  return () => {
+    try { return paths.every((path,index) => directoryId(path) === original[index]); }
+    catch { return false; }
+  };
+}
+
 export async function registerStudioCut(root, video, {version, file, bundle, manifest, expectedVersion, build},
   {signal, checkCurrent, withCommit} = {}) {
   if (typeof version !== 'string' || !/^v\d+[a-zA-Z0-9._-]*$/.test(version)) throw Error('Supply a version such as v1 or v2.');
@@ -68,11 +79,10 @@ export async function registerStudioCut(root, video, {version, file, bundle, man
   const hasMetadata = !!stat(metadata);
   const cuts = studioPath(dir, 'cuts');
   if (!stat(cuts)?.isDirectory()) throw Error('Missing studio video folder: ' + cuts);
-  const folders = [base, dir, cuts].map(path => [path, directoryId(path)]);
+  const folders = watchStudioFolders(base, dir, cuts);
   function bound() {
     try {
-      return realpathSync(root) === base && videoFolder(base,id) === dir &&
-        folders.every(([path, original]) => directoryId(path) === original);
+      return realpathSync(root) === base && videoFolder(base,id) === dir && folders();
     } catch { return false; }
   }
   const storeDir = studioPath(base, '.folio', 'review');

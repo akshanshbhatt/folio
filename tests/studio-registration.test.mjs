@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync} from 'node:fs';
+import {copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {ff, write} from '../src/common.mjs';
+import {ff, treeHash, write} from '../src/common.mjs';
 import {withLock} from '../src/integrity.mjs';
 import {ReviewStore} from '../src/review-engine.mjs';
 import {createReviewServer} from '../src/review-server.mjs';
@@ -171,6 +171,78 @@ for (const reason of ['cancelled worker','concurrent reply']) {
     assert.equal(state().version,'v1');
     assert.deepEqual(state().rounds[0].comments[0].replies.map(r => r.text),
       reason === 'cancelled worker' ? [] : ['Already done']);
+  });
+}
+
+for (const when of ['command', 'registration']) {
+  test('07-C · a replacement project during the '+when+' keeps its own cut, progress and worker lock', async t => {
+    const {root,video,file,cuts,store,state} = await fixture(t);
+    await store.upsertComment(video.id,{scope:'global',text:'Shorten the opening.'});
+    store.submitRound(video.id,'round-001');
+    copyFileSync(file,join(cuts,'new.mp4'));
+    let before;
+    const replace = () => {
+      renameSync(root,root+'-old');
+      cpSync(root+'-old',root,{recursive:true});
+      before = treeHash(root);
+    };
+    if (when === 'registration') interleave(t,replace);
+    await assert.rejects(runReviewWorker({
+      root,video,submittedRound:'round-001',
+      getContext:() => studioContext(root,video.id),
+      execute() {
+        if (when === 'command') replace();
+        return {version:'v2',file:'cuts/new.mp4',replies:{c001:'Late answer'}};
+      },
+    }), /changed/i);
+    assert.equal(state().version,'v1');
+    assert.equal(treeHash(root),before);
+  });
+}
+
+for (const change of ['missing video','copied video','copied review','copied round']) {
+  test('07-C · a '+change+' stops the worker and releases its own lock', async t => {
+    const {root,video,folder,file,cuts,store} = await fixture(t);
+    await store.upsertComment(video.id,{scope:'global',text:'Shorten the opening.'});
+    store.submitRound(video.id,'round-001');
+    copyFileSync(file,join(cuts,'new.mp4'));
+    const review = join(folder,'review');
+    const path = change === 'copied round' ? join(review,'rounds/round-001')
+      : change === 'copied review' ? review : folder;
+    let calls = 0, before;
+    await assert.rejects(runReviewWorker({
+      root,video,submittedRound:'round-001',
+      getContext:() => studioContext(root,video.id),
+      execute() {
+        calls++;
+        renameSync(path,path+'-old');
+        if (change !== 'missing video') cpSync(path+'-old',path,{recursive:true});
+        before = treeHash(join(root,'videos'));
+        return {version:'v2',file:'cuts/new.mp4',replies:{c001:'Late answer'}};
+      },
+    }), /changed/i);
+    assert.equal(calls,1);
+    assert.equal(treeHash(join(root,'videos')),before);
+    assert.equal(existsSync(join(store.storeDir,'worker-'+video.id+'.lock')),false);
+  });
+}
+
+for (const target of ['project','review']) {
+  test('07-C · replacing the '+target+' before the rendered cut handoff invalidates the job', async t => {
+    const {root,video} = await createStudioDemo(join(workspace(t),'Workshop'));
+    await assert.rejects(renderStudio(root,video,{version:'v2',onProgress({phase}) {
+      if (phase !== 'registering') return;
+      if (target === 'review') {
+        const dir = join(root,'videos',video,'review');
+        renameSync(dir,dir+'-old');
+        cpSync(dir+'-old',dir,{recursive:true});
+      } else {
+        renameSync(root,root+'-old');
+        mkdirSync(root);
+        for (const name of ['videos','.folio','studio.json']) renameSync(join(root+'-old',name),join(root,name));
+      }
+    }}), /folder changed/i);
+    assert.equal(studioContext(root,video).review.active,'v1');
   });
 }
 

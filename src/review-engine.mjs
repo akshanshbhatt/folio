@@ -496,16 +496,20 @@ export function watchBundle(bundleDir, opts = {}) {
   const original = structuredClone(built);
   const files = watchOutputFiles('registration');
   const dir = dirname(built.video);
-  const paths = new Set([built.video, join(dir,'timeline.json'), join(dir,'qc.json'), join(dir,'receipt.json')]);
-  for (const name of [...built.manifest.global_sources, ...built.manifest.scenes.flatMap(s => s.sources)]) {
-    const path = resolve(built.root, name);
-    if (exists(path) && underRoot(built.root,path)) paths.add(path);
-  }
-  for (const path of paths) if (exists(path)) files.add(path);
+  const inputs = () => {
+    const {files} = localInputs(realpathSync(built.root),original.manifest);
+    for (const name of ['film.mp4','timeline.json','qc.json','receipt.json']) {
+      const path = join(dir,name);
+      if (exists(path)) files.set(path,path);
+    }
+    return files;
+  };
+  const pinned = inputs();
+  for (const path of new Set(pinned.values())) files.add(path);
   return {built, check() {
     try {
       files.check();
-      if (isDeepStrictEqual(original,manifestFromFolioBundle(bundleDir,opts))) return;
+      if (isDeepStrictEqual(pinned,inputs()) && isDeepStrictEqual(original,manifestFromFolioBundle(bundleDir,opts))) return;
     } catch { /* A missing or unreadable source also invalidates this attempt. */ }
     throw changedRegistration();
   }};
@@ -521,20 +525,27 @@ function directoryIdentity(path) {
   return [dev,ino,birthtimeNs];
 }
 
-// Only hash regular files owned by this project. Check membership again
-// after preparation, including missing files that have since appeared.
-function localSources(projectRoot, manifest) {
-  const sources = new Map();
-  for (const scene of Array.isArray(manifest?.scenes) ? manifest.scenes : []) {
-    for (const name of Array.isArray(scene?.sources) ? scene.sources : []) {
+// Watch every local manifest input, including paths that appear during
+// preparation. Only scene sources need fingerprints in the saved version.
+function localInputs(projectRoot, manifest) {
+  const sources = new Map(), files = new Map();
+  function add(names, fingerprint = false) {
+    for (const name of Array.isArray(names) ? names : []) {
       if (typeof name !== 'string') continue;
       const path = resolve(projectRoot,name);
-      if (!sources.has(path) && exists(path) && statSync(path).isFile() && underRoot(projectRoot,path)) {
-        sources.set(path,realpathSync(path));
+      if (!files.has(path) && exists(path) && statSync(path).isFile() && underRoot(projectRoot,path)) {
+        files.set(path,realpathSync(path));
       }
+      if (fingerprint && files.has(path)) sources.set(path,files.get(path));
     }
   }
-  return sources;
+  add(manifest?.global_sources);
+  for (const scene of Array.isArray(manifest?.scenes) ? manifest.scenes : []) {
+    add(scene?.sources,true);
+    add(scene?.assets);
+    add(scene?.dependencies);
+  }
+  return {sources,files};
 }
 
 // Stage all three documents on the same volume. Exclusive links cannot
@@ -542,26 +553,34 @@ function localSources(projectRoot, manifest) {
 function publishVersion(vdir,projPath,project,manifest,waveform) {
   mkdirSync(vdir,{recursive:true});
   const scratch = mkdtempSync(join(vdir,'.register-'));
+  const initial = directoryIdentity(scratch);
+  function ownsScratch() {
+    try { return isDeepStrictEqual(initial,directoryIdentity(scratch)); }
+    catch { return false; }
+  }
   const linked = [];
   try {
     for (const [name,value] of Object.entries({manifest,waveform,project})) {
+      if (!ownsScratch()) throw changedRegistration();
       write(join(scratch,name+'.json'),value);
     }
     for (const name of ['manifest.json','waveform.json']) {
+      if (!ownsScratch()) throw changedRegistration();
       const from = join(scratch,name), to = join(vdir,name);
+      const owner = lstatSync(from,{bigint:true});
       linkSync(from,to);
-      linked.push({from,to});
+      linked.push({owner,to});
     }
+    if (!ownsScratch()) throw changedRegistration();
     renameSync(join(scratch,'project.json'),projPath);
   } catch (error) {
-    for (const {from,to} of linked) {
-      const owner = lstatSync(from,{bigint:true});
+    for (const {owner,to} of linked) {
       const now = lstatSync(to,{bigint:true,throwIfNoEntry:false});
       if (owner.dev === now?.dev && owner.ino === now?.ino) rmSync(to);
     }
     throw error;
   } finally {
-    rmSync(scratch,{force:true,recursive:true});
+    if (ownsScratch()) rmSync(scratch,{force:true,recursive:true});
   }
 }
 
@@ -619,12 +638,15 @@ export class ReviewStore {
     const initial = this.#registration(options);
     const {projectRoot,videoPath,sources} = initial;
     const files = watchOutputFiles('registration');
-    for (const path of new Set([videoPath,...sources.values()])) files.add(path);
+    for (const path of new Set([videoPath,...initial.files.values()])) files.add(path);
+    const folders = [initial.rdir,dirname(initial.vdir),initial.vdir].filter(exists)
+      .map(path => [path,directoryIdentity(path)]);
     const checkOwner = () => {
       signal?.throwIfAborted();
       try {
         const identity = [directoryIdentity(projectRoot),directoryIdentity(this.storeDir)];
-        if (isDeepStrictEqual(identity,initial.identity)) return;
+        if (isDeepStrictEqual(identity,initial.identity) &&
+            folders.every(([path,id]) => isDeepStrictEqual(directoryIdentity(path),id))) return;
       } catch { /* The selected directory disappeared. */ }
       throw changedRegistration();
     };
@@ -633,7 +655,7 @@ export class ReviewStore {
       try { files.check(); } catch { throw changedRegistration(); }
       const context = this.#registration(options);
       if (context.projectRoot !== projectRoot || context.videoPath !== videoPath ||
-          !isDeepStrictEqual(context.identity,initial.identity) || !isDeepStrictEqual(context.sources,sources)) {
+          !isDeepStrictEqual(context.identity,initial.identity) || !isDeepStrictEqual(context.files,initial.files)) {
         throw changedRegistration();
       }
       return context;
@@ -652,7 +674,7 @@ export class ReviewStore {
       const context = current();
       const retry = context.proj.versions.some(entry => entry.version === options.version);
       if (!retry && (context.proj.active_version !== initial.proj.active_version ||
-          context.proj.versions.length !== initial.proj.versions.length)) throw changedRegistration();
+          !isDeepStrictEqual(context.proj.versions,initial.proj.versions))) throw changedRegistration();
       native?.check();
       return this.#publish(options,context,media);
     };
@@ -729,7 +751,7 @@ export class ReviewStore {
     };
     if (proj.project_id !== project) throw new ReviewConflict(`This root already belongs to project ${proj.project_id}.`);
 
-    return {projectRoot,videoPath,rdir,vdir,projPath,proj,sources:localSources(projectRoot,manifest),
+    return {projectRoot,videoPath,rdir,vdir,projPath,proj,...localInputs(projectRoot,manifest),
       identity:[directoryIdentity(projectRoot),directoryIdentity(this.storeDir)]};
   }
 

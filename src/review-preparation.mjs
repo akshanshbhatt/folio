@@ -9,7 +9,11 @@ import {probeVideo, waveformArgs, waveformPeaks, ReviewError} from './review-eng
 const exec = promisify(execFile);
 async function prepare({video,sources}, signal) {
   const options = {signal, killSignal:'SIGKILL', maxBuffer:1024*1024, encoding:'utf8'};
-  const probe = await exec('ffprobe',['-v','error','-show_format','-show_streams','-of','json',video],
+  // Limit the report to probeVideo's fields. Embedded comments alone can
+  // exceed the worker's output budget on otherwise valid movies.
+  const fields = 'format=size,duration:stream=codec_type,codec_name,r_frame_rate,duration,width,height:' +
+    'stream_disposition=attached_pic:stream_side_data=rotation:stream_tags=rotate';
+  const probe = await exec('ffprobe',['-v','error','-show_entries',fields,'-of','json',video],
     {...options,timeout:30_000});
   const info = probeVideo(video,JSON.parse(probe.stdout));
   async function hash(file) {

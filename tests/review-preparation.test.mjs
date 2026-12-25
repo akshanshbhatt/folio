@@ -4,10 +4,10 @@ import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname, join} from 'node:path';
 import {ff, json, treeHash, write} from '../src/common.mjs';
 import {withLock} from '../src/integrity.mjs';
-import {ReviewStore} from '../src/review-engine.mjs';
+import {ReviewStore, watchBundle} from '../src/review-engine.mjs';
 import {reviewCli} from '../src/review-cli.mjs';
 
 function fixture(t) {
@@ -72,12 +72,41 @@ test('07-C · a new cut cannot replace an edit made after preparation or hold th
   assert.equal(store.getState('film','v1').rounds[0].comments[0].text,'Still working');
 });
 
-for (const change of ['movie','source','missing source','folder','authority','cancellation','active version']) {
+test('07-C · a large embedded movie comment does not exhaust the bounded probe output', async t => {
+  const {store,root,options,video} = fixture(t);
+  const metadata = join(root,'metadata.txt');
+  const tagged = join(root,'tagged.mp4');
+  write(metadata,';FFMETADATA1\ncomment=' + 'x'.repeat(1100000) + '\n');
+  ff(['-i',video,'-f','ffmetadata','-i',metadata,'-map_metadata','1','-c','copy',tagged]);
+  assert.ok(fs.statSync(tagged).size > 1024*1024);
+  const registered = await store.registerCut({...options,video:tagged});
+  assert.deepEqual(store.registerVersion({...options,video:tagged}),registered);
+});
+
+test('07-C · native imports keep watching the original take when the scene is rebased', t => {
+  const {root} = fixture(t);
+  const take = join(root,'project/takes/film/intro.wav');
+  write(take,'Original');
+  write(join(root,'project/episodes/film.json'),{id:'film',shots:[{id:'intro'}]});
+  write(join(root,'timeline.json'),{fps:30,shots:[{id:'intro',frames:30,startFrame:0}]});
+  const native = watchBundle(root);
+  native.built.manifest.scenes[0].assets = ['../take.wav'];
+  native.check();
+  write(take,'Edited');
+  assert.throws(native.check,{statusCode:409});
+});
+
+for (const change of ['movie','source','missing source','global source','asset','missing dependency',
+  'folder','review folder','version list','authority','cancellation','active version']) {
   test('07-C · publication refuses changed '+change+' after media preparation', async t => {
     const {store,root,video,source,options} = fixture(t);
     const controller = new AbortController();
     let allowed = true, before;
     store.registerVersion(options);
+    options.manifest.global_sources = ['palette.json'];
+    Object.assign(options.manifest.scenes[0],{assets:['plate.png'],dependencies:['labels.json']});
+    write(join(root,'palette.json'),{ink:'blue'});
+    write(join(root,'plate.png'),'Old');
     store.allowProject = () => allowed;
     const attempt = store.registerCut({...options,version:'v2'}, {
       signal:controller.signal,
@@ -88,6 +117,19 @@ for (const change of ['movie','source','missing source','folder','authority','ca
         }
         if (change === 'source') fs.writeFileSync(source,'New');
         if (change === 'missing source') write(join(root,'missing.txt'),'Here');
+        if (change === 'global source') write(join(root,'palette.json'),{ink:'red'});
+        if (change === 'asset') write(join(root,'plate.png'),'New');
+        if (change === 'missing dependency') write(join(root,'labels.json'),{label:'Updated'});
+        if (change === 'review folder') {
+          fs.renameSync(join(root,'review'),join(root,'saved'));
+          fs.cpSync(join(root,'saved'),join(root,'review'),{recursive:true});
+        }
+        if (change === 'version list') {
+          const file = join(root,'review/project.json');
+          const record = json(file);
+          record.versions[0].video_rel = 'alternate.mp4';
+          write(file,record);
+        }
         if (change === 'folder') {
           fs.renameSync(root,root+'-old');
           fs.cpSync(root+'-old',root,{recursive:true});
@@ -166,6 +208,32 @@ test('07-C · a blocked waveform path leaves no partial manifest and permits a r
   assert.equal(fs.readFileSync(join(blocked,'keep.txt'),'utf8'),'mine');
   assert.equal(fs.existsSync(join(root,'review/project.json')),false);
   fs.rmSync(blocked,{recursive:true});
+  assert.equal((await store.registerCut(options)).version,'v1');
+});
+
+test('07-D · a replaced staging folder survives cleanup and the unpublished cut can be retried', async t => {
+  const {store,root,options} = fixture(t);
+  const manifest = join(root,'review/versions/v1/manifest.json');
+  const link = fs.linkSync;
+  let replacement;
+  t.mock.method(fs,'linkSync',(from,to) => {
+    link(from,to);
+    if (to !== manifest) return;
+    const scratch = dirname(from);
+    fs.renameSync(scratch,scratch+'.moved');
+    replacement = join(scratch,'keep.txt');
+    write(replacement,'Other writer');
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(store.registerCut(options));
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.equal(fs.readFileSync(replacement,'utf8'),'Other writer');
+  assert.equal(fs.existsSync(manifest),false);
+  assert.equal(fs.existsSync(join(root,'review/project.json')),false);
   assert.equal((await store.registerCut(options)).version,'v1');
 });
 

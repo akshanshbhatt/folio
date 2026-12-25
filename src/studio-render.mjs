@@ -10,7 +10,7 @@ import {inputFiles} from './input-files.mjs';
 import {localPath, realFile, stamp} from './project-file.mjs';
 import {render, verifyMovie} from './render.mjs';
 import {productionInputs, studioContext} from './studio.mjs';
-import {registerStudioCut} from './studio-cuts.mjs';
+import {registerStudioCut, watchStudioFolders} from './studio-cuts.mjs';
 
 const need = (ok, msg) => { if (!ok) throw Error(msg); };
 const normalized = value => value.trim().replace(/\s+/gu, ' ');
@@ -167,7 +167,10 @@ export async function renderStudio(root, videoId, options) {
   need(typeof version === 'string' && /^v\d+[\w.-]*$/.test(version), 'Supply a new --version such as v2.');
   need(['review','master'].includes(profile), 'Choose --profile review or master.');
   checkpoint?.();
+  root = realpathSync(root);
   const ctx = studioJobContext(root, videoId, options.expected);
+  const folders = watchStudioFolders(root,ctx.directory,...(ctx.review
+    ? [join(root,'.folio','review'),join(ctx.directory,'review')] : []));
   need(!ctx.review?.versions.some(v => v.version === version), `Version ${version} already exists.`);
   onProgress?.({phase:'preparing', message:'Checking the source and saved stages'});
   const {channel, episode, definition} = sourceFor(ctx, options);
@@ -219,6 +222,7 @@ export async function renderStudio(root, videoId, options) {
   // under the writer locks before advancing the active cut.
   onProgress?.({phase:'registering', message:'Checking for edits and registering the cut'});
   checkpoint?.();
+  need(folders(), 'The Studio folder changed during render. Check the original project.');
   const checkCurrent = () => {
     source.check();
     takes?.check();
