@@ -148,3 +148,76 @@ test('09-A/B · damaged or misplaced records never authorize a listing', async t
   write(project, {...json(project),revision:'PRIVATE'});
   reject('UNAVAILABLE','videos');
 });
+
+test('09-A · a visible scene replaced by a file must not vanish from the dependency graph', async t => {
+  const {root,dir,reject} = await workshop(t);
+  const scene = join(root, 'videos/gears/scenes/axle');
+  renameSync(scene, join(dir, 'original'));
+  write(scene, 'PRIVATE');
+  const before = treeHash(root);
+  reject('UNAVAILABLE', 'targets', 'gears');
+  reject('UNAVAILABLE', 'inputs', 'gears', 'assembly');
+  reject('UNAVAILABLE', 'consumers', 'gears', 'visuals');
+  assert.equal(treeHash(root), before);
+});
+
+test('09-A · visible linked video and scene folders stop enumeration', async t => {
+  const {root,dir,reject} = await workshop(t);
+  for (const [relative, args] of [['gears/scenes/axle', ['inputs', 'gears', 'assembly']], ['pulleys', ['videos']]]) {
+    const folder = join(root, 'videos', relative);
+    const moved = join(dir, 'moved', relative.split('/').at(-1));
+    mkdirSync(join(dir, 'moved'), {recursive:true});
+    renameSync(folder, moved);
+    symlinkSync(moved, folder, process.platform === 'win32' ? 'junction' : 'dir');
+    reject('UNAVAILABLE', ...args);
+  }
+});
+
+test('09-A · valid ownership fields cannot mask a damaged revision', async t => {
+  const {root,save} = await workshop(t);
+  const file = join(root, 'videos/gears/stages/audio/v1.json');
+  const saved = json(file);
+  const query = (target, kind) => studioOperation(root, {
+    version:1, operation:'list', parent:{kind:'target', video:'gears', target}, kind,
+  });
+  for (const record of [
+    {schema:1, version:1, target:'audio', video:'gears'},
+    {...saved, inputs:{}}, {...saved, inputs:{script:-1}}, {...saved, inputs:{script:1.5}},
+    {...saved, outputs:{}}, {...saved, outputs:[]}, {...saved, outputs:{text:42}},
+  ]) {
+    write(file, record);
+    await assert.rejects(query('script','consumer'), {code:'UNAVAILABLE'});
+    await assert.rejects(query('audio','input'), {code:'UNAVAILABLE'});
+  }
+  write(file, saved);
+  await save('audio',1);
+  write(file, {...saved, inputs:null});
+  await assert.rejects(query('audio','revision'), {code:'UNAVAILABLE'});
+  assert.deepEqual(ids(await query('script','consumer')), ['audio','visuals']);
+});
+
+test('09-A · saved versions and pins cannot round to an integer, fractional output settings remain valid', async t => {
+  const {root} = await workshop(t);
+  const path = join(root, 'videos/gears/stages/audio/v1.json');
+  const saved = json(path);
+  saved.outputs.config = {version:1.25, volume:0.8};
+  const query = () => studioOperation(root, {version:1, operation:'list', kind:'revision',
+    parent:{kind:'target', video:'gears', target:'audio'}});
+  write(path, saved);
+  assert.deepEqual(ids(await query()), ['v1']);
+  for (const field of ['"version":1','"script":1']) {
+    write(path, JSON.stringify(saved).replace(field, field + '.0000000000000000001'));
+    await assert.rejects(query(), {code:'UNAVAILABLE'});
+  }
+});
+
+test('09-A · project and video settings revisions must be exact integers', async t => {
+  const {root} = await workshop(t);
+  const request = {version:1, operation:'list', parent:{kind:'project'}, kind:'video'};
+  for (const file of ['videos/gears/video.json','studio.json']) {
+    const path = join(root,file), saved = json(path);
+    write(path, JSON.stringify(saved).replace('"revision":1','"revision":1.0000000000000000001'));
+    await assert.rejects(studioOperation(root,request), {code:'UNAVAILABLE'});
+    write(path,saved);
+  }
+});

@@ -10,3 +10,18 @@ export const stages = [
   ['thumbnail', 'Thumbnail', ['visuals'], 'Describe the key image, title treatment and alternatives.'],
   ['release', 'Release', ['review', 'thumbnail'], 'Review the delivery checklist and prepare the publishing copy.'],
 ].map(([id, label, needs, guide]) => ({id, label, needs, guide}));
+
+// Scene edges are shared by revision pinning and both traversal directions.
+// Defer the directory walk until the requested stage actually touches all shots.
+const sceneInputs = ['visuals'];
+const sceneConsumers = ['assembly'];
+
+export function relatedTargets(target, kind, scenes, visible = () => true) {
+  const inputs = kind === 'input';
+  if (target.startsWith('scene/')) return (inputs ? sceneInputs : sceneConsumers).filter(visible);
+  const neighbors = inputs
+    ? stages.find(stage => stage.id === target).needs
+    : stages.filter(stage => stage.needs.includes(target)).map(stage => stage.id);
+  const ids = neighbors.filter(visible);
+  return (inputs ? sceneConsumers : sceneInputs).includes(target) ? ids.concat(scenes()) : ids;
+}

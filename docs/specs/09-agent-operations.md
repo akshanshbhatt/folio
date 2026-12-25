@@ -197,7 +197,8 @@ Report a stable code, safe field and next action. Return version numbers only fo
 | --- | --- |
 | 09-A · Invalid request or version | `INVALID_REQUEST` or `UNSUPPORTED_VERSION`. Caller corrects against `describe`. No write. |
 | 09-A · Continuation invalidated | `STALE_CURSOR`. Discard accumulated pages for this query and restart. Never continue by guessing an offset. |
-| 09-A · Damaged or misplaced revision | `UNAVAILABLE`. Check the local video, target and version against retained records before proceeding. |
+| 09-A · Damaged or misplaced revision, linked folder or missing input pins | `UNAVAILABLE`. Check the local video, target and version against retained records before proceeding. |
+| 09-A/B · Project or video folder replaced during review, or access scope changes | `UNAVAILABLE`. Discard the review. Confirm the folder and permissions before restarting. |
 | 09-A · Incomplete review | Stop at the row or hop budget. Report pending targets. Start again with a larger budget if needed. |
 | 09-B · Hidden or oversized context | `UNAVAILABLE` or `CONTEXT_LIMIT`. Owner reviews manually. |
 | 09-C, 09-D · Concurrent edit | `STALE_TARGET` or `STALE_INPUT`. No append. Editor retains wording and rereads. |

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cpSync, mkdtempSync, rmSync} from 'node:fs';
+import {cpSync, mkdtempSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {treeHash, write} from '../src/common.mjs';
@@ -171,4 +171,40 @@ test('09-B · a rejected async permission cannot expose a page or crash the host
   const {root} = await workshop(t);
   refused(root, query(gears, 'target'), {...scope, canVideo:async () => { throw new Error('PRIVATE'); }});
   await new Promise(resolve => setImmediate(resolve));
+});
+
+test('09-A/B · hidden linked entries cannot change visible pages or their cursors', async t => {
+  const {root,dir} = await workshop(t);
+  const requests = [query(project,'video'), query(gears,'target'), query(stage('assembly'),'input'),
+    query(stage('visuals'),'consumer')];
+  const before = requests.map(request => page(root, request));
+  const outside = join(dir, 'outside');
+  write(join(outside,'v1.json'), '{PRIVATE invalid JSON');
+  for (const name of ['buried','gears/scenes/hidden']) {
+    symlinkSync(outside, join(root,'videos',name), process.platform === 'win32' ? 'junction' : 'dir');
+  }
+  assert.deepEqual(requests.map(request => page(root, request)), before);
+  for (const request of requests) refused(root, request, {id:'owner', canVideo:() => true, canTarget:() => true});
+});
+
+test('09-A/B · a narrow query checks only its parent and candidate neighbors', async t => {
+  const {root} = await workshop(t);
+  const seen = new Set();
+  const policy = {id:'writer',canVideo:() => true,canTarget:(_, id) => { seen.add(id); return true; }};
+  for (const [target, kind, expected] of [
+    ['script','revision',['v1']], ['script','consumer',['audio','visuals']], ['script','input',['story']],
+    ['scene/axle','input',['visuals']], ['scene/axle','consumer',['assembly']],
+    ['assembly','input',['audio','scene/axle','scenes']], ['visuals','consumer',['scene/axle','scenes','thumbnail']],
+  ]) {
+    seen.clear();
+    const result = page(root, query(stage(target), kind, 20), policy);
+    assert.deepEqual(result.items.map(row => row.id), expected);
+    assert.deepEqual(seen, new Set(kind === 'revision' ? [target] : [target, ...expected]));
+  }
+});
+
+test('09-B · stop the current page if the policy identity changes during authorization', async t => {
+  const {root} = await workshop(t);
+  const policy = {...scope, canVideo() { this.id = 'replacement'; return true; }};
+  refused(root, query(gears, 'target'), policy);
 });

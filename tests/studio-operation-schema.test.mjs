@@ -109,7 +109,15 @@ test('09-A · each listing returns only typed metadata, safe labels and allowed 
   validatePacket('list',page(project,'video',video));
   validatePacket('list',page(gears,'target',stage,scene));
   validatePacket('list',{...page(axle,'consumer',stage),parentRevision:0,nextCursor:cursor});
-  validatePacket('list',page(axle,'revision',revision));
+  validatePacket('list',{...page(axle,'revision',revision),parentRevision:12});
+  for (const impossible of [
+    page(project,'video',{...video, revision:0}),
+    {...page(gears,'target',stage), parentRevision:0},
+    {...page(project,'video',video), parentRevision:0},
+    {...page(axle,'input'),nextCursor:cursor},
+    page(gears,'target',stage,stage), page(gears,'target',scene,stage),
+    page(axle,'revision',revision),
+  ]) rejects(() => validatePacket('list',impossible));
   validatePacket('list',page(axle,'input'));
   for (const item of [video,revision,{...stage,label:'Script'},{...scene,label:'scene/wheel'},{...stage,next:['apply']},
     {...scene,id:'script'},{...stage,revision:-1},{...stage,text:'private-value'}]) {
@@ -200,4 +208,17 @@ test('09-A/B · local input preserves prose and rejects duplicate keys, invalid 
     execFileSync('mkfifo',[join(dir,'pipe')]);
     rejects(() => readOperationFile(join(dir,'pipe'),'read'));
   }
+});
+
+test('09-A · keep the v1 Script recovery action and make the suggested discovery commands usable', () => {
+  const message = 'Keep the draft, review the updated assignment and plan again.';
+  const original = {version:1, code:'STALE_INPUT', field:'assignmentDigest', action:message};
+  validatePacket('error', original);
+  assert.deepEqual(new OperationError('STALE_INPUT', 'assignmentDigest').toJSON(), original);
+});
+
+test('09-A · discovery before choosing a project and help inside the walkthrough both work', () => {
+  const run = (...args) => execFileSync(process.execPath, ['src/cli.mjs','studio','ops',...args], {encoding:'utf8'});
+  assert.deepEqual(JSON.parse(run('describe')), describeOperations());
+  assert.match(run('Workshop', '--help'), /list targets VIDEO/);
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {mkdtempSync, renameSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {changeStudio, initStudio} from '../src/studio.mjs';
@@ -81,6 +81,50 @@ test('09-A · malformed selectors never reach host policy callbacks', async t =>
   assert.throws(() => review.follow('script'), {code:'INVALID_REQUEST'});
   assert.equal(calls, 0);
 });
+
+test('09-B · an unavailable or changing policy ID cannot expose cached results or host errors', async t => {
+  const {root} = await workshop(t);
+  const policy = {id:'editor', canVideo:() => true, canTarget:() => true};
+  const review = createConsumerReview(root, video, 'script', {policy});
+  review.follow('script');
+  policy.canVideo = () => {
+    policy.id = 'new-scope';
+    return true;
+  };
+  assert.throws(() => review.result(), {code:'UNAVAILABLE'});
+  policy.id = 'editor';
+  assert.throws(() => review.result(), {code:'UNAVAILABLE'});
+
+  Object.defineProperty(policy, 'id', {get() { throw new Error('Private host detail'); }});
+  assert.throws(() => createConsumerReview(root, video, 'script', {policy}), {code:'UNAVAILABLE'});
+});
+
+for (const replaced of ['project', 'video']) {
+  test(`09-A/B · replacing the ${replaced} directory cannot mix projects across hops`, async t => {
+    const {root, save} = await workshop(t);
+    const other = await workshop(t);
+    const stash = mkdtempSync(join(tmpdir(), 'folio-original-'));
+    t.after(() => rmSync(stash, {recursive:true, force:true}));
+    const policy = {id:'original', canVideo:id => id === video, canTarget:() => true};
+    const review = createConsumerReview(root, video, 'script', {policy});
+    assert.deepEqual(review.follow('script').pending, ['audio', 'visuals']);
+
+    // Keep the other directory's identity and all observed revisions fixed.
+    const dir = root => join(root, 'videos', video);
+    if (replaced === 'project') {
+      renameSync(root, join(stash, 'project'));
+      renameSync(other.root, root);
+      renameSync(dir(root), join(stash, 'unused'));
+      renameSync(dir(join(stash, 'project')), dir(root));
+    } else {
+      renameSync(dir(root), join(stash, 'video'));
+      renameSync(dir(other.root), dir(root));
+    }
+    await save('scene/from-replacement');
+    assert.throws(() => review.follow('visuals'), {code:'UNAVAILABLE'});
+    assert.throws(() => review.result(), {code:'UNAVAILABLE'});
+  });
+}
 
 test('09-A · stop if the same parent or shared consumer has two revisions', async t => {
   const {root, save} = await workshop(t);

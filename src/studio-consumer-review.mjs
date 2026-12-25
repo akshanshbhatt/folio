@@ -1,9 +1,12 @@
 import {limits, OperationError} from './studio-operation-schema.mjs';
-import {listStudio, permitted} from './studio-traversal.mjs';
+import {createReviewLister, permitted} from './studio-traversal.mjs';
 
 export function createConsumerReview(folder, video, start, {policy, maxRows = 100, maxHops = 10} = {}) {
   if (![maxRows, maxHops].every(n => Number.isSafeInteger(n) && n > 0)) throw new OperationError('INVALID_REQUEST');
-  const scope = policy?.id;
+  let scope;
+  try { scope = policy?.id; }
+  catch { throw new OperationError('UNAVAILABLE'); }
+  const list = createReviewLister(folder, video, policy);
   const nodes = new Map();
   let rows = 0, hops = 0, failure;
 
@@ -20,7 +23,7 @@ export function createConsumerReview(folder, video, start, {policy, maxRows = 10
     if (policy === undefined || !nodes.size) return;
     try {
       if (policy.id === scope && permitted(policy.canVideo(video)) &&
-          [...nodes.keys()].every(id => permitted(policy.canTarget(video, id)))) return;
+          [...nodes.keys()].every(id => permitted(policy.canTarget(video, id))) && policy.id === scope) return;
     } catch { /* Host errors can contain private information. */ }
     discard(new OperationError('UNAVAILABLE'));
   }
@@ -55,7 +58,7 @@ export function createConsumerReview(folder, video, start, {policy, maxRows = 10
     const request = {version:1, operation:'list', parent:{kind:'target', video, target}, kind:'consumer', limit};
     if (cursor) request.cursor = cursor;
     let page;
-    try { page = listStudio(folder, request, policy); }
+    try { page = list(request); }
     catch (error) { discard(error); }
     const parent = observe(target, page.parentRevision);
     parent.cursor = page.nextCursor;

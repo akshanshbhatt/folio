@@ -26,6 +26,8 @@ The defaults are 100 rows and 10 hops. To change them, pass options such as `{ma
 
 Check `incomplete` and `pending` before relying on a review. At the budget, or when a continuation’s full page limit no longer fits, `follow` returns the partial result without advancing. Start a fresh review with a larger budget if necessary.
 
-By default the local operator can inspect all accessible IDs. A trusted host can pass a [visibility policy](studio-traversal.md#share-a-narrower-view) as `policy` in the options. Change its ID and discard all previous results whenever the scope changes. Keep IDs private.
+By default the local operator can inspect all accessible IDs. A trusted host can pass a [visibility policy](studio-traversal.md#share-a-narrower-view) as `policy` in the options. Change its ID and discard all previous results whenever the scope changes. If the scope changes during an access check or the host cannot read it, Folio refuses to return cached results. Keep IDs private.
+
+Each review stays with the project and video directories used for its first page. If someone replaces either folder with another copy, the next page stops with `UNAVAILABLE` even if the IDs and revision numbers match. Confirm the intended project and permissions before starting a new review.
 
 Separate calls have no shared snapshot. On a stale page, conflicting revision or lost access, discard the review and restart after checking the project and permissions. Earlier results cannot be recalled. The review grants no edit authority.

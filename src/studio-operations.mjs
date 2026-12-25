@@ -5,7 +5,7 @@ import {planScript, readScript, scriptDigest} from './studio-script.mjs';
 import {listStudio} from './studio-traversal.mjs';
 import {describeOperations, OperationError, readOperationFile, validatePacket} from './studio-operation-schema.mjs';
 
-const help = `folio studio ops DIR describe
+const help = `folio studio ops [DIR] describe
 folio studio ops DIR list videos
 folio studio ops DIR list targets VIDEO
 folio studio ops DIR list inputs|consumers|revisions VIDEO TARGET
@@ -49,6 +49,7 @@ function parse(args) {
   const {values, positionals, tokens} = parsed;
   const [folder, operation, video, target] = positionals;
   const flags = tokens.filter(t => t.kind === 'option' && t.name !== 'json').map(t => t.name).sort();
+  if (positionals.length === 1 && folder === 'describe' && !flags.length) return {};
   if (folder && operation === 'list') return {folder, request:listRequest(positionals.slice(2),values,flags)};
   const wanted = {describe:'', read:'', plan:'read text-file', apply:'accept plan'};
   if (!folder || !Object.hasOwn(wanted, operation) || flags.join(' ') !== wanted[operation] ||
@@ -98,7 +99,8 @@ export async function studioOperation(folder, request, signal) {
 }
 
 export async function operationCli(args) {
-  if (args.length === 1 && ['--help','-h'].includes(args[0])) return console.log(help);
+  if ((args.length === 1 || (args.length === 2 && !args[0].startsWith('-'))) &&
+      ['--help','-h'].includes(args.at(-1))) return console.log(help);
   const controller = new AbortController();
   const stop = () => controller.abort();
   process.once('SIGINT', stop);

@@ -1,6 +1,7 @@
 import {isPromise} from 'node:util/types';
 import {digest} from './common.mjs';
-import {openStudio, readVideo, revision, stages, studioBinding, studioDependencies, studioTargets, studioVersions,
+import {relatedTargets, stages} from './studio-stages.mjs';
+import {openStudio, readVideo, verifyStudioRevision, studioBinding, studioTargets, studioVersions,
   studioVideoIds, videoFolder} from './studio.mjs';
 import {limits, OperationError, validatePacket} from './studio-operation-schema.mjs';
 
@@ -31,12 +32,9 @@ function targetRow(dir, id) {
 function children(dir, parent, kind, policy) {
   const video = parent.kind === 'video' ? parent.id : parent.video;
   const visible = target => permitted(policy.canTarget(video, target));
-  if (parent.kind === 'target' && !visible(parent.target)) throw unavailable();
-  const ids = studioTargets(dir, visible).sort();
-  if (kind === 'target') return {items:ids.map(id => targetRow(dir,id))};
+  if (kind === 'target') return {items:studioTargets(dir,visible).sort().map(id => targetRow(dir,id))};
   const target = parent.target;
-  const allowed = new Set(ids);
-  if (!allowed.has(target)) throw unavailable();
+  if (!visible(target)) throw unavailable();
   const versions = studioVersions(dir,target);
   const parentRevision = versions.at(-1) ?? 0;
   if (kind === 'revision') {
@@ -45,29 +43,35 @@ function children(dir, parent, kind, policy) {
   }
   // Both directions share Studio's current graph, including unsaved scenes.
   // Never traverse via an undisclosed target, or infer edges from old pins.
-  const adjacent = kind === 'input'
-    ? studioDependencies(target,ids).filter(id => allowed.has(id)).sort()
-    : ids.filter(id => studioDependencies(id,ids).includes(target));
+  const scenes = () => studioTargets(dir, id => id.startsWith('scene/') && visible(id));
+  const adjacent = relatedTargets(target,kind,scenes,visible).sort();
   return {parentRevision, items:adjacent.map(id => targetRow(dir,id))};
 }
 
-function listing(folder, {parent, kind}, policy, limit) {
-  const {root, project} = openStudio(folder);
-  let dir, items, parentRevision;
+function listing(folder, {parent, kind}, policy, limit, review) {
+  const {root, project} = openStudio(folder, {checkPins:true});
+  let binding, items, parentRevision;
   if (parent.kind === 'project') {
+    binding = studioBinding(root);
     parentRevision = settingsRevision(project);
-    const videos = studioVideoIds(root).filter(id => permitted(policy.canVideo(id))).sort();
-    items = videos.map(id => ({kind:'video',id,label:id,revision:settingsRevision(readVideo(root,id)),next:['targets']}));
+    const videos = studioVideoIds(root, id => permitted(policy.canVideo(id))).sort();
+    items = videos.map(id => ({kind:'video',id,label:id,
+      revision:settingsRevision(readVideo(root,id,{checkPins:true})),next:['targets']}));
   } else {
     const video = parent.kind === 'video' ? parent.id : parent.video;
     if (!permitted(policy.canVideo(video))) throw unavailable();
-    const videoRevision = settingsRevision(readVideo(root,video));
-    dir = videoFolder(root,video);
+    const dir = videoFolder(root,video);
+    binding = studioBinding(root,dir);
+    if (review) {
+      const identity = digest(binding);
+      review.identity ??= identity;
+      if (review.identity !== identity) throw unavailable();
+    }
+    const videoRevision = settingsRevision(readVideo(root,video,{checkPins:true}));
     const result = children(dir,parent,kind,policy);
     items = result.items;
     parentRevision = result.parentRevision ?? videoRevision;
   }
-  const binding = studioBinding(root,dir);
   // Use typed fields in a fixed order. The cursor covers the authorized view,
   // including rows on other pages, without disclosing the underlying IDs.
   const key = digest('studio-list-v1', binding, policy.id, parent.kind, parent.id ?? parent.video ?? '',
@@ -88,17 +92,30 @@ function page(request, {root,key,items,parentRevision}, limit) {
   const selected = items.slice(start,end);
   // Verify record ownership before returning a row. Only open target bodies
   // for the requested parent and this page. None of their content is returned.
-  if (parent.kind === 'target' && parentRevision) revision(root,parent.video,parent.target,parentRevision);
+  if (parent.kind === 'target' && parentRevision) verifyStudioRevision(root,parent.video,parent.target,parentRevision);
   for (const row of selected) {
     if (row.kind === 'video' || !row.revision) continue;
     const target = row.kind === 'revision' ? parent.target : row.id;
-    revision(root,parent.video ?? parent.id,target,row.revision);
+    if (row.kind !== 'revision' || row.revision !== parentRevision) {
+      verifyStudioRevision(root,parent.video ?? parent.id,target,row.revision);
+    }
   }
   return validatePacket('list', {version,kind,parent,parentRevision,items:selected,
     nextCursor:end < items.length ? digest(key,end) : null});
 }
 
-export function listStudio(folder, input, policy = localOperator) {
+export function listStudio(folder, input, policy) {
+  return readPage(folder, input, policy);
+}
+
+// Bind the first hop and every subsequent page of one review to the actual
+// directories. Two projects may use the same video ID and revision numbers.
+export function createReviewLister(folder, video, policy) {
+  const review = {video};
+  return input => readPage(folder, input, policy, review);
+}
+
+function readPage(folder, input, policy = localOperator, review) {
   // Reject hidden options before cloning drops them. Check the actual snapshot
   // too, since a JS caller may use accessors or reuse its request in a callback.
   validatePacket('request',input);
@@ -108,15 +125,20 @@ export function listStudio(folder, input, policy = localOperator) {
   catch { throw new OperationError('INVALID_REQUEST'); }
   validatePacket('request',request);
   if (request.operation !== 'list') throw new OperationError('INVALID_REQUEST','operation');
+  if (review && (request.kind !== 'consumer' || request.parent.video !== review.video)) throw unavailable();
   const limit = request.limit ?? limits.defaultRows;
   try {
-    if (typeof policy?.id !== 'string' || !policy.id.trim() || typeof policy.canVideo !== 'function' ||
+    const scope = policy?.id;
+    if (typeof scope !== 'string' || !scope.trim() || typeof policy.canVideo !== 'function' ||
         typeof policy.canTarget !== 'function') throw unavailable();
     // No locks, files or indexes for reads. Retry one inconsistent projection.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const result = listing(folder, request, policy, limit);
+      const result = listing(folder, request, policy, limit, review);
+      if (policy.id !== scope) throw unavailable();
       const projected = page(request,result,limit);
-      if (result.key === listing(folder, request, policy, limit).key) return projected;
+      const checked = listing(folder, request, policy, limit, review);
+      if (policy.id !== scope) throw unavailable();
+      if (result.key === checked.key) return projected;
     }
     throw new OperationError('STALE_INPUT');
   } catch (error) {

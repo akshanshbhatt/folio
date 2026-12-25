@@ -73,12 +73,12 @@ The graph describes what Studio needs for a new revision. An old draft may have 
 
 ## Limits and recovery
 
-Use `ops describe` for version 1 schemas. Folio also checks that labels match IDs and saved numbers match revision IDs. Lists return 20 items by default, up to 50. IDs sort in ASCII order. Use the same project, account, query and limit to continue with `nextCursor`. Stop at null. A cursor grants no access.
+Use `ops describe` for version 1 schemas. The same discovery command works before choosing a project with `studioExample ops describe`. Folio also checks that labels match IDs and saved numbers match revision IDs. Lists return 20 items by default, up to 50. IDs sort in ASCII order. Use the same project, account, query and limit to continue with `nextCursor`. Stop at null. A cursor grants no access.
 
-Each page checks visible metadata twice for changes. Folio verifies the saved target and the revision files shown on the page. Smaller pages bound the reply and the number of drafts it opens. It still scans the relevant directories and revision numbers on each call.
+Each page checks visible metadata twice for changes. Folio verifies the saved target and the revision files shown on the page. Smaller pages bound the reply and the number of drafts it opens. Folio scans the relevant directories and revision numbers on each call. Reading Script history or finding its direct consumers requires no scene inventory.
 
 - On `STALE_CURSOR`, discard the partial listing and start at page one. On `STALE_INPUT`, repeat the read after editing settles. Separate requests do not share a snapshot.
-- On `UNAVAILABLE`, ask the owner to check access, local folders and revision history. Missing and denied records look alike. Inspect broken or linked records locally before retrying. A filename alone cannot establish the revision number. Folio checks the current record and the saved history entries it shows against the video, target and version.
+- On `UNAVAILABLE`, ask the owner to check access, local folders and revision history. Missing and denied records look alike. A link or ordinary file in a visible video or scene folder’s place stops the listing. Folio checks that saved entries it shows belong to the video, target and version and have valid input pins and outputs. Keep revision numbers and pins as plain integers. Preserve damaged files and check them against a trusted copy before retrying.
 - On `INVALID_REQUEST`, check `ops --help` and supply an exact target such as `scene/axle`. A path or wildcard cannot select work. A recursive walk is never implicit.
 
 ## Share a narrower view

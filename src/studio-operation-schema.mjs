@@ -10,7 +10,7 @@ const actions = {
   UNAVAILABLE:'Ask the owner to check access and the saved history.',
   CONTEXT_LIMIT:'Review the complete text and discussion locally in Studio.',
   STALE_TARGET:'Keep the draft, compare the current Script and plan again.',
-  STALE_INPUT:'Keep any draft and repeat the read. Review the updated assignment before planning again.',
+  STALE_INPUT:'Keep the draft, review the updated assignment and plan again.',
   STALE_CURSOR:'Discard the partial listing and start again at the first page.',
   BUSY:'Wait for the writer to finish and retry the same request.',
   ID_REUSED:'Stop and ask the owner to check the operation history.',
@@ -55,7 +55,7 @@ const targetNext = {const:['inputs','consumers','revisions']};
 const stageItem = object({kind:{enum:['stage']}, id:stage, label:{enum:stages.map(s => s.label)}, revision:integer(), next:targetNext});
 const sceneItem = object({kind:{enum:['scene']}, id:scene, label:scene, revision:integer(), next:targetNext});
 const targets = {oneOf:[stageItem, sceneItem]};
-const videoItem = object({kind:{const:'video'}, id:video, label:video, revision:integer(), next:{const:['targets']}});
+const videoItem = object({kind:{const:'video'}, id:video, label:video, revision:integer(1), next:{const:['targets']}});
 const revisionItem = object({kind:{const:'revision'}, id:revisionId, label:revisionId, revision:integer(1), next:{const:[]}});
 
 // One relation fixes both the parent shape and the allowed rows. Reuse the
@@ -74,7 +74,9 @@ function listing(request) {
     ? object({version, operation:{const:'list'}, parent:{}, kind, limit, cursor:hash}, ['limit','cursor'])
     : object({version, kind, parent:{}, parentRevision:integer(), items:{...rows,items:{}}, nextCursor:{...hash,type:['string','null']}});
   return {...base, oneOf:relations.map(({kinds,parent,item}) => ({
-    properties:{kind:{enum:kinds}, parent, ...(request ? {} : {items:{...rows,items:item}})},
+    properties:{kind:{enum:kinds}, parent, ...(request ? {} : {
+      items:{...rows,items:item}, parentRevision:integer(parent === targetParent ? 0 : 1),
+    })},
   }))};
 }
 const list = listing(false);
@@ -137,6 +139,15 @@ function check(schema, value, field) {
     if (schema === stageItem && value.label !== stages.find(s => s.id === value.id).label) invalid();
     if ((schema === videoItem || schema === sceneItem || schema === revisionItem) && value.label !== value.id) invalid();
     if (schema === revisionItem && value.id !== 'v' + value.revision) invalid();
+    if (schema === list) {
+      const {items, kind, parentRevision, nextCursor} = value;
+      if (!items.length && nextCursor !== null) invalid();
+      for (const [i, row] of items.entries()) {
+        if (kind === 'revision') {
+          if (row.revision > parentRevision || (i && row.revision !== items[i-1].revision + 1)) invalid();
+        } else if (i && row.id <= items[i-1].id) invalid();
+      }
+    }
   } else if (type === 'array') {
     if (!Array.isArray(value) || value.length < schema.minItems) invalid();
     if (value.length > schema.maxItems) {
