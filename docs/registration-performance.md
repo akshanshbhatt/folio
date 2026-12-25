@@ -46,6 +46,7 @@ The callback clock starts immediately before `ReviewStore.registerCut` and uses 
 
 ### If a check stops
 
+- **Linked render folder or index.** Use a fresh local output directory. Preserve the linked files and inspect the original destination before making changes.
 - **No report.** Discard incomplete trials. Check temporary storage, the local renderer, FFmpeg and ffprobe. Run the command again. Each proof has a two-minute limit.
 - **Moved folder or changed source.** Keep the cache, project, review folders and referenced assets in place while work runs. A replacement at the same path can stop a pending writer. Check the original folder for an unfinished candidate, a `.register-` staging folder or a lock. Confirm the writer has stopped before cleanup. Inspect the agent history and active version before another submission.
 - **Media error or cancellation.** Before publication, leave the active cut in place. Check the input file and local tools. The probe of a cut has a 30-second timeout and waveform extraction has a 30-minute timeout. An undecodable audio track can leave a flat waveform. Listen to the source before relying on it.

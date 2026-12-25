@@ -3,7 +3,8 @@ import {hostname} from 'node:os';
 import {basename,join,dirname,relative,sep} from 'node:path';
 import {openSync,readSync,closeSync,readdirSync,lstatSync,statSync,writeFileSync,mkdirSync,linkSync,unlinkSync,renameSync,rmSync,readFileSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
-import {duplicateJsonKey,exists,inside,json,write} from './common.mjs';
+import {duplicateJsonKey,inside,json,write} from './common.mjs';
+import {watchOutputFiles} from './export-files.mjs';
 import {subtitleText} from './subtitles.mjs';
 import {studioMasterSize} from './render-size.mjs';
 import {rendererFiles} from './scene-renderers.mjs';
@@ -71,35 +72,84 @@ function required(bundle,q,files) {
     if(readFileSync(join(bundle,'captions.'+ext),'utf8')!==subtitleText(t.captions,ext==='vtt'))throw Error('Caption file differs from measured timeline: '+ext);
   }
 }
+function checkProject(hashes,projectHashes,revision){
+  // A repaired revision has a fresh name that also appears in its timeline.
+  const requested=typeof projectHashes==='function'?projectHashes(revision):projectHashes;
+  for(const [f,expected] of Object.entries(requested)){
+    if(!Object.hasOwn(hashes,f)||hashes[f].sha256!==expected)throw Error('Packaged source differs from render input: '+f);
+  }
+}
 export function sealBundle(bundle,projectHashes={}){
   const q=json(join(bundle,'qc.json')),files=paths(bundle);required(bundle,q,files);
   const hashes=Object.fromEntries(files.map(f=>[f,stamp(join(bundle,f))]));
-  for(const [f,expected] of Object.entries(projectHashes))if(hashes[f]?.sha256!==expected)throw Error('Packaged source differs from render input: '+f);
+  checkProject(hashes,projectHashes,q.revision);
   write(join(bundle,'receipt.json'),{version:1,revision:q.revision,algorithm:'sha256',files:hashes});
 }
-export function inspectBundle(bundle,expected={}){
-  const receipt=json(join(bundle,'receipt.json')), q=json(join(bundle,'qc.json')),files=paths(bundle);
-  if(receipt.version!==1||receipt.algorithm!=='sha256'||receipt.revision!==q.revision||!receipt.files)throw Error('Invalid integrity receipt: '+bundle);
+const entry=path=>lstatSync(path,{throwIfNoEntry:false});
+const revisionId=value=>typeof value==='string'&&/^[0-9a-f]{20}$/.test(value);
+function metadata(file){
+  if(!entry(file)?.isFile())throw Error('Expected regular bundle metadata: '+file);
+  const source=readFileSync(file,'utf8'),data=JSON.parse(source);
+  if(duplicateJsonKey(source)!==undefined)throw Error('Ambiguous bundle metadata: '+file);
+  return data;
+}
+function checkExpected(q,expected){
   for(const [k,v] of Object.entries(expected))if(q[k]!==v)throw Error('Wrong bundle '+k);
+}
+function watchBundleFiles(bundle,files){
+  const watched=watchOutputFiles('bundle verification');
+  for(const file of ['receipt.json',...files])watched.add(join(bundle,file));
+  return ()=>{
+    if(!entry(bundle)?.isDirectory()||paths(bundle).length!==files.length)throw Error('Bundle file inventory changed');
+    watched.check();
+  };
+}
+function verifyBundle(bundle,expected,projectHashes){
+  if(!entry(bundle)?.isDirectory())throw Error('Expected a render bundle directory.');
+  const files=paths(bundle),check=watchBundleFiles(bundle,files);
+  const receipt=metadata(join(bundle,'receipt.json')),q=metadata(join(bundle,'qc.json'));
+  if(receipt?.version!==1||receipt.algorithm!=='sha256'||!revisionId(receipt.revision)||receipt.revision!==q.revision||
+    !receipt.files||typeof receipt.files!=='object'||Array.isArray(receipt.files))throw Error('Invalid integrity receipt: '+bundle);
+  checkExpected(q,expected);
   required(bundle,q,files);
   if(files.length!==Object.keys(receipt.files).length)throw Error('Bundle file inventory changed');
   for(const f of files){
     const r=receipt.files[f];
     if(!r||statSync(join(bundle,f)).size!==r.bytes||stamp(join(bundle,f)).sha256!==r.sha256)throw Error('Bundle failed SHA-256 check: '+f);
   }
+  checkProject(receipt.files,projectHashes,q.revision);
+  return {q,check};
+}
+export function inspectBundle(bundle,expected={},projectHashes={}){
+  const {q,check}=verifyBundle(bundle,expected,projectHashes);
+  check();
   return q;
 }
-const revPattern=/^[0-9a-f]{20}$/;
-export function findBundle(folder,input,expected) {
-  const index=join(folder,'.by-input',input+'.json'), names=[];
-  try{const r=json(index).revision;if(revPattern.test(r))names.push(r);}catch{}
+function candidateBundle(folder,input,expected,projectHashes) {
+  if(!revisionId(input)||!entry(folder)?.isDirectory())return null;
+  const index=join(folder,'.by-input'), names=[];
+  // The index is a hint. A malformed entry cannot select another path or
+  // prevent checking the original content-addressed revision.
+  if(entry(index)?.isDirectory())try{
+    const pointer=metadata(join(index,input+'.json'));
+    if(revisionId(pointer.revision)&&pointer.inputDigest===input)names.push(pointer.revision);
+  }catch{}
   if(!names.includes(input))names.push(input);
   for(const revision of names){
     const file=join(folder,revision);
-    if(!exists(join(file,'receipt.json')))continue;
-    try{inspectBundle(file,{revision,inputDigest:input,...expected});return {revision,file};}catch{}
+    if(!entry(file)?.isDirectory())continue;
+    let verified;
+    try{verified=verifyBundle(file,{...expected,revision,inputDigest:input},projectHashes);}
+    catch{continue;}
+    return {revision,file,check:verified.check};
   }
   return null;
+}
+export function findBundle(folder,input,expected={},projectHashes={}) {
+  const result=candidateBundle(folder,input,expected,projectHashes);
+  if(!result)return null;
+  result.check();
+  return {revision:result.revision,file:result.file};
 }
 function alive(pid){
   try{process.kill(pid,0);return true;}catch(e){return e.code!=='ESRCH';}
@@ -155,21 +205,58 @@ export async function withLock(lock,task,{signal,deadline=Date.now()+30*60*1000}
     finally{releaseLockFile(token,original,contents);}
   }
 }
-export async function publishBundle({folder,input,tmp,expected,checkInputs=()=>{},projectHashes={}}) {
+export async function publishBundle({folder,input,tmp,expected,checkInputs=()=>{},projectHashes={},onReuse}) {
+  if(!revisionId(input))throw Error('Expected a render input digest.');
+  const index=join(folder,'.by-input'),byInput=join(index,input+'.json'),latest=join(folder,'latest.json');
+  function checkDestinations(){
+    for(const path of [folder,index]){
+      const dir=entry(path);
+      if(dir&&!dir.isDirectory())throw Error('Expected a render output directory: '+path);
+    }
+    for(const path of [byInput,latest]){
+      const file=entry(path);
+      if(file&&!file.isFile())throw Error('Expected a regular render pointer: '+path);
+    }
+  }
+  checkDestinations();
+  // Reporting progress can pause the job. Keep that wait outside the
+  // publisher lock. Pin a verified candidate until the final checks below.
+  let result;
+  if(!tmp){
+    checkInputs();
+    result=candidateBundle(folder,input,expected,projectHashes);
+    if(!result){checkInputs();return null;}
+    onReuse?.();
+  }
   return withLock(join(folder,'.publish.lock'),()=>{
     checkInputs();
-    let result=findBundle(folder,input,expected);
-    if(!result){
-      if(!tmp)return null;
-      const revision=exists(join(folder,input))?randomUUID().replaceAll('-','').slice(0,20):input;
+    if(tmp){
+      // Another writer may have finished the same render during assembly.
+      result=candidateBundle(folder,input,expected,projectHashes);
+      checkInputs();
+    }
+    checkDestinations();
+    if(result)result.check();
+    else{
+      const revision=entry(join(folder,input))?randomUUID().replaceAll('-','').slice(0,20):input;
       const file=join(folder,revision);
+      if(!entry(tmp)?.isDirectory())throw Error('Expected a staged render directory.');
       for(const name of ['timeline.json','qc.json']){
-        const f=join(tmp,name);write(f,{...json(f),revision});
+        const f=join(tmp,name),data=metadata(f);
+        if(name==='qc.json')checkExpected(data,{...expected,inputDigest:input});
+        write(f,{...data,revision});
       }
-      sealBundle(tmp,projectHashes);checkInputs();renameSync(tmp,file);result={revision,file};
+      sealBundle(tmp,projectHashes);
+      const checkFiles=watchBundleFiles(tmp,paths(tmp));
+      checkInputs();
+      checkDestinations();
+      checkFiles();
+      renameSync(tmp,file);
+      result={revision,file};
     }
     const pointer={revision:result.revision,inputDigest:input,profile:expected.profile,subtitles:expected.subtitleMode};
-    write(join(folder,'.by-input',input+'.json'),pointer);write(join(folder,'latest.json'),pointer);
+    write(byInput,pointer);
+    write(latest,pointer);
     return result.file;
   });
 }
