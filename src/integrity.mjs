@@ -106,12 +106,16 @@ function alive(pid){
 }
 // While a task is suspended the entire folder can move. The same name, or
 // even a copied token, is insufficient evidence that the link is still ours.
-function releaseLockFile(path,original,contents) {
+function sameLockFile(path,original,contents) {
   try {
     const current=lstatSync(path,{bigint:true});
-    if(current.isFile()&&current.dev===original.dev&&current.ino===original.ino&&
-        current.size===original.size&&readFileSync(path,'utf8')===contents)unlinkSync(path);
-  }catch(error){if(error.code!=='ENOENT')throw error;}
+    return current.isFile()&&current.dev===original.dev&&current.ino===original.ino&&
+      current.size===original.size&&readFileSync(path,'utf8')===contents;
+  }catch(error){if(error.code==='ENOENT')return false;throw error;}
+}
+function releaseLockFile(path,original,contents) {
+  if(!sameLockFile(path,original,contents))return;
+  try{unlinkSync(path);}catch(error){if(error.code!=='ENOENT')throw error;}
 }
 // Use an atomic hard link to a fully written token. A second lock elects one
 // reaper if an owner dies. A different host's active lock is always respected.
@@ -127,16 +131,19 @@ export async function withLock(lock,task,{signal,deadline=Date.now()+30*60*1000}
     while(!held) {
       signal?.throwIfAborted();
       if(Date.now()>=deadline)throw Object.assign(Error('Timed out waiting for another writer: '+lock),{code:'LOCK_TIMEOUT'});
+      if(!sameLockFile(token,original,contents))throw Error('Writer claim changed while waiting for the lock.');
       try{linkSync(token,lock);held=true;continue;}
       catch(e){if(e.code!=='EEXIST')throw e;}
       let previous,identity,record;
       try{
         identity=lstatSync(lock,{bigint:true});
-        if(!identity.isFile())throw Error('Expected a regular lock file.');
+        if(!identity.isFile()||identity.size>4096)throw Error('Expected a small regular lock file.');
         record=readFileSync(lock,'utf8');
         previous=JSON.parse(record);
       }catch(e){if(e.code==='ENOENT')continue;throw e;}
-      if(previous.host===owner.host&&Number.isSafeInteger(previous.pid)&&!alive(previous.pid)){
+      if(typeof previous?.host!=='string'||typeof previous.id!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(previous.id)||
+          !Number.isSafeInteger(previous.pid)||previous.pid<=0)throw Error('Invalid writer lock. Inspect it before retrying.');
+      if(previous.host===owner.host&&!alive(previous.pid)){
         await withLock(lock+'.reap-'+previous.id,()=>releaseLockFile(lock,identity,record),{signal,deadline});
         continue;
       }
@@ -167,7 +174,7 @@ export async function publishBundle({folder,input,tmp,expected,checkInputs=()=>{
   });
 }
 function shotFile(path) {
-  const info=lstatSync(path,{throwIfNoEntry:false});
+  const info=lstatSync(path,{bigint:true,throwIfNoEntry:false});
   if(info&&!info.isFile())throw Error('Expected a regular file in the shot cache.');
   return info;
 }
@@ -188,7 +195,7 @@ export async function ensureShot(options,encode) {
       const source=readFileSync(receipt,'utf8');
       const r=JSON.parse(source);
       if(duplicateJsonKey(source)!==undefined)return false;
-      return r?.version===1&&r.key===key&&r.bytes===movie.size&&r.sha256===stamp(target).sha256;
+      return r?.version===1&&r.key===key&&r.bytes===Number(movie.size)&&r.sha256===stamp(target).sha256;
     }catch(error){
       if(error instanceof SyntaxError||error.code==='ENOENT')return false;
       throw error;
@@ -198,16 +205,28 @@ export async function ensureShot(options,encode) {
   shotFile(target+'.lock');
   await withLock(target+'.lock',async ()=>{
     if(intact())return;
+    const folder=dirname(target);
+    const original=lstatSync(folder,{bigint:true});
+    const ownsFolder=()=>{
+      const now=lstatSync(folder,{bigint:true,throwIfNoEntry:false});
+      return now?.isDirectory()&&now.dev===original.dev&&now.ino===original.ino&&now.birthtimeNs===original.birthtimeNs;
+    };
+    const version=file=>file&&[file.dev,file.ino,file.ctimeNs,file.mtimeNs,file.size].join(':');
+    const before=entries(),lock=version(shotFile(target+'.lock'));
     const id=randomUUID(),fresh=target+'.candidate-'+id+'.mp4';
     try {
       await encode({...options,output:fresh});
+      if(!ownsFolder())throw Error('Shot cache changed during encoding.');
       const {movie,record}=entries();
+      if(version(shotFile(target+'.lock'))!==lock||version(movie)!==version(before.movie)||version(record)!==version(before.record)){
+        throw Error('Shot cache changed during encoding.');
+      }
       if(!shotFile(fresh)?.size)throw Error('Missing or empty shot cache candidate.');
       const next={version:1,key,...stamp(fresh)};
       if(movie)linkSync(target,target+'.damaged-'+id);
       if(record)linkSync(receipt,receipt+'.damaged-'+id);
       renameSync(fresh,target);
       write(receipt,next);
-    }finally{rmSync(fresh,{force:true});}
+    }finally{if(ownsFolder())rmSync(fresh,{force:true});}
   });
 }

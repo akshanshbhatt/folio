@@ -52,6 +52,33 @@ test('07-C · another local writer can still reap the lock of an exited process'
   assert.deepEqual(readdirSync(dir),[]);
 });
 
+test('07-C · a pending writer cannot acquire a claim copied to a replacement store',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'folio-claim-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const store=join(dir,'store'),old=join(dir,'old'),lock=join(store,'registry.lock');
+  write(lock,{host:hostname(),pid:process.pid,id:'active'});
+  let ran=false;
+  const pending=withLock(lock,()=>{ran=true;},{deadline:Date.now()+3000});
+  const token=readdirSync(store).find(f=>f.startsWith('registry.lock.claim-'));
+  renameSync(store,old);
+  mkdirSync(store);
+  writeFileSync(join(store,token),readFileSync(join(old,token)));
+  const before=treeHash(store);
+  await assert.rejects(pending,/claim changed/i);
+  assert.equal(ran,false);
+  assert.equal(treeHash(store),before);
+});
+
+test('07-C · a damaged lock cannot supply a cleanup path',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'folio-bad-lock-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const lock=join(dir,'registry.lock');
+  const {pid}=childProcess.spawnSync(process.execPath,['--version']);
+  write(lock,{host:hostname(),pid,id:'other/folder'});
+  await assert.rejects(withLock(lock,()=>assert.fail('unexpected write')),/invalid writer lock/i);
+  assert.deepEqual(readdirSync(dir),['registry.lock']);
+});
+
 function shotCache(t) {
   const dir=mkdtempSync(join(tmpdir(),'folio-shot-cache-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
@@ -108,6 +135,32 @@ test('07-C · an encoder failure preserves the unverified cache and clears only 
   assert.equal(treeHash(shots),before);
   await assert.rejects(ensureShot(options,({output})=>writeFileSync(output,'')),/shot cache/i);
   assert.equal(treeHash(shots),before);
+});
+
+for(const failed of [false,true])test('07-C · moving the shot cache during '+(failed?'failed':'successful')+' encoding preserves the new folder',async t=>{
+  const {dir,shots,options}=shotCache(t);
+  let before;
+  const result=ensureShot(options,({output})=>{
+    writeFileSync(output,'original candidate');
+    renameSync(shots,join(dir,'old'));
+    mkdirSync(shots);
+    writeFileSync(output,'another candidate');
+    before=treeHash(shots);
+    if(failed)throw Error('encoder failed');
+  });
+  await assert.rejects(result,failed?/encoder failed/:/cache changed/i);
+  assert.equal(treeHash(shots),before);
+});
+
+test('07-C · a new picture at the destination during encode cannot be overwritten',async t=>{
+  const {options,receipt}=shotCache(t);
+  await assert.rejects(ensureShot(options,({output})=>{
+    writeFileSync(output,'candidate');
+    writeFileSync(options.output,'another cut');
+    writeFileSync(receipt,'another receipt');
+  }),/cache changed/i);
+  assert.equal(readFileSync(options.output,'utf8'),'another cut');
+  assert.equal(readFileSync(receipt,'utf8'),'another receipt');
 });
 
 test('07-C · linked shots, receipts, candidates and shot folders cannot supply or redirect a render',async t=>{
