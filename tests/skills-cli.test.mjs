@@ -96,3 +96,51 @@ test('01-G only an explicit local read reveals the example, including alongside 
     assert.equal((await fetch(new URL('/skills/' + placement + '/' + path, url))).status, 404);
   }
 });
+
+test('01-C/E/F the two Workshop requests share a plan, without silent tool substitution', t => {
+  const {root, run} = checkout(t);
+  const plan = file => ['resolve', '--request', file];
+  const gears = run([...plan(fixture('gears')), ...host]);
+  const pulleys = run([...plan(fixture('pulleys')), ...host]);
+  assert.deepEqual(gears, pulleys);
+  assert.match(gears.planDigest, /^[0-9a-f]{64}$/);
+  assert.deepEqual(gears.skills.map(s => s.id), [placement]);
+  assert.deepEqual(gears.guides.map(s => s.id), ['folio-native']);
+  const file = join(root, 'request.json');
+  const request = {...json(fixture('gears')), tools:{picture:'hyperframes'}};
+  writeFileSync(file, JSON.stringify(request));
+  const blocked = run([...plan(file), ...host], 3);
+  assert.equal(blocked.blockers[0].code, 'TOOL_UNAVAILABLE');
+  assert.equal(blocked.planDigest, null);
+  assert.deepEqual(blocked.guides, []);
+  for (const extra of [{available:['hyperframes']}, {registry:'registry.json'}, {host:'host.json'}]) {
+    writeFileSync(file, JSON.stringify({...request, ...extra}));
+    run([...plan(file), ...host], 2);
+  }
+});
+
+test('01-H empty selection leaves an existing Studio project alone and ignores project registries', t => {
+  const {root, run} = checkout(t);
+  initStudio(root);
+  writeFileSync(join(root,'registry.json'), 'ignored');
+  writeFileSync(join(root,'manual.json'), '{"stage":"story","requested":[],"inputs":[],"tools":{}}');
+  const before = treeHash(root);
+  const plan = run(['resolve', '--request', 'manual.json']);
+  for (const key of ['skills','guides','blockers','suggestions','reasons']) assert.deepEqual(plan[key], []);
+  assert.ok(plan.planDigest);
+  assert.equal(treeHash(root), before);
+});
+
+test('bad requests, host data and arguments identify the right input without leaking paths', t => {
+  const {root, run} = checkout(t);
+  const path = join(root, 'local.json');
+  for (const data of [null, '{"invalid":', '{"available":[],"available":[]}']) {
+    if (data) writeFileSync(path, data);
+    assert.equal(run(['resolve', '--request', path], 2).code, 'INVALID_REQUEST');
+    assert.equal(run(['list', '--host', path], 2).code, 'INVALID_HOST');
+  }
+  for (const args of [['check','--example'],['show'],['list','--stage','idea','--stage','story'],
+    ['list','--stage'],['resolve'],['show','--unexpected']]) {
+    assert.equal(run(args, 2).code, 'INVALID_INPUT');
+  }
+});

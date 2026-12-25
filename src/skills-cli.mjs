@@ -7,11 +7,12 @@ import {createSkillIndex} from './skill-index.mjs';
 const help = `folio skills check
 folio skills list [--stage ID] [--tool ID] [--look ID]
 folio skills show ID [--example]
+folio skills resolve --request FILE
 
 All commands accept --json, --registry FILE (additional trusted list)
 and --host FILE (trusted guide availability and optional look catalog).
 Only show --example prints the worked reference. Nothing is executed.
-Exit 0 for success and 2 for invalid data.
+Exit 0 for success, 2 for invalid data and 3 for a blocked preview.
 See docs/skills.md for the Workshop walkthrough.`;
 
 function invalid(message, code = 'INVALID_INPUT') {
@@ -20,16 +21,17 @@ function invalid(message, code = 'INVALID_INPUT') {
 
 function argumentsFor(args) {
   const options = {help:{type:'boolean',short:'h'}, json:{type:'boolean'}, example:{type:'boolean'}};
-  for (const key of ['registry','host','stage','tool','look']) options[key] = {type:'string'};
+  for (const key of ['registry','host','stage','tool','look','request']) options[key] = {type:'string'};
   const {values, positionals, tokens} = parseArgs({args, options, tokens:true, allowPositionals:true});
   const [command,id] = positionals;
   if (values.help || !args.length) return {help:true};
-  const flags = new Map([['check',[]], ['show',['example']], ['list',['stage','tool','look']]]);
+  const flags = new Map([['check',[]], ['show',['example']], ['list',['stage','tool','look']], ['resolve',['request']]]);
   if (!flags.has(command) || positionals.length !== (command === 'show' ? 2 : 1)) invalid(help);
   const valid = new Set(['json','registry','host', ...flags.get(command)]);
   for (const {kind,name,value} of tokens) {
     if (kind === 'option' && (!valid.delete(name) || value === '')) invalid('Use each option once with its command. See folio skills --help.');
   }
+  if (command === 'resolve' && !values.request) invalid('Supply --request FILE.');
   return {command,id,...values};
 }
 
@@ -37,7 +39,7 @@ function readInput(file, label) {
   try { return readJsonFile(resolve(file),label); }
   catch (error) {
     if (error.code !== 'INVALID_REGISTRY') throw error;
-    invalid(error.message, 'INVALID_HOST');
+    invalid(error.message, label === 'host' ? 'INVALID_HOST' : 'INVALID_REQUEST');
   }
 }
 
@@ -83,6 +85,7 @@ function print(value, json) {
     for (const {path} of value.requiredBy) console.log('Used by   '+path.join(' → '));
     return;
   }
+  console.log(JSON.stringify(value,null,2));
 }
 
 export async function skillsCli(args) {
@@ -101,6 +104,16 @@ export async function skillsCli(args) {
         return print(index.list(o),o.json);
       case 'show':
         return print(o.example ? files.readExample(o.id) : index.show(o.id),o.json);
+      case 'resolve': {
+        const request = readInput(o.request,'request');
+        if (!request || typeof request !== 'object' || Array.isArray(request) || Object.hasOwn(request,'available')) {
+          invalid('Supply a request object. Only the host can declare guide availability.','INVALID_REQUEST');
+        }
+        const {resolveSkills} = await import('./skill-plan.mjs');
+        const plan = resolveSkills(files,{...request,available:host.available});
+        if (plan.blockers.length) process.exitCode = 3;
+        return print(plan,o.json);
+      }
     }
   } catch (err) {
     const {code,message} = err.code?.startsWith('ERR_PARSE_ARGS_')

@@ -1,6 +1,6 @@
 # Find a production skill
 
-Run these commands from the checkout root after [local setup](../README.md#local-setup). They read instructions. They never edit a project, run a tool, contact a provider or install a package.
+Run these commands from the checkout root after [local setup](../README.md#local-setup). They read instructions and preview choices. They never edit a project, run a tool, contact a provider or install a package.
 
 ## Find a label rule from two stages
 
@@ -33,7 +33,7 @@ node src/cli.mjs skills show \
   folio-label-placement --example
 ```
 
-The example lives under References in the skill. Ordinary listings omit the example, the instructions and filesystem paths. Studio never receives the example.
+The example lives under References in the skill. Ordinary listings and plans omit the example, the instructions and filesystem paths. Studio never receives the example.
 
 ## Filter by tool or look
 
@@ -92,3 +92,55 @@ Each key in `toolGuides` names a required capability and its nonempty array list
 Use UTF-8 files up to 1 MiB each, with a maximum of 32 KiB for frontmatter. A registry load supports up to 1,024 entries across all skills and guides. Use ordinary Markdown links in the References section. A link inside a code sample or a raw HTML block does not count.
 
 Try `skills check --registry /path/to/registry.json` before using the new list. A duplicate ID, repeated key, unknown field, invalid reference, missing file or symlink invalidates the entire load. Fix the reported package and relative file or omit the local list. No persistent index or project migration is needed.
+
+## Preview an assignment
+
+For a local dry run, use the two Workshop requests with the synthetic host. Each video supplies the same input roles. A placement preview does not include the shot data, apply a look or start a render.
+
+```sh
+node src/cli.mjs skills resolve \
+  --request \
+    examples/skills/gears.json \
+  --host \
+    examples/skills/workshop.json \
+  --json
+node src/cli.mjs skills resolve \
+  --request \
+    examples/skills/pulleys.json \
+  --host \
+    examples/skills/workshop.json \
+  --json
+```
+
+Both previews pin the same placement skill and native guide. Their digests agree because reordering roles does not change a request. The host must verify each guide for the actual operation before listing it as available in a real assignment. The fixture models a host decision and makes no claim about installed software.
+
+Compare [gears](../examples/skills/gears.json) and [pulleys](../examples/skills/pulleys.json). Each request contains exactly four fields.
+
+```json
+{
+  "stage": "scenes",
+  "requested": [
+    "folio-label-placement"
+  ],
+  "tools": {
+    "picture": "folio-native"
+  },
+  "inputs": [
+    "layout", "anchor", "label"
+  ]
+}
+```
+
+Use an empty `requested` array and empty `tools` object to work manually. Supply unique role names in `inputs`. Each required role must come from the assignment or a direct or indirect prerequisite. Two unrelated roots cannot supply inputs to each other. The resolver emits each prerequisite once, before its consumers, breaking ties by ASCII ID. It records every immediate reason for inclusion and leaves unselected suggestions separate.
+
+For each capability the selected skills must agree on a guide. With no explicit choice, a single available match wins. When several match, select one in `tools`. An explicit choice is never replaced automatically. Try the first command without `--host` to see an unavailable choice.
+
+| Exit | Meaning | Next step |
+| --- | --- | --- |
+| 0 | Successful read or complete preview | Inspect the selection, ordered pins and reasons |
+| 2 | Invalid arguments, request, registry or host data | Correct the reported field, missing reference or cycle and retry |
+| 3 | Valid request with blockers and a null `planDigest` | Supply a `MISSING_INPUT`, remove a conflicting writer or respond to `TOOL_CHOICE_REQUIRED` or `TOOL_UNAVAILABLE` |
+
+Add `--json` for machine output. In a plan, `skills` and `guides` are ordered lists of ID, version and digest. Read `reasons` to see requested roots, immediate parents and explicit or inferred guide choices. The `suggestions` list excludes selected skills. A `TOOL_CONFLICT` means the skills lack a common guide or the named choice is incompatible.
+
+Invalid calls write errors to stderr. A missing or unreadable request reports `INVALID_REQUEST`. A missing or unreadable host file reports `INVALID_HOST`. Check the matching file before changing the registry. A blocked preview goes to stdout and includes a corrective action per blocker. On success the plan digest covers the normalized request, ordered skill and guide pins and capability choices. Each pin records the ID, exact version and content digest. The digest covers all three files of a skill, including the example, or the single `GUIDE.md` file of a guide. Editing an unrelated file cannot change it. Rerun against the same request and host before relying on a pin. Review any changed digest. Job dispatch and retaining accepted snapshots belong to the later Studio handoff.

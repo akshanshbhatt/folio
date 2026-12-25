@@ -25,7 +25,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Production tools and examples
 
-- The [skill registry](docs/skills.md) checks local packages and finds shared guidance by stage. The example for each skill stays in its local references.
+- The [skill registry](docs/skills.md) checks local packages, finds shared guidance by stage and previews assignments with exact content pins. The example for each skill stays in its local references.
 
 - The optional [Remotion adapter](docs/renderers.md#set-up-remotion) renders a named React composition from declared assets, props and measured cues. The [example](examples/renderers/remotion.json) combines a verified silent plate with narration and captions.
 
