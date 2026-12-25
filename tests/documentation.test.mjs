@@ -13,7 +13,7 @@ test('guide, proposal and template links and shared images resolve in a local ch
   for (const page of ['README.md', 'docs/README.md', 'docs/architecture.md',
     'docs/production.md', 'docs/renderer-comparison.md', 'docs/renderers.md', 'docs/studio.md',
     'docs/interactive-review.md', 'docs/agent-handoff.md', 'docs/studio-roadmap.md', 'CONTRIBUTING.md', 'NOTICE.md',
-    'AGENTS.md', ...proposalPages]) {
+    'AGENTS.md', '.github/pull_request_template.md', ...proposalPages]) {
     const source = readFileSync(join(ROOT, page), 'utf8');
     for (const [, target] of source.matchAll(/(?:\]\(|src(?:set)?=")([^")\s#]+)/g)) {
       if (/^https?:/.test(target)) continue;
@@ -26,12 +26,25 @@ test('guide, proposal and template links and shared images resolve in a local ch
   }
 });
 
-test('the specification template still links to the development guide after copying it', () => {
+test('the copied specification template still reaches process and recovery guidance', () => {
   const template = readFileSync(join(ROOT, 'docs/development/spec-template.md'), 'utf8');
   const links = Array.from(template.matchAll(/\]\(([^)]+)\)/g), match => match[1]);
   for (const dir of ['docs/development', 'docs/specs']) {
-    assert.ok(links.some(target => join(dir, target) === join('docs/development', 'README.md')),
-      `The template in ${dir} needs a link to the development guide`);
+    for (const file of ['README.md', 'failure-modes.md']) {
+      assert.ok(links.some(target => join(dir, target) === join('docs/development', file)),
+        `The template in ${dir} needs a link to docs/development/${file}`);
+    }
+  }
+});
+
+test('pasted PR outlines identify the failure guide without relying on their template directory', () => {
+  const guide = 'docs/development/failure-modes.md';
+  assert.ok(existsSync(join(ROOT, guide)));
+  for (const name of ['pull_request_template.md', 'PULL_REQUEST_TEMPLATE/implementation.md',
+    'PULL_REQUEST_TEMPLATE/specification.md']) {
+    const outline = readFileSync(join(ROOT, '.github', name), 'utf8');
+    const visible = outline.replace(/<!--[\s\S]*?-->/g, '');
+    assert.ok(visible.includes(guide), name);
   }
 });
 
