@@ -7,10 +7,23 @@ Record your own voice or bring in audio from a voice model as a WAV for each sho
 Name each file after its shot ID and put it under the episode ID in a common recordings directory. For the starter’s first shot, the path is `takes/rolling-wheel/one-turn.wav`. The renderer converts the WAV to mono at 24 kHz.
 
 ```sh
-node src/cli.mjs proof rolling-wheel --shot one-turn --recordings ./takes --subs both
+node src/cli.mjs proof rolling-wheel \
+  --shot one-turn --recordings ./takes \
+  --subs both
 ```
 
 A proof needs only the selected shot’s audio. For a full render, supply a take for every shot. The standalone `proof` and `render` commands treat an untimed take as one caption span. For sentence-level cues, put an array of `{"start": 0.0, "end": 1.7, "text": "…"}` records in a JSON file next to the WAV, with the same basename. Give times in seconds from the beginning of that shot. The rows must be ordered, nonoverlapping and within the recording.
+
+Try the bundled recording twice from the repository root. Both runs should return the same [verified film](registration-performance.md#what-makes-a-render-reusable).
+
+```sh
+takes=channels/starter/reference-takes
+node src/cli.mjs proof rolling-wheel \
+  --shot fixed-axle --subs both \
+  --recordings "$takes"
+```
+
+Each run reads the supplied WAV. Folio reads its own 24 kHz mono PCM16 format directly and converts other recordings afresh with FFmpeg. Old cached conversions stay untouched. If a take changes during a render or the timing JSON contains a `bytes` field, check the WAV and its matching timings, remove any audio data from the JSON, then retry. Recorded proofs make no speech requests. The [speech worker](#connect-a-speech-worker) cache is separate.
 
 When rendering from recordings in [Studio](studio.md#stage-fields-the-renderer-reads), supply both the WAV and JSON for every selected shot. The timing text must match the saved script, including case and punctuation.
 
