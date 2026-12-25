@@ -105,6 +105,10 @@ Expect `script 1 0`. The saved Script is at version 1 and Story has no saved ver
 
 If the read fails, discard its output and check the project, video and target before retrying. A successful read does not test the drawing, browser or encoding tools. Check the [renderer setup](renderers.md) before making a proof. Keep existing projects and cuts intact when repairing an installation.
 
+If the drawing library is unavailable, you can still open the gallery, read assignments and correct the wording of an existing note that can reuse its saved images. New frame or range captures need the library. Studio checks label support before claiming review notes for an agent edit. Repair the local installation and check the round status before retrying a failed handoff.
+
+If `studio serve` or `studio register` reports that the project changed during startup, check which folder is now at the requested path. Confirm the project and video before retrying.
+
 ## Use Studio over Tailscale
 
 Work from another device while your project and render queue stay on the host. The browser sends edits straight to the same files. Studio starts with access limited to this computer.

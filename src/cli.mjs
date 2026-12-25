@@ -38,6 +38,10 @@ async function main(){
   const channel=resolve(o.channel || join(ROOT,'channels/starter')),out=resolve(o.out||'renders'),cache=resolve(o.cache||'.folio');
   if(!action||o.help){console.log('folio studio --help (project folders, stages and review)\nfolio review --help (interactive browser video review desk and revision rounds)\nfolio motion --help (direct, render and review animation or maps)\nfolio series --help (resolve recurring productions)\nfolio workflow --help (design, plan, run and review a production)\nfolio mix <mix.json> --out film.mp4 (layer and master sound)\nfolio list | validate [id] | render <id> | proof <id> --shot <id> [--renderer folio|remotion|hyperframes|blender] | batch | verify <bundle> | schedule | status | impact <source> | init <path> | brief <idea> | draft <brief.json>\n--channel PATH  --profile review|master  --subs sidecar|burn|both|none\n--out PATH  --cache PATH  --recordings PATH  --voice-worker CONFIG.json');return;}
   if(o.renderer!==undefined && action!=='proof')throw Error('--renderer selects one implementation for the proof command');
+  if(['render','batch','proof'].includes(action)){
+    if(!['master','review'].includes(o.profile))throw Error('Choose --profile master or review.');
+    if(!['none','sidecar','burn','both'].includes(o.subs))throw Error('Choose --subs none, sidecar, burn or both.');
+  }
   if(action==='init'||action==='brief'||action==='draft'||action==='schedule'||action==='status'||action==='impact'){
     const {editorial}=await import('./editorial.mjs');await editorial({action,id,channel,out,o});return;
   }
@@ -48,6 +52,7 @@ async function main(){
   }
   if(o.shot)throw Error('--shot selects one shot for the proof command');
   if(action==='verify'){
+    if(!id)throw Error('Use verify BUNDLE to check a rendered movie.');
     const bundle=resolve(id);
     // Reject a missing bundle now. Keep the full integrity check next to the decode.
     if(!statSync(join(bundle,'receipt.json')).isFile())throw Error('Expected a bundle with receipt.json');

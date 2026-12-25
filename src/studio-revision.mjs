@@ -5,7 +5,6 @@ import {createHash} from 'node:crypto';
 import {createReadStream, lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {join, relative, resolve} from 'node:path';
 import {promisify} from 'node:util';
-import {createCanvas, GlobalFonts} from '@napi-rs/canvas';
 import {json, ROOT, write} from './common.mjs';
 import {localPath, realFile} from './project-file.mjs';
 import {ReviewError} from './review-engine.mjs';
@@ -21,7 +20,23 @@ const ranges = {
 const object = properties => ({type:'object', properties, required:Object.keys(properties), additionalProperties:false});
 const number = {type:'number'};
 const string = {type:'string'};
-GlobalFonts.registerFromPath(join(ROOT,'assets/fonts/DMSans.ttf'), 'Folio Label');
+
+// A provider can propose a label even when the notes do not mention text.
+// Check the full edit vocabulary before requesting a potentially paid plan.
+let createCanvas;
+export async function prepareRevisionLabels() {
+  if (createCanvas) return;
+  try {
+    const canvas = await import('@napi-rs/canvas');
+    if (createCanvas) return;
+    if (typeof canvas.createCanvas === 'function' &&
+        canvas.GlobalFonts.registerFromPath(join(ROOT,'assets/fonts/DMSans.ttf'), 'Folio Label')) {
+      createCanvas = canvas.createCanvas;
+      return;
+    }
+  } catch { /* Keep native library details on the host. */ }
+  throw new ReviewError('Review labels need canvas and the bundled font. Check the local installation.', 503);
+}
 
 export function revisionSchema(outstanding) {
   return object({
@@ -230,6 +245,7 @@ export async function renderRevision({dir, activeVersion, version, outstanding, 
   need(base.version === activeVersion && base.video_rel === current.video_rel && await checksum(source,signal) === base.video_sha256,
     'The registered source cut changed on disk.');
   const {edits,replies} = validateRevision(result, outstanding, current.duration_sec);
+  if (edits.some(edit => edit.type === 'label')) await prepareRevisionLabels();
   const info = await probe(source, signal);
   const hold = edits.find(e => e.type === 'hold')?.value ?? 0;
   const addedFrames = Math.round(info.fps*hold);

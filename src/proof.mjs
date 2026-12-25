@@ -1,6 +1,7 @@
 import {join} from 'node:path';
 import {digest,json,safeId} from './common.mjs';
 import {inputFiles} from './input-files.mjs';
+import {validateRenderers} from './scene-renderers.mjs';
 
 export async function shotProof({channel,episodeId,shotId,out,renderer,format,...settings}) {
   if(!safeId(episodeId)||!safeId(shotId))throw Error('Use proof EPISODE --shot SHOT_ID');
@@ -18,6 +19,7 @@ export async function shotProof({channel,episodeId,shotId,out,renderer,format,..
     sources:episode.sources.filter(source=>shot.refs.includes(source.id)),
     shots:[{...shot,...choice,section:'Shot proof · '+(shot.section||'shot '+ordinal+' of '+episode.shots.length)}]
   };
+  if(renderer!==undefined)validateRenderers(selection.shots[0],channel);
   const brandFile=join(channel,'brand.json'),brand=json(brandFile);
   const {render}=await import('./render.mjs');
   // Recheck the original episode, since the proof passes only one shot to render.

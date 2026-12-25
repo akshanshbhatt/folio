@@ -5,7 +5,6 @@ import {existsSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync} 
 import {dirname, extname, resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {probe} from './common.mjs';
-import {loadMotionScene} from './motion-scene.mjs';
 
 const help = `folio motion check <scene.json> [--fps N] [--width PIXELS]
 folio motion still <scene.json> --at SECONDS --out frame.png [--width PIXELS]
@@ -101,6 +100,7 @@ export async function motionCli(argv) {
   const allowed = {check:[],render:['out'],still:['out','at'],inspect:['id','from','to','every']}[action];
   for (const key of Object.keys(v)) if (!['width','fps',...allowed].includes(key)) throw Error('--' + key + ' does not apply to ' + action);
   const num = key => v[key] === undefined ? undefined : Number(v[key]);
+  const {loadMotionScene} = await import('./motion-scene.mjs');
   const scene = await loadMotionScene(file,{fps:num('fps'),width:num('width')});
   let report;
   if (action === 'render') report = await encodeMotion(scene,v.out);

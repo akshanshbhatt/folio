@@ -10,9 +10,9 @@
 import {createHash} from 'node:crypto';
 import {rendererChoices} from './scene-renderers.mjs';
 import {execFile, execFileSync} from 'node:child_process';
-import {promisify} from 'node:util';
+import {isDeepStrictEqual, promisify} from 'node:util';
 import {
-  closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, realpathSync,
+  closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, realpathSync,
   rmSync, statSync, writeFileSync, renameSync,
 } from 'node:fs';
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
@@ -26,8 +26,22 @@ const require = createRequire(import.meta.url);
 // Geometry validation is synchronous. Keep the native binding off text-only
 // paths, including Studio context for projects with existing review rounds.
 function reviewCanvas() {
-  try { return require('@napi-rs/canvas'); }
-  catch { throw new ReviewError('Review capture needs @napi-rs/canvas. Check the local installation.', 503); }
+  try {
+    const canvas = require('@napi-rs/canvas');
+    if (typeof canvas.createCanvas === 'function' && typeof canvas.loadImage === 'function' &&
+        typeof canvas.Path2D === 'function' && typeof canvas.FillType?.EvenOdd === 'number') return canvas;
+  } catch { /* Do not expose local installation paths or native loader errors. */ }
+  throw new ReviewError('Review capture needs @napi-rs/canvas. Check the local installation.', 503);
+}
+
+function captureFiles(scope, cid) {
+  if (scope === 'frame') return {
+    raw_frame_rel: `frames/${cid}_raw.jpg`,
+    annotated_frame_rel: `frames/${cid}_annotated.jpg`,
+    overlay_svg_rel: `frames/${cid}_overlay.svg`,
+  };
+  if (scope === 'range') return {motion_strip_rel: `frames/${cid}_strip.jpg`};
+  return {};
 }
 
 const PROJECT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/;
@@ -975,7 +989,7 @@ export class ReviewStore {
     return {rd, rp};
   }
 
-  static _checkShapes(shapes) {
+  static _checkShapes(shapes, sameCapture = false) {
     need(Array.isArray(shapes), 'Shapes must be an array.');
     const unit = x => Number.isFinite(x) && x >= 0 && x <= 1;
     const point = (x, y) => unit(x) && unit(y);
@@ -990,6 +1004,8 @@ export class ReviewStore {
         need(Array.isArray(s.points) && s.points.length >= 3 &&
           s.points.every(p => Array.isArray(p) && p.length === 2 && point(p[0], p[1])),
           'A lasso needs at least three points with coordinates between 0 and 1.');
+        // The saved capture already passed the native area test for these points.
+        if (sameCapture) continue;
         // Simplify at the desk's four-decimal precision. Even-odd fill keeps
         // both lobes of a figure eight but cancels a fully retraced boundary.
         const [x0, y0, x1, y1] = annotationPath(s, 10000, 10000).simplify().getBounds();
@@ -1022,7 +1038,6 @@ export class ReviewStore {
     const text = typeof payload.text === 'string' ? payload.text.trim() : '';
     need(text.length > 0 && text.length <= 4000, 'Comment text is required (max 4000 chars).');
     const shapes = scope === 'frame' ? (payload.shapes ?? []) : [];
-    ReviewStore._checkShapes(shapes);
 
     const {fps, duration_sec: duration} = man.render;
     function timestamp(value) {
@@ -1046,16 +1061,22 @@ export class ReviewStore {
       mapping.audio_cues = payload.audio_cues;
     }
 
-    // A missing native library must not leave an empty draft round behind.
-    if (scope === 'frame' || scope === 'range') reviewCanvas();
     const editing = payload.comment_id != null;
-    const {rd, rp} = editing || payload.round_id != null
-      ? this._readRound(rdir, payload.round_id)
-      : this._getOrCreateDraftRound(projectId, rdir, version);
-    if (rd.version !== version || rd.status !== 'draft') {
+    const selected = editing || payload.round_id != null ? this._readRound(rdir, payload.round_id) : null;
+    if (selected && (selected.rd.version !== version || selected.rd.status !== 'draft')) {
       throw new ReviewConflict('This round is locked or belongs to a different version. Reload to see the latest notes.');
     }
-    const old = editing ? this._draftComment(rd, payload.comment_id, payload.expected_updated_at) : null;
+    const old = editing ? this._draftComment(selected.rd, payload.comment_id, payload.expected_updated_at) : null;
+    const sameCapture = old?.scope === scope && old.t === t && old.t_end === tEnd &&
+      isDeepStrictEqual(old.shapes, shapes) && Object.entries(captureFiles(scope, old.comment_id)).every(([key, path]) => {
+        const file = lstatSync(join(dirname(selected.rp), path), {throwIfNoEntry: false});
+        return old[key] === path && file?.isFile() && file.size > 0;
+      });
+    ReviewStore._checkShapes(shapes, sameCapture);
+    // Check capture support before creating any new draft, after resolving edit conflicts.
+    const capture = (scope === 'frame' || scope === 'range') && !sameCapture;
+    if (capture) reviewCanvas();
+    const {rd, rp} = selected ?? this._getOrCreateDraftRound(projectId, rdir, version);
     const cid = old?.comment_id ?? `c${String(this._nextCommentNumber(rd)).padStart(3, '0')}`;
     if (!old) rd.next_comment_number = Number(cid.slice(1)) + 1;
     const now = new Date(Math.max(Date.now(), (Date.parse(old?.updated_at) || 0) + 1)).toISOString();
@@ -1065,6 +1086,7 @@ export class ReviewStore {
       replies: [], addressed_in_version: null, remapped_times: {},
       scope, audio_kind: audioKind, text, t, t_end: tEnd, frame,
       master_t: master(t), master_t_end: master(tEnd), shapes, ...mapping,
+      ...captureFiles(scope, cid),
     };
 
     // Editing an old draft after registering a new cut must refresh offsets
@@ -1080,20 +1102,9 @@ export class ReviewStore {
 
     const rdDir = dirname(rp);
     const frames = join(rdDir, 'frames');
-    if (scope === 'frame') {
-      comment.raw_frame_rel = `frames/${cid}_raw.jpg`;
-      comment.annotated_frame_rel = `frames/${cid}_annotated.jpg`;
-      comment.overlay_svg_rel = `frames/${cid}_overlay.svg`;
-    } else if (scope === 'range') {
-      comment.motion_strip_rel = `frames/${cid}_strip.jpg`;
-    }
-
     // Render to temporary files so a failed capture or simultaneous submit
     // can never overwrite the accepted images of a previously saved note.
-    const images = [comment.raw_frame_rel, comment.annotated_frame_rel, comment.overlay_svg_rel, comment.motion_strip_rel].filter(Boolean);
-    const sameCapture = old?.scope === scope && old.t === t && old.t_end === tEnd &&
-      JSON.stringify(old.shapes) === JSON.stringify(shapes) && images.every(path => exists(join(rdDir, path)));
-    if ((scope === 'frame' || scope === 'range') && !sameCapture) {
+    if (capture) {
       const temp = mkdtempSync(join(rdDir, '.capture-'));
       try {
         const video = this.resolveMediaPath(projectId, man.video_rel);

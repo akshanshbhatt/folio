@@ -142,6 +142,14 @@ test('07-A · a missing shot or bundle reports the input error before loading me
   assert.match(guardedCli(['proof','rolling-wheel','--shot','missing'],media,1), /Expected one shot named missing/);
 });
 
+test('07-A · invalid rendering options explain the request without a working renderer', () => {
+  assert.match(guardedCli(['verify'],media,1), /verify BUNDLE/);
+  assert.match(guardedCli(['batch','--profile','unknown'],media,1), /--profile/);
+  assert.match(guardedCli(['render','rolling-wheel','--subs','bad'],media,1), /--subs/);
+  assert.match(guardedCli(['proof','rolling-wheel','--shot','fixed-axle','--renderer','bogus'],media,1),
+    /No implementation declared for renderer bogus/);
+});
+
 test('07-A · a shot changed while loading the renderer cannot start a proof', async t => {
   const {shotProof} = await import('../src/proof.mjs');
   const channel = mkdtempSync(join(tmpdir(), 'folio-shot-start-'));
@@ -156,6 +164,32 @@ test('07-A · a shot changed while loading the renderer cannot start a proof', a
   assert.equal(treeHash(channel), before);
 });
 
+for (const action of ['register','serve']) test(`07-A · a replacement project cannot inherit studio ${action}`, async t => {
+  const root = await workshop(t);
+  const kept = root + '-original';
+  const file = root + '.mp4';
+  ff(['-f','lavfi','-i','color=s=160x90:r=30:d=1','-c:v','libx264',file]);
+  const before = treeHash(root);
+  const probe = `
+    import {renameSync} from 'node:fs';
+    import {studioCli} from './src/studio-cli.mjs';
+    const [root, kept, file, action] = process.argv.slice(1);
+    const args = action === 'register' ? ['gears','--version','v1','--file',file] : ['--port','0'];
+    if (action === 'serve') console.log = () => process.exit(0);
+    const result = studioCli([action,root,...args,'--json']);
+    renameSync(root,kept);
+    renameSync(root+'-copy',root);
+    await result;
+  `;
+  cpSync(root, root+'-copy', {recursive:true});
+  const r = spawnSync(process.execPath,['--input-type=module','-e',probe,root,kept,file,action],
+    {cwd:ROOT,encoding:'utf8',timeout:15000});
+  assert.equal(r.status,1,r.stdout);
+  assert.equal(JSON.parse(r.stderr).code,409);
+  assert.equal(treeHash(root),before);
+  assert.equal(treeHash(kept),before);
+});
+
 test('07-A · a missing drawing library leaves text tools usable and stops a real proof', async t => {
   const dir = await workshop(t);
   assert.match(guardedCli(['list'],media), /rolling-wheel/);
@@ -167,32 +201,94 @@ test('07-A · a missing drawing library leaves text tools usable and stops a rea
   assert.equal(treeHash(dir), before);
 });
 
-test('07-A · unavailable canvas blocks capture before a draft round is created', t => {
+const unavailable = {statusCode:503, message:'Review capture needs @napi-rs/canvas. Check the local installation.'};
+
+async function withoutCanvas(t, incomplete = false) {
+  const {pathToFileURL} = await import('node:url');
   const dir = mkdtempSync(join(tmpdir(), 'folio-no-canvas-'));
   t.after(() => rmSync(dir, {recursive:true, force:true}));
   cpSync(join(ROOT,'src'), join(dir,'src'), {recursive:true});
   cpSync(join(ROOT,'adapters/remotion.mjs'), join(dir,'adapters/remotion.mjs'));
   write(join(dir,'node_modules/@napi-rs/canvas/package.json'), {exports:'./unavailable.cjs'});
-  ff(['-f','lavfi','-i','color=s=160x90:r=30:d=1','-c:v','libx264',join(dir,'cut.mp4')]);
-  const probe = `
-    import assert from 'node:assert/strict';
-    import {ReviewStore} from './src/review-engine.mjs';
-    const store = new ReviewStore('./store');
-    store.registerVersion({project:'demo', version:'v1', root:process.cwd(), video:process.cwd()+'/cut.mp4'});
+  if (incomplete) write(join(dir,'node_modules/@napi-rs/canvas/unavailable.cjs'), 'module.exports = {};');
+  const {ReviewStore} = await import(pathToFileURL(join(dir,'src/review-engine.mjs')));
+  const video = join(dir,'cut.mp4');
+  ff(['-f','lavfi','-i','color=s=160x90:r=30:d=1','-c:v','libx264',video]);
+  const store = new ReviewStore(join(dir,'store'));
+  store.registerVersion({project:'demo', version:'v1', root:dir, video});
+  return {dir,store};
+}
+
+test('07-A · missing or incomplete canvas blocks capture before a draft round is created', async t => {
+  for (const incomplete of [false,true]) {
+    const {store} = await withoutCanvas(t,incomplete);
     for (const scope of ['frame','range']) {
-      await assert.rejects(store.upsertComment('demo', {t:0,t_end:0.5,text:'Check',scope}),
-        {statusCode:503, message:'Review capture needs @napi-rs/canvas. Check the local installation.'});
+      await assert.rejects(store.upsertComment('demo', {t:0,t_end:0.5,text:'Check',scope}), unavailable);
       assert.equal(store.getState('demo').rounds.length,0);
     }
+  }
+});
+
+test('07-A · text edits reuse intact frame and range captures without canvas', async t => {
+  const {dir,store} = await withoutCanvas(t);
+  const {ReviewStore} = await import('../src/review-engine.mjs');
+  const working = new ReviewStore(store.storeDir);
+  for (const capture of [
+    {scope:'frame',shapes:[{type:'lasso',points:[[0,0],[0,1],[1,1]]}]},
+    {scope:'range',t_end:0.5},
+  ]) {
+    const {comment} = await working.upsertComment('demo',{...capture,t:0,text:'Check'});
+    const round = join(dir,'review','rounds',comment.round_id);
+    const frames = treeHash(join(round,'frames'));
+    const edit = {...comment,expected_updated_at:comment.updated_at,text:'Clarified'};
+    const saved = (await store.upsertComment('demo',edit)).comment;
+    assert.equal(saved.text,'Clarified');
+    assert.equal(treeHash(join(round,'frames')),frames);
+    const before = treeHash(round);
+    await assert.rejects(store.upsertComment('demo',edit), {statusCode:409});
+    await assert.rejects(store.upsertComment('demo',{...saved,t:0.1}), unavailable);
+    if (capture.scope === 'frame') {
+      const shapes = [{type:'lasso',points:[[0,0],[0,1],[1.5,1]]}];
+      await assert.rejects(store.upsertComment('demo',{...saved,shapes}), {statusCode:400});
+    }
+    assert.equal(treeHash(round),before);
+    rmSync(join(round,saved.annotated_frame_rel ?? saved.motion_strip_rel));
+    const missing = treeHash(round);
+    await assert.rejects(store.upsertComment('demo',saved), unavailable);
+    assert.equal(treeHash(round),missing);
+  }
+});
+
+test('07-A · missing label tools stop an agent edit before claiming notes or asking a provider', async t => {
+  const root = await workshop(t);
+  const video = 'gears';
+  const {ReviewStore} = await import('../src/review-engine.mjs');
+  const store = new ReviewStore(join(root,'.folio/review'));
+  const folder = join(root,'videos',video);
+  const file = join(folder,'cuts/v1.mp4');
+  ff(['-f','lavfi','-i','color=s=160x90:r=30:d=1','-c:v','libx264',file]);
+  store.registerVersion({project:video,version:'v1',root:folder,video:file});
+  await store.upsertComment(video,{scope:'global',text:'Check the heading.'});
+  store.submitRound(video,'round-001');
+  const before = treeHash(root);
+  const probe = `
+    import assert from 'node:assert/strict';
+    import {reviseCut} from './src/studio-agent-tasks.mjs';
+    const stop = () => assert.fail('Agent edit started');
+    await assert.rejects(reviseCut({root:process.argv[1],video:'gears',
+      job:{id:'demo',cut:'v1',round:'round-001'},progress:stop,ask:stop,render:stop}),
+      {statusCode:503,message:/label/i});
   `;
-  const result = spawnSync(process.execPath,['--input-type=module','-e',probe],{cwd:dir,encoding:'utf8',timeout:15000});
-  assert.equal(result.status,0,result.stderr);
+  const r = spawnSync(process.execPath,['--import',guard,'--input-type=module','-e',probe,root],
+    {cwd:ROOT,env:guardEnv(['@napi-rs/canvas']),encoding:'utf8',timeout:15000});
+  assert.equal(r.status,0,r.stderr);
+  assert.equal(treeHash(root),before);
 });
 
 test('07-A · serve still starts the gallery on demand without opening a browser', {timeout:30000}, async t => {
   const root = await workshop(t);
   const child = spawn(process.execPath, ['--import',guard,entry,'studio','serve',root,'--port','0','--json'],
-    {stdio:['ignore','pipe','pipe'], env:guardEnv(['./review-cli.mjs'])});
+    {stdio:['ignore','pipe','pipe'], env:guardEnv([...media,'./review-cli.mjs'])});
   const exited = once(child, 'exit');
   let output = '', errors = '';
   child.stderr.setEncoding('utf8').on('data', chunk => { errors += chunk; });

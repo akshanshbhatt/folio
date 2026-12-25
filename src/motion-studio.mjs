@@ -8,9 +8,6 @@ import {localPath,realFile,stamp} from './project-file.mjs';
 import {gulf,mechanism} from '../examples/motion-studio/templates.mjs';
 import {starterPalette} from '../examples/motion-studio/palettes.mjs';
 import {compileMap,readMap} from './map-motion.mjs';
-import {encodeMotion} from './motion-cli.mjs';
-import {loadMotionScene} from './motion-scene.mjs';
-import {reviewFilm} from './motion-review.mjs';
 
 const dataDir=join(ROOT,'examples/motion-studio/gulf');
 const asset=(dir,name)=>realFile(dir,localPath(name,'Project input'));
@@ -53,7 +50,7 @@ function config(dir) {
   return project;
 }
 
-async function prepare(dir,p,file,raw,options={}) {
+async function prepare(loadMotionScene,p,file,raw,options={}) {
   const geoInputs=[];
   const native=p.kind==='map'?compileMap(raw,name=>{
     const item=asset(dirname(file),name); geoInputs.push(item);return json(item);
@@ -99,10 +96,14 @@ function checkedOutput(out) {
     throw Error('An existing delivery was changed; choose a fresh output directory');
 }
 
-async function build(dir,p,source,out,options) {
+async function build(dir,v,loadMotionScene) {
+  const {encodeMotion}=await import('./motion-cli.mjs');
+  const {reviewFilm}=await import('./motion-review.mjs');
+  const p=config(dir),source=v.source??p.source,out=resolve(v.out);
+  const options={...(v.width?{width:Number(v.width)}:{}),...(v.fps?{fps:Number(v.fps)}:{})};
   const file=asset(dir,source),spec=json(file);
   if(out===dir || dir.startsWith(out+sep))throw Error('Output cannot contain the editable project');
-  const {engine,inputs}=await prepare(dir,p,file,spec,options);
+  const {engine,inputs}=await prepare(loadMotionScene,p,file,spec,options);
   for(const f of ['project.json',p.brief,...(p.references??[]),p.audio].filter(Boolean))inputs.add(asset(dir,f));
   if([...inputs].some(f=>f===out||f.startsWith(out+sep)))throw Error('An input is inside the output directory');
   const state=Object.fromEntries([...inputs].map(f=>[relative(dir,f),stamp(f)]));
@@ -116,7 +117,7 @@ async function build(dir,p,source,out,options) {
     const plate=join(stage,'picture.mp4'),film=join(stage,'film.mp4');
     await encodeMotion(engine,plate);
     mux(engine,dir,p,plate,film);
-    const review=await reviewFilm(film,stage,engine,p,async ()=>(await prepare(dir,p,file,spec,options)).engine);
+    const review=await reviewFilm(film,stage,engine,p,async ()=>(await prepare(loadMotionScene,p,file,spec,options)).engine);
     review.inputs=state;
     for(const [rel,old] of Object.entries(state))if(stamp(asset(dir,rel)).sha256!==old.sha256)throw Error('Input changed during render: '+rel);
     write(join(stage,'review.json'),review);
@@ -130,8 +131,8 @@ async function build(dir,p,source,out,options) {
   } finally {if(stage)rmSync(stage,{recursive:true,force:true});rmSync(lock,{recursive:true,force:true});}
 }
 
-async function direct(dir,p,v) {
-  if(v.reply&&v.writer)throw Error('Choose --reply or --writer');
+async function direct(dir,v,loadMotionScene) {
+  const p=config(dir);
   const file=asset(dir,p.source),original=json(file);
   function locate(path) {
     if(typeof path!=='string'||!path.startsWith('/')||/~(?![01])/.test(path))throw Error('Expected a JSON Pointer to an existing property');
@@ -175,7 +176,7 @@ async function direct(dir,p,v) {
     }
     proposal=original;
   } else if(v.focus)throw Error('A focused revision requires an edits array');
-  await prepare(dir,p,file,proposal);
+  await prepare(loadMotionScene,p,file,proposal);
   const target=v.out?join(dir,localPath(v.out,'Candidate')):join(dirname(file),'candidate.json');
   if(dirname(target)!==dirname(file))throw Error('Keep candidates alongside the current source for relative assets');
   writeFileSync(target,JSON.stringify(proposal,null,2)+'\n',{flag:'wx'});
@@ -197,6 +198,7 @@ export async function studioCli(args) {
     const {positionals,values}=parseArgs({args:rest,allowPositionals:true,options:{out:{type:'string'}}});
     if(positionals.length!==1||!values.out)throw Error('folio motion map MAP.json --out scene.json');
     const file=resolve(positionals[0]),out=resolve(values.out);
+    const {loadMotionScene}=await import('./motion-scene.mjs');
     if(realpathSync(dirname(out))!==realpathSync(dirname(file)))throw Error('Write the native scene beside the map to preserve relative asset paths');
     const native=readMap(file);await loadMotionScene(file,{scene:native});
     writeFileSync(out,JSON.stringify(native,null,2)+'\n',{flag:'wx'});console.log(out);return;
@@ -208,10 +210,12 @@ export async function studioCli(args) {
   const {positionals,values:v}=parseArgs({args:rest,allowPositionals:true,options:Object.fromEntries(
     ({init:['template','style','brand','palette'],direct:['out','writer','reply','focus'],build:['out','source','width','fps']}[action]).map(key=>[key,{type:'string'}]))});
   if(positionals.length!==1)throw Error(help);
+  if(action==='direct' && v.reply && v.writer)throw Error('Choose --reply or --writer');
+  if(action==='build' && !v.out)throw Error('Choose a delivery directory with --out');
+  // Check the scene validator before creating a project or invoking a potentially billable writer.
+  const {loadMotionScene}=await import('./motion-scene.mjs');
   if(action==='init')return newProject(resolve(positionals[0]),v.template??'motion',v.style,v.brand,v.palette);
   const dir=realpathSync(positionals[0]);
-  const p=config(dir);
-  if(action==='direct')return direct(dir,p,v);
-  if(!v.out)throw Error('Choose a delivery directory with --out');
-  return build(dir,p,v.source??p.source,resolve(v.out),{...(v.width?{width:Number(v.width)}:{}),...(v.fps?{fps:Number(v.fps)}:{})});
+  if(action==='direct')return direct(dir,v,loadMotionScene);
+  return build(dir,v,loadMotionScene);
 }
