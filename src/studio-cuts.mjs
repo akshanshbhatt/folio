@@ -1,9 +1,10 @@
 import {constants, copyFileSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync, unlinkSync} from 'node:fs';
 import {dirname, extname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import {exists, json} from './common.mjs';
+import {watchOutputFiles} from './export-files.mjs';
 import {withLock} from './integrity.mjs';
-import {manifestFromFolioBundle, ReviewConflict, ReviewStore} from './review-engine.mjs';
-import {videoFolder} from './studio.mjs';
+import {watchBundle, ReviewConflict, ReviewStore} from './review-engine.mjs';
+import {readVideo, videoFolder} from './studio.mjs';
 
 const stat = path => lstatSync(path, {throwIfNoEntry: false});
 
@@ -47,24 +48,84 @@ function rebaseManifest(manifest, from, to) {
   return manifest;
 }
 
-export async function registerStudioCut(root, video, {version, file, bundle, manifest, expectedVersion, build}) {
+function directoryId(path) {
+  const info = lstatSync(path, {bigint:true,throwIfNoEntry:false});
+  if (info?.isDirectory()) return [info.dev,info.ino,info.birthtimeNs].join(':');
+}
+
+export async function registerStudioCut(root, video, {version, file, bundle, manifest, expectedVersion, build},
+  {signal, checkCurrent, withCommit} = {}) {
   if (typeof version !== 'string' || !/^v\d+[a-zA-Z0-9._-]*$/.test(version)) throw Error('Supply a version such as v1 or v2.');
   if (!!file === !!bundle || (bundle && manifest)) throw Error('Supply --file MP4 [--manifest JSON] or --bundle DIR.');
 
+  // Pin the selected input before waiting for another writer. A different
+  // project, video or movie can replace the original at an identical path.
+  signal?.throwIfAborted();
   const base = realpathSync(root);
   const dir = videoFolder(base, video?.id);
+  const {id, title} = video;
+  const metadata = join(dir, 'video.json');
+  const hasMetadata = !!stat(metadata);
   const cuts = studioPath(dir, 'cuts');
   if (!stat(cuts)?.isDirectory()) throw Error('Missing studio video folder: ' + cuts);
+  const folders = [base, dir, cuts].map(path => [path, directoryId(path)]);
+  function bound() {
+    try {
+      return realpathSync(root) === base && videoFolder(base,id) === dir &&
+        folders.every(([path, original]) => directoryId(path) === original);
+    } catch { return false; }
+  }
+  const storeDir = studioPath(base, '.folio', 'review');
+  const saved = studioPath(dir, 'review', 'versions', version, 'manifest.json');
+  const project = studioPath(dir, 'review', 'project.json');
+  if (expectedVersion === undefined) expectedVersion = exists(project) ? json(project).active_version : null;
+  const files = watchOutputFiles('registration');
+  const sources = new Map();
+  function pin(name) {
+    const path = inputPath(root, name);
+    files.add(path);
+    sources.set(name,path);
+    return path;
+  }
+  const bundleDir = bundle && inputPath(root, bundle, true);
+  if (bundleDir) studioPath(bundleDir, 'latest.json');
+  const native = bundleDir && watchBundle(bundleDir);
+  const source = pin(native ? native.built.video : file);
+  if (extname(source).toLowerCase() !== '.mp4') throw Error('Choose an MP4 cut.');
+  let data = null;
+  if (native) {
+    data = rebaseManifest(native.built.manifest, realpathSync(native.built.root), dir);
+    if (build) data.studio = structuredClone(build);
+    // Future renders stay in this video's renders/ folder.
+    data.assembly_cmd = data.assembly_cmd.replace(/ --out \.\.$/, '');
+  } else if (manifest) {
+    const path = pin(manifest);
+    data = rebaseManifest(json(path), dirname(path), dir);
+    // Only a render checked and registered here can carry Studio build pins.
+    delete data.studio;
+  }
 
-  return withLock(studioPath(dir, '.studio-cut.lock'), async () => {
-    const storeDir = studioPath(base, '.folio', 'review');
-    studioPath(storeDir, 'projects.json');
-    const project = studioPath(dir, 'review', 'project.json');
-    const current = exists(project) ? json(project) : null;
-    if (expectedVersion !== undefined && (current?.active_version ?? null) !== expectedVersion) {
-      throw new ReviewConflict('The active video version changed before registration.');
+  // Check path ownership before taking a lock, including after an editor
+  // lock wait. Full input and review checks happen at entry and publication.
+  function checkPaths() {
+    signal?.throwIfAborted();
+    if (!bound()) throw new ReviewConflict('The Studio folder changed before registration.');
+    studioPath(base, '.folio', 'review', 'projects.json');
+  }
+  function checkFiles() {
+    try {
+      for (const [name,path] of sources) if (inputPath(root,name) !== path) throw Error();
+      files.check();
+    } catch {
+      throw new ReviewConflict('The cut or manifest changed before registration.');
     }
-    const saved = studioPath(dir, 'review', 'versions', version, 'manifest.json');
+  }
+  function check() {
+    checkPaths();
+    studioPath(dir, 'review', 'versions', version, 'manifest.json');
+    studioPath(dir, 'review', 'project.json');
+    const current = exists(project) ? json(project) : null;
+    if ((current?.active_version ?? null) !== expectedVersion) throw new ReviewConflict('The active video version changed before registration.');
     if (exists(saved) || current?.versions.some(entry => entry.version === version)) {
       throw new ReviewConflict(`Version ${version} already exists. Choose a new version.`);
     }
@@ -76,45 +137,61 @@ export async function registerStudioCut(root, video, {version, file, bundle, man
         for (const file of ['round.json', 'manifest-snapshot.json', 'REVIEW.md']) studioPath(round, file);
       }
     }
-
-    const native = bundle && manifestFromFolioBundle(inputPath(root, bundle, true));
-    const source = inputPath(root, native ? native.video : file);
-    if (extname(source).toLowerCase() !== '.mp4') throw Error('Choose an MP4 cut.');
-    let data = null;
-    if (native) {
-      data = rebaseManifest(native.manifest, realpathSync(native.root), dir);
-      if (build) data.studio = build;
-      // The studio folder is not the original episode output folder. Keep
-      // future renders in this video's renders/ instead of a sibling video.
-      data.assembly_cmd = data.assembly_cmd.replace(/ --out \.\.$/, '');
-    } else if (manifest) {
-      const path = inputPath(root, manifest);
-      data = rebaseManifest(json(path), dirname(path), dir);
-      // Only a render checked and registered here can carry Studio build pins.
-      delete data.studio;
+    checkCurrent?.();
+    // A video rename changes the review title. Scheduling and other
+    // unrelated settings can still change while the movie is checked.
+    if (!!stat(metadata) !== hasMetadata || (hasMetadata && readVideo(base,id).title !== title)) {
+      throw new ReviewConflict('The Studio video title changed. Refresh before registering the cut.');
     }
+    checkFiles();
+    if (native) {
+      if (inputPath(root,bundle,true) !== bundleDir) throw new ReviewConflict('The bundle changed before registration.');
+      studioPath(bundleDir, 'latest.json');
+      native.check();
+    }
+  }
+  const locked = task => {
+    checkPaths();
+    return withLock(studioPath(dir, '.studio-cut.lock'), () => {
+      checkPaths();
+      return task();
+    }, {signal});
+  };
+  const register = (path, commit) => new ReviewStore(storeDir).registerCut({
+    project:id, title, root:dir, version, video:path, manifest:data,
+  }, {signal, checkCurrent:check, withCommit:commit});
 
-    const register = path => new ReviewStore(storeDir).registerCut({
-      project: video.id, title: video.title, root: dir, version, video: path, manifest: data,
+  if (source.startsWith(dir + sep)) {
+    // Native renders take the Studio editor lock before the cut lock. Neither
+    // is needed to read the movie and build the waveform.
+    return register(source, publish => {
+      if (!withCommit) return locked(publish);
+      checkPaths();
+      return withCommit(() => locked(publish));
     });
-    if (source.startsWith(dir + sep)) return register(source);
-
+  }
+  // External imports reserve the cut path while making a private copy.
+  return locked(async () => {
+    checkFiles();
     const folder = studioPath(cuts, version);
     const target = studioPath(folder, 'film.mp4');
     if (exists(target)) throw new ReviewConflict('Cut already exists: ' + target);
     const createdFolder = mkdirSync(folder, {recursive: true});
+    const folderId = directoryId(folder);
     let copied;
     try {
       copyFileSync(source, target, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
       copied = stat(target);
+      pin(target);
       return await register(target);
     } catch (err) {
-      // Roll back only our own unpublished copy. Never remove an existing
-      // cut, a replacement file, or a folder that has acquired other files.
-      const now = stat(target);
-      if (copied && now && copied.ino === now.ino && copied.dev === now.dev &&
-          copied.ctimeMs === now.ctimeMs && !exists(saved)) unlinkSync(target);
-      if (createdFolder && stat(folder)?.isDirectory() && !readdirSync(folder).length) rmdirSync(folder);
+      // Roll back only our own unpublished copy, never a replacement path.
+      if (bound() && folderId && directoryId(folder) === folderId) {
+        const now = stat(target);
+        if (copied && now && copied.ino === now.ino && copied.dev === now.dev &&
+            copied.ctimeMs === now.ctimeMs && !exists(saved)) unlinkSync(target);
+        if (createdFolder && !readdirSync(folder).length) rmdirSync(folder);
+      }
       throw err;
     }
   });

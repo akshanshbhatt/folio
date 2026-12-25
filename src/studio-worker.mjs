@@ -148,7 +148,8 @@ async function workOnRound({root, video, dir, store, command, execute, expectedV
     signal?.throwIfAborted();
     step = 'registering the revised cut';
     checkCurrent(activeVersion);
-    await registerStudioCut(root, currentVideo, {version, file, manifest, expectedVersion: activeVersion});
+    await registerStudioCut(root, currentVideo, {version, file, manifest, expectedVersion: activeVersion},
+      {signal, checkCurrent:() => checkCurrent(activeVersion)});
     // Once published, finish the replies as one serialized operation, even
     // if the listener is asked to stop. Approval remains an owner decision.
     step = 'posting replies';

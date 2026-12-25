@@ -1008,12 +1008,21 @@ function videoPage(sceneTools, compareCount) {
       await copyText(val,'Copied ' + (btn.dataset.copyLabel || 'text') + '.');
     }, btn);
   }
-  if ($('cutForm')) {
-    $('cutForm').oninput = () => { $('cutForm').dataset.edited = 'true'; };
-    submit($('cutForm'), async data => {
+  const cutForm = $('cutForm');
+  if (cutForm) {
+    cutForm.oninput = () => { cutForm.dataset.edited = 'true'; };
+    submit(cutForm, async data => {
       if (!clean()) return;
+      const snapshot = ctx;
       await change({action:'cut', ...data});
-      await load();
+      const current = fields(cutForm);
+      if (current.name === data.name && current.version === data.version) delete cutForm.dataset.edited;
+      // Restoring draft text on a newer base would let the next save replace
+      // an unseen revision. Defer the refresh if work started during either request.
+      if (!await load(snapshot)) {
+        live?.snapshot('');
+        return notice('Registered ' + data.version + '. Refresh cuts and requests when ready.');
+      }
       if (document.activeElement === document.body) document.querySelector('.cut .button')?.focus();
       notice('Registered ' + data.version + '.');
     });

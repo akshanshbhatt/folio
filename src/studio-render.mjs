@@ -215,18 +215,23 @@ export async function renderStudio(root, videoId, options) {
   onProgress?.({phase:'verifying', message:'Checking the finished video and audio'});
   verifyMovie(file, qc, checkpoint);
   const build = {...e.studio, profile, revision:qc.revision, receipt:stamp(receipt).sha256, warnings};
-  // Rendering may take hours. Only lock writers for the final freshness check
-  // and registration. Never advance the active cut if the source has moved.
+  // Allow edits during media preparation. Check the original inputs again
+  // under the writer locks before advancing the active cut.
   onProgress?.({phase:'registering', message:'Checking for edits and registering the cut'});
   checkpoint?.();
-  beforeCommit?.();
-  await withLock(join(root,'.folio/studio.lock'), async () => {
+  const checkCurrent = () => {
     source.check();
     takes?.check();
     verified.check();
     const current = studioContext(root,videoId);
     need(productionInputs(current).signature === build.signature, 'Studio inputs changed during render. Render again.');
-    await registerStudioCut(root, current.video, {version, bundle, build, expectedVersion:ctx.review?.active ?? null});
+  };
+  await registerStudioCut(root, ctx.video, {version, bundle, build, expectedVersion:ctx.review?.active ?? null}, {
+    checkCurrent,
+    withCommit(publish) {
+      beforeCommit?.();
+      return withLock(join(root,'.folio/studio.lock'), publish);
+    },
   });
   return {video:videoId, version, profile, revision:qc.revision, bundle, file, inputs:build.inputs, warnings,
     width:qc.width, height:qc.height, fps:qc.fps, seconds:qc.seconds, captions:json(join(bundle,'timeline.json')).captions.length};

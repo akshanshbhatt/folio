@@ -5,6 +5,7 @@ import {parseArgs} from 'node:util';
 import {spawn} from 'node:child_process';
 import {resolve} from 'node:path';
 import {exists, json} from './common.mjs';
+import {watchOutputFiles} from './export-files.mjs';
 import {ReviewStore} from './review-engine.mjs';
 import {startReviewServer} from './review-server.mjs';
 
@@ -108,7 +109,10 @@ export async function reviewCli(argv) {
     // Resolve relative paths like --video. Keep accepting earlier commands
     // that supplied the path from the caller's working directory.
     const manifestPath = o.manifest && resolve(o.root, o.manifest);
-    const manifest = manifestPath ? json(exists(manifestPath) ? manifestPath : resolve(o.manifest)) : null;
+    const source = manifestPath && (exists(manifestPath) ? manifestPath : resolve(o.manifest));
+    const files = watchOutputFiles('registration');
+    if (source) files.add(source);
+    const manifest = source ? json(source) : null;
     const res = await store.registerCut({
       project: o.project,
       title: o.title,
@@ -117,7 +121,7 @@ export async function reviewCli(argv) {
       video: o.video,
       manifest,
       notes: o.notes || '',
-    });
+    }, {checkCurrent:files.check});
     console.log(JSON.stringify({ok: true, project_id: res.project_id, version: res.version, duration_sec: res.manifest.render.duration_sec}, null, 2));
     return;
   }
