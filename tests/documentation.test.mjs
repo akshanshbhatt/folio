@@ -13,7 +13,7 @@ test('guide, proposal and template links and shared images resolve in a local ch
   for (const page of ['README.md', 'docs/README.md', 'docs/architecture.md',
     'docs/production.md', 'docs/renderer-comparison.md', 'docs/renderers.md', 'docs/studio.md',
     'docs/interactive-review.md', 'docs/agent-handoff.md', 'docs/studio-roadmap.md', 'CONTRIBUTING.md', 'NOTICE.md',
-    'AGENTS.md', ...proposalPages]) {
+    'AGENTS.md', '.github/pull_request_template.md', ...proposalPages]) {
     const source = readFileSync(join(ROOT, page), 'utf8');
     for (const [, target] of source.matchAll(/(?:\]\(|src(?:set)?=")([^")\s#]+)/g)) {
       if (/^https?:/.test(target)) continue;
@@ -38,9 +38,13 @@ test('the copied specification template still reaches process and recovery guida
 });
 
 test('pasted PR outlines identify the failure guide without relying on their template directory', () => {
-  for (const name of ['implementation', 'specification']) {
-    const outline = readFileSync(join(ROOT, '.github/PULL_REQUEST_TEMPLATE', name+'.md'), 'utf8');
-    assert.ok(outline.includes('`docs/development/failure-modes.md`'), name);
+  const guide = 'docs/development/failure-modes.md';
+  assert.ok(existsSync(join(ROOT, guide)));
+  for (const name of ['pull_request_template.md', 'PULL_REQUEST_TEMPLATE/implementation.md',
+    'PULL_REQUEST_TEMPLATE/specification.md']) {
+    const outline = readFileSync(join(ROOT, '.github', name), 'utf8');
+    const visible = outline.replace(/<!--[\s\S]*?-->/g, '');
+    assert.ok(visible.includes(guide), name);
   }
 });
 

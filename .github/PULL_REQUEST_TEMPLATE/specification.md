@@ -11,7 +11,7 @@ Link the proposal and name the outcome, affected users and exclusions. Identify 
 
 ## Failure modes
 
-Link the failure cases from your change by ID. Use `docs/development/failure-modes.md` for the review. What can be lost, repeated, exposed or left incomplete? Which risks still need a decision, who owns them and what limits the impact?
+Link the failure cases from your change by ID. Use `docs/development/failure-modes.md` for the review. What can be lost, repeated, exposed or left incomplete? Which risks still need a decision, who owns them and when will they be revisited? What limits the impact?
 
 ## Verification
 

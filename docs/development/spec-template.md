@@ -58,7 +58,7 @@ Follow the [failure review guide](../development/failure-modes.md). Trace each m
 
 | ID and trigger | What must remain true | Detection and recovery | Evidence and remaining risk |
 | --- | --- | --- | --- |
-| NN-C · Reply lost after a save | Only one revision exists | Show unknown outcome. Check the saved operation before retrying. | Restart test planned. Maintainer must decide how long the operation record survives. |
+| NN-C · Reply lost after a save | Preserve prior revisions and create at most one new revision for this operation | Report the unknown outcome. Reconcile the saved operation before retrying. Stop if the result cannot be established. | Restart test planned. Maintainer must decide how long the operation record survives. |
 
 Link each row to its acceptance case. Name who owns any unhandled risk and when to revisit it. A change without a meaningful new failure mode can say why.
 
@@ -70,7 +70,7 @@ Map one stable ID to each observable behavior. Separate human judgment from auto
 | --- | --- | --- | --- |
 | NN-A | Save an edit against the current version | One new revision, prior version readable | Editing walkthrough |
 | NN-B | Repeat with a stale base | Conflict, preserved draft and no write | Conflict recovery |
-| NN-C | Lose the reply after a save and retry | Reopen the same revision with no second write | Interrupted saves |
+| NN-C | Lose the reply after commit and retry the same operation within its retention window | Return the original revision ID, with exactly one new revision and all prior revisions intact | Interrupted saves |
 
 Order the implementation slices by dependency. For each, name the first guide change, the failing test to write, the smallest useful change and how to replay the example. Specify the rollout, old project behavior, migration and rollback. Record actual results only after running the checks.
 

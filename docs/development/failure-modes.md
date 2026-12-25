@@ -48,15 +48,19 @@ For a low-risk correction, one sentence can cover the review. For example, “A 
 
 ~~~mermaid
 stateDiagram-v2
-    [*] --> Checking
-    Checking --> Ready: No effect
-    Checking --> Resume: Partial
-    Checking --> Done: Complete
-    Checking --> Inspect: Unknown
-    Inspect --> Checking: New evidence
+    [*] --> Check
+    Check --> Stop: Refused
+    Check --> Inspect: Uncertain
+    Check --> Verified: Same intent
+    Verified --> Return: Complete
+    Verified --> Assess: Pending
+    Assess --> Review: Unsafe
+    Assess --> Resume: Safe
 ~~~
 
-Verify the work still belongs to the same request and the caller still has permission. A confirmed partial result may allow finishing only the missing steps. If the effect is unknown, stop and inspect the saved state or provider history. Cancellation can stop local waiting after the service has accepted work.
+Check permission before inspecting or returning prior work. Verify the operation identity and intent. Return a confirmed matching result without running the work again. If the outcome is unknown, inspect before taking another action.
+
+For unfinished work, recheck the inputs and authority. A permanent refusal, stale draft, expired retry guarantee or conflicting intent requires review, even if nothing was written. Retry a transient failure only within a defined limit. Resume partial work only when you can identify the missing steps and repeat them safely. Cancellation can stop local waiting after the service has accepted work.
 
 The [AWS Builders’ Library on idempotent requests](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/) explains how a service can recognize repeated attempts at the same operation. Rely on that guarantee only within its documented scope and time limit. A local job ID by itself gives no guarantee about remote charges. If the result cannot be established, explain the potential duplicate effect to the person authorized to decide whether to try again.
 
@@ -66,21 +70,25 @@ Write the recovery step into the guide and a failing case for new behavior. Use 
 
 ### Worked example from Studio
 
-[Studio’s review worker](../../src/studio-worker.mjs) registers a revised cut before posting replies. The [agent handoff](../../src/studio-agent-tasks.mjs) stores a prepared result. On a matching retry, it checks the registered version, file and hash metadata, job ownership and notes before finishing missing replies.
+[Studio’s review worker](../../src/studio-worker.mjs) registers a revised cut before posting replies. The [agent handoff](../../src/studio-agent-tasks.mjs) stores a prepared result. When that prepared version is still active, the Studio job checks the registered version, relative file name, recorded hash, job ownership and notes before finishing missing replies. This compares metadata. It does not rehash the movie.
 
 | Failure | Evidence and remaining risk |
 | --- | --- |
-| First reply fails after v2 registers | **Verified** in the [one-note test](../../tests/studio-agents.test.mjs). Explicit retry finishes the round with one provider request and two versions total. |
-| Second reply fails after the first persists | **Proposed test.** Restart Studio and retry. Expect one provider turn, one render, one v2 and one reply per note. Leave approval to the owner. The one-note case cannot establish this. |
-| A note changes before retry | **Proposed test.** Require a visible conflict, preserve the change and post no further replies until the owner inspects the round. |
+| First reply fails after v2 registers | **Verified** in the [one-note test](../../tests/studio-agents.test.mjs). An explicit host retry marks the round addressed, pending owner review. The test sees one fake provider request and two versions total. It does not restart Studio. |
+| Second reply fails after the first persists | **Proposed test.** Use two notes in one assignment with a fake provider that answers both. Interrupt the second post, restart Studio and retry. Expect one provider turn, one render, one v2 and one reply per note. Leave approval to the owner. The one-note case cannot establish this. |
+| An unanswered note changes before retry | **Proposed test.** Require a visible conflict, preserve the change and post no further replies until the owner inspects the round. |
 
 Count external calls and inspect saved files and replies after recovery. A passing exit code alone cannot establish those results.
 
 ### Other boundaries worth checking
 
-- The [voice adapter](../../adapters/elevenlabs-voice.mjs) disables automatic retries. The [offline 503 test](../../tests/elevenlabs-voice.test.mjs) verifies one request and no partial take. A separate test could simulate a service accepting the work and then dropping the connection. Expect a prompt to check account history before resubmitting. Local cleanup cannot settle billing.
-- The [export tests](../../tests/export-files.test.mjs) cover revoked approval and a competing destination. The [exporter](../../src/export-files.mjs) cleans up on exceptions. A hard stop between reserving a directory and renaming the staged copy could leave an empty reservation. Test that interruption separately before promising crash recovery.
+- The [voice adapter](../../adapters/elevenlabs-voice.mjs) disables automatic retries. The [offline 503 test](../../tests/elevenlabs-voice.test.mjs) verifies one request and no partial take. A separate test could simulate a service accepting the work and then dropping the connection. Expect a prompt to check account history before resubmitting. A hard stop may leave a partial file. Check provider history even when no file exists. Local cleanup cannot settle billing.
+- The [export tests](../../tests/export-files.test.mjs) cover revoked approval and a competing destination. The [exporter](../../src/export-files.mjs) cleans up on exceptions. A hard stop between reserving a directory and renaming the staged copy could leave both an empty reservation and a complete staging folder. A stop after renaming may leave a valid delivery. Inspect the destination and verify ownership before cleanup or another export. Test that interruption separately before promising crash recovery.
 - For a development tool that checks Markdown, try a deliberately broken relative link in a disposable fixture. Confirm the tool names the page, reports failure and leaves the original untouched. Inspect diagram readability separately under the [visual standard](../../CONTRIBUTING.md#documentation-visuals).
+
+### A successful command can still fail the user
+
+A script based on Story v1 can arrive after Story v2. Check that a stale submission leaves the saved script and its input versions unchanged, preserves the writer’s text and tells the writer how to compare the new Story. Test a fresh submission too. Inspect the saved inputs alongside the output. A successful command that silently attributes old work to Story v2 would hide the conflict.
 
 ## Adoption and review
 
@@ -88,8 +96,8 @@ Use this review within the existing proposal and implementation process. It chan
 
 | Case | Adoption check |
 | --- | --- |
-| FM-A | Copy the spec outline into the proposals directory and follow both development links. Paste either PR outline and find the review guide from the repository root. The [documentation tests](../../tests/documentation.test.mjs) check these paths. |
-| FM-B | Review a provider change. A dropped reply after acceptance should have its own recovery instructions and verification status, separate from a refusal before submission. |
-| FM-C | Review a link fix. A reviewer can identify the failure and the check without filling out a risk table. |
+| FM-A | Copy the spec outline into the proposals directory and follow both development links. Paste the default or either dedicated PR outline and find the review guide from the repository root. The [documentation tests](../../tests/documentation.test.mjs) check these paths. |
+| FM-B | **Manual.** Review a provider change. A dropped reply after acceptance should have its own recovery instructions and verification status, separate from a refusal before submission. |
+| FM-C | **Manual.** Review a link fix. A reviewer can identify the failure and the check without filling out a risk table. |
 
-During the first two implementation reviews, check whether each material case has recovery guidance and evidence or an explicit limitation. Record any missed failure that changed a review decision. Keep the smallest useful form of the guidance and revise repeated prompts if they add work without clarifying a decision.
+During the first two implementation reviews, check whether each material case has recovery guidance and evidence or an explicit limitation. Record the manual review outcome in the PR when the case applies. If a failure surfaces after merge, update the guidance and add a reproducer to the fix. Record any missed failure that changed a review decision. Keep the smallest useful form of the guidance and revise repeated prompts if they add work without clarifying a decision.

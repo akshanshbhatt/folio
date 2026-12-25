@@ -28,7 +28,9 @@ A focused bug fix restoring documented behavior can start with a reproducer and 
 
 Use the [failure review guide](failure-modes.md) for both development work and production features. Start with the effects a user would notice. Include failures in setup, migration, cleanup and rollback. Distinguish safe recovery that a test has demonstrated from an open question. A successful retry alone cannot prove that it avoided a duplicate side effect.
 
-For each material risk, carry the same acceptance ID from the proposal into the test, recovery instructions and PR. If a risk has no fix yet, record its trigger, exposure, containment, owner and next check. Revisit the list when the implementation reveals a new dependency or failure window. A small correction can record the check in the PR itself.
+Tie each material risk to its acceptance case in the tests and PR. Link the relevant recovery instructions so creators can find them without knowing the case ID. If a risk has no fix yet, record its trigger, exposure, containment, owner and next check. Revisit the list when the implementation reveals a new dependency or failure window. For a small correction, record the check in the PR itself. Give a newly discovered failure its own ID if its recovery differs. A fix without a proposal can use a descriptive regression test name.
+
+The [default PR outline](../../.github/pull_request_template.md) prompts a brief recovery check even for a change without a specification. For a proposal or implementation, use the appropriate [dedicated outline](../../.github/PULL_REQUEST_TEMPLATE/) in place of the default. [GitHub's template instructions](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/creating-a-pull-request-template-for-your-repository) explain how to select one. A custom PR body should include equivalent evidence.
 
 ### 1. Propose the decision
 

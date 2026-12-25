@@ -1,6 +1,6 @@
 ## Behavior
 
-Link the proposal and its exact commit. Record acceptance or explicit maintainer direction, list the acceptance IDs covered and identify what remains. Reconcile any changes to the proposal before merge.
+Link the proposal and its exact commit, or the reproducer for a direct fix. Record acceptance or explicit maintainer direction, list the acceptance IDs covered and identify what remains. Reconcile any changes to the proposal before merge.
 
 ## Evidence
 
@@ -12,7 +12,7 @@ Link the proposal and its exact commit. Record acceptance or explicit maintainer
 
 ## Failure and recovery evidence
 
-Use `docs/development/failure-modes.md`. List the cases exercised and the state left after interruption or retry. Identify new or untested risks, containment and follow-up owner. For a low-risk change, give the relevant check and why it suffices.
+Use `docs/development/failure-modes.md`. List the cases exercised and the state left after interruption or retry. Identify new or untested risks, containment, owner and next check. For a low-risk change, give the relevant check and why it suffices.
 
 ## Compatibility and rollout
 
