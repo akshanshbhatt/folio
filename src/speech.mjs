@@ -2,10 +2,10 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
-import {mkdirSync,readFileSync,renameSync,rmSync} from 'node:fs';
+import {closeSync,fstatSync,lstatSync,mkdirSync,openSync,readFileSync,readSync,renameSync,rmSync,statSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {speechSegments} from './cues.mjs';
-import {ROOT,digest,exists,ff,json,safeId} from './common.mjs';
+import {ROOT,digest,exists,json,run,safeId} from './common.mjs';
 
 export function phrases(text) {
   return [...new Intl.Segmenter('en',{granularity:'sentence'}).segment(text)].map(s=>s.segment.trim()).filter(Boolean);
@@ -23,10 +23,44 @@ export function pcm(file) {
   if(codec!==1 || bits!==16 || channels!==1 || !body || !rate || !body.length) throw Error('Expected PCM16 mono WAV: '+file);
   return {bytes:body,rate,duration:body.length/2/rate};
 }
-export function wav(bytes,rate=24000) {
-  const h=Buffer.alloc(44); h.write('RIFF');h.writeUInt32LE(bytes.length+36,4);h.write('WAVEfmt ',8);h.writeUInt32LE(16,16);
+function wavHeader(size,rate) {
+  const h=Buffer.alloc(44); h.write('RIFF');h.writeUInt32LE(size+36,4);h.write('WAVEfmt ',8);h.writeUInt32LE(16,16);
   h.writeUInt16LE(1,20);h.writeUInt16LE(1,22);h.writeUInt32LE(rate,24);h.writeUInt32LE(rate*2,28);h.writeUInt16LE(2,32);
-  h.writeUInt16LE(16,34);h.write('data',36);h.writeUInt32LE(bytes.length,40);return Buffer.concat([h,bytes]);
+  h.writeUInt16LE(16,34);h.write('data',36);h.writeUInt32LE(size,40);return h;
+}
+export function wav(bytes,rate=24000) {
+  return Buffer.concat([wavHeader(bytes.length,rate),bytes]);
+}
+
+// A previously normalized file may contain unrelated, perfectly valid PCM.
+// Read Folio's own format directly. Leave all other WAV layouts to FFmpeg.
+function recordedBytes(input,cache) {
+  const source=openSync(input,'r'),header=Buffer.alloc(44);
+  try {
+    const size=fstatSync(source).size-44;
+    if(size>0&&size%2===0&&size<=0xffffffff-36&&readSync(source,header)===44&&header.equals(wavHeader(size,24000))){
+      return readFileSync(source);
+    }
+  }finally{closeSync(source);}
+
+  // Pass FFmpeg an exclusive descriptor so a moved file cannot redirect output.
+  const path=join(cache,randomUUID()+'.pcm'),fd=openSync(path,'wx',0o600);
+  const original=fstatSync(fd,{bigint:true});
+  const ownsFile=()=>{
+    const now=lstatSync(path,{bigint:true,throwIfNoEntry:false});
+    return now?.isFile()&&now.dev===original.dev&&now.ino===original.ino;
+  };
+  try {
+    run('ffmpeg',['-nostdin','-hide_banner','-loglevel','error','-xerror','-i',input,
+      '-ac','1','-ar','24000','-f','s16le','pipe:1'],{stdio:['ignore',fd,'pipe']});
+    if(!ownsFile())throw Error('Recording conversion file changed during render.');
+    const bytes=readFileSync(path);
+    if(!bytes.length||bytes.length%2)throw Error('Invalid converted recording: '+input);
+    return bytes;
+  }finally{
+    try{if(ownsFile())rmSync(path,{force:true});}
+    finally{closeSync(fd);}
+  }
 }
 export function validateTimings(timing, duration, name) {
   function valid(row) {
@@ -72,15 +106,31 @@ class Worker {
   }
   close(){this.child.stdin.end();}
 }
-export function voiceSession({cache,recordings,brand,workerConfig}) {
+export function voiceSession({cache,recordings,brand,workerConfig,beforeRequest}) {
   mkdirSync(cache,{recursive:true});
   let worker;
+  // Recordings can live outside the channel. Also remember the absence of a
+  // timing file, since adding one changes the effective narration and cues.
+  const sources=new Map();
+  function signature(file){
+    const s=statSync(file,{bigint:true,throwIfNoEntry:false});
+    return s&&[s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join(':');
+  }
+  function check(){
+    for(const [file,before] of sources){
+      if(signature(file)!==before)throw Error('Narration source changed during render. Check the take and timings.');
+    }
+  }
+  if(workerConfig)sources.set(workerConfig,signature(workerConfig));
   const config=workerConfig ? json(workerConfig) : null;
   if(config && (!Array.isArray(config.command)||!config.command.length||!config.version)) throw Error('Voice config needs command array and version');
   const fingerprint=config ? digest(config.command,config.version,config.identity||null) : digest(readFileSync(join(ROOT,'tools/kokoro_voice.py')),'kokoro-v1-int8');
   async function get(text,spec) {
     const key=digest(fingerprint,text,spec), file=join(cache,key+'.wav');
     if(!exists(file)){
+      if(beforeRequest)await beforeRequest();
+      // Another job may have filled this entry while earlier shots finished.
+      if(exists(file))return pcm(file);
       if(!worker){
         const cmd=config?.command || [join(ROOT,process.platform==='win32'?'.voice/Scripts/python.exe':'.voice/bin/python'),join(ROOT,'tools/kokoro_voice.py')];
         if(!config && !exists(cmd[0])) throw Error('Run python3 tools/setup_voice.py or supply --recordings or --voice-worker.');
@@ -99,17 +149,16 @@ export function voiceSession({cache,recordings,brand,workerConfig}) {
     if(recordings) {
       const base=resolve(recordings,episode.id), input=join(base,shot.id+'.wav');
       if(!exists(input)) throw Error('Missing recorded cue: '+input);
-      const file=join(cache,digest(readFileSync(input),'pcm-24k-mono')+'.wav');
-      if(!exists(file)){
-        const tmp=join(cache,randomUUID()+'.wav');
-        try{ff(['-i',input,'-ac','1','-ar','24000','-c:a','pcm_s16le',tmp]);renameSync(tmp,file);}finally{rmSync(tmp,{force:true});}
-      }
-      const audio=pcm(file), timingFile=join(base,shot.id+'.json');
+      const timingFile=join(base,shot.id+'.json');
+      sources.set(input,signature(input));
+      sources.set(timingFile,signature(timingFile));
       if (shot.actions?.length && !exists(timingFile)) throw Error(shot.id + ': supply recorded phrase/word timings or named marks beside the WAV');
-      const timing = exists(timingFile) ? json(timingFile) : [{start:0,end:audio.duration,text:shot.voice}];
+      const bytes=recordedBytes(input,cache), duration=bytes.length/48000;
+      const timing = exists(timingFile) ? json(timingFile) : [{start:0,end:duration,text:shot.voice}];
       const measured = Array.isArray(timing) ? {spans:timing} : timing;
-      validateTimings(measured, audio.duration, timingFile);
-      return {bytes:audio.bytes, ...measured};
+      validateTimings(measured,duration,timingFile);
+      if(Object.hasOwn(measured,'bytes'))throw Error('Recording timings cannot supply audio bytes: '+timingFile);
+      return {bytes,...measured};
     }
     const spec = {...brand.voice,...shot.speaker};
     const captions = phrases(shot.voice), spoken = phrases(shot.spoken || shot.voice);
@@ -133,5 +182,5 @@ export function voiceSession({cache,recordings,brand,workerConfig}) {
     }
     return {bytes:Buffer.concat(buffers),spans,...(shot.actions?.length ? {words} : {})};
   }
-  return {cue,close:()=>worker?.close()};
+  return {cue,check,close:()=>worker?.close()};
 }

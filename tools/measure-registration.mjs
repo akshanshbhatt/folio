@@ -1,7 +1,7 @@
 // Offline 07-C probe. Emit a report only after every check and cleanup succeeds.
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
-import {mkdtempSync, readdirSync, rmSync, statSync} from 'node:fs';
+import {lstatSync, mkdtempSync, readdirSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
 import {promisify} from 'node:util';
@@ -26,18 +26,27 @@ function timings(samplesMs) {
 // Identical bytes at the same path can still be a repaint. A fresh encode
 // replaces the cached file, while an intact hit leaves its identity alone.
 function identity(path) {
-  const {dev,ino,ctimeNs,mtimeNs} = statSync(path, {bigint:true});
+  const info = lstatSync(path, {bigint:true});
+  assert.ok(info.isFile());
+  const {dev,ino,ctimeNs,mtimeNs} = info;
   return [path,dev,ino,ctimeNs,mtimeNs].join(':');
 }
 
-function checkedShot(cache) {
+function checkedShot(cache, allowEmpty) {
   const dir = join(cache,'shots');
-  const files = readdirSync(dir).filter(f => f.endsWith('.mp4'));
+  const folder = lstatSync(dir,{throwIfNoEntry:false});
+  if (!folder && allowEmpty) return null;
+  assert.ok(folder?.isDirectory());
+  const entries = readdirSync(dir);
+  if (allowEmpty && entries.length === 0) return null;
+  const files = entries.filter(f => f.endsWith('.mp4'));
   assert.equal(files.length, 1);
   const file = join(dir,files[0]);
+  const shot = identity(file);
+  assert.ok(lstatSync(file+'.sha256.json').isFile());
   const receipt = json(file+'.sha256.json');
   assert.deepEqual(receipt,{version:1,key:basename(file,'.mp4'),...stamp(file)});
-  return identity(file);
+  return shot;
 }
 
 async function measure(args) {
@@ -52,7 +61,7 @@ async function measure(args) {
     const dir = mkdtempSync(join(tmpdir(),'folio-registration-'));
     try {
       const cache = join(dir,'cache'), out = join(dir,'out');
-      let bundle, original;
+      let bundle, originalMovie, cachedShot;
       for (const [name,shots,output] of [
         ['empty',cache,out], ['both',cache,out],
         ['shotOnly',cache,join(dir,'empty-out')], ['bundleOnly',join(dir,'empty-cache'),out],
@@ -78,13 +87,18 @@ async function measure(args) {
         const sha256 = stamp(film).sha256;
         reference ??= sha256;
         assert.equal(sha256,reference);
-        const shot = checkedShot(shots), movie = identity(film);
-        const row = renders[name] ??= {samplesMs:[],repaintedShots:0,reusedShots:0,reusedBundles:0};
+        const movie = identity(film), reused = movie === originalMovie;
+        // Only a verified film hit with an initially empty cache may leave
+        // no shot. A new picture still counts as a repaint on a film hit.
+        const shot = checkedShot(shots, reused && name === 'bundleOnly');
+        const row = renders[name] ??= {samplesMs:[],repaintedShots:0,reusedShots:0,bypassedShots:0,reusedBundles:0};
         row.samplesMs.push(ms);
-        if (original?.shot === shot) row.reusedShots++;
-        else row.repaintedShots++;
-        if (original?.movie === movie) row.reusedBundles++;
-        original ??= {shot,movie};
+        if (shot !== null && shot !== cachedShot) row.repaintedShots++;
+        else if (reused) row.bypassedShots++;
+        else row.reusedShots++;
+        if (reused) row.reusedBundles++;
+        originalMovie ??= movie;
+        cachedShot = shot;
       }
 
       error = 'Registration failed. Check the local review tools and temporary storage.';

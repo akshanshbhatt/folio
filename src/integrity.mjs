@@ -3,7 +3,8 @@ import {hostname} from 'node:os';
 import {basename,join,dirname,relative,sep} from 'node:path';
 import {openSync,readSync,closeSync,readdirSync,lstatSync,statSync,writeFileSync,mkdirSync,linkSync,unlinkSync,renameSync,rmSync,readFileSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
-import {duplicateJsonKey,exists,inside,json,write} from './common.mjs';
+import {duplicateJsonKey,inside,json,write} from './common.mjs';
+import {watchOutputFiles} from './export-files.mjs';
 import {subtitleText} from './subtitles.mjs';
 import {studioMasterSize} from './render-size.mjs';
 import {rendererFiles} from './scene-renderers.mjs';
@@ -71,35 +72,87 @@ function required(bundle,q,files) {
     if(readFileSync(join(bundle,'captions.'+ext),'utf8')!==subtitleText(t.captions,ext==='vtt'))throw Error('Caption file differs from measured timeline: '+ext);
   }
 }
+function checkProject(hashes,projectHashes,revision){
+  // A repaired revision has a fresh name that also appears in its timeline.
+  const requested=typeof projectHashes==='function'?projectHashes(revision):projectHashes;
+  for(const [f,expected] of Object.entries(requested)){
+    if(!Object.hasOwn(hashes,f)||hashes[f].sha256!==expected)throw Error('Packaged source differs from render input: '+f);
+  }
+}
 export function sealBundle(bundle,projectHashes={}){
-  const q=json(join(bundle,'qc.json')),files=paths(bundle);required(bundle,q,files);
+  const files=paths(bundle),check=watchBundleFiles(bundle,files,false);
+  const q=json(join(bundle,'qc.json'));required(bundle,q,files);
   const hashes=Object.fromEntries(files.map(f=>[f,stamp(join(bundle,f))]));
-  for(const [f,expected] of Object.entries(projectHashes))if(hashes[f]?.sha256!==expected)throw Error('Packaged source differs from render input: '+f);
+  checkProject(hashes,projectHashes,q.revision);
+  check();
   write(join(bundle,'receipt.json'),{version:1,revision:q.revision,algorithm:'sha256',files:hashes});
 }
-export function inspectBundle(bundle,expected={}){
-  const receipt=json(join(bundle,'receipt.json')), q=json(join(bundle,'qc.json')),files=paths(bundle);
-  if(receipt.version!==1||receipt.algorithm!=='sha256'||receipt.revision!==q.revision||!receipt.files)throw Error('Invalid integrity receipt: '+bundle);
+const entry=path=>lstatSync(path,{throwIfNoEntry:false});
+const revisionId=value=>typeof value==='string'&&/^[0-9a-f]{20}$/.test(value);
+function metadata(file){
+  if(!entry(file)?.isFile())throw Error('Expected regular bundle metadata: '+file);
+  const source=readFileSync(file,'utf8'),data=JSON.parse(source);
+  if(duplicateJsonKey(source)!==undefined)throw Error('Ambiguous bundle metadata: '+file);
+  return data;
+}
+function checkExpected(q,expected){
   for(const [k,v] of Object.entries(expected))if(q[k]!==v)throw Error('Wrong bundle '+k);
+}
+function watchBundleFiles(bundle,files,receipt=true){
+  const watched=watchOutputFiles('bundle verification');
+  if(receipt)watched.add(join(bundle,'receipt.json'));
+  for(const file of files)watched.add(join(bundle,file));
+  return ()=>{
+    if(!entry(bundle)?.isDirectory()||paths(bundle).length!==files.length)throw Error('Bundle file inventory changed');
+    watched.check();
+  };
+}
+function verifyBundle(bundle,expected,projectHashes){
+  if(!entry(bundle)?.isDirectory())throw Error('Expected a render bundle directory.');
+  const files=paths(bundle),check=watchBundleFiles(bundle,files);
+  const receipt=metadata(join(bundle,'receipt.json')),q=metadata(join(bundle,'qc.json'));
+  if(receipt?.version!==1||receipt.algorithm!=='sha256'||!revisionId(receipt.revision)||receipt.revision!==q.revision||
+    !receipt.files||typeof receipt.files!=='object'||Array.isArray(receipt.files))throw Error('Invalid integrity receipt: '+bundle);
+  checkExpected(q,expected);
   required(bundle,q,files);
   if(files.length!==Object.keys(receipt.files).length)throw Error('Bundle file inventory changed');
   for(const f of files){
     const r=receipt.files[f];
     if(!r||statSync(join(bundle,f)).size!==r.bytes||stamp(join(bundle,f)).sha256!==r.sha256)throw Error('Bundle failed SHA-256 check: '+f);
   }
+  checkProject(receipt.files,projectHashes,q.revision);
+  return {q,check};
+}
+export function inspectBundle(bundle,expected={},projectHashes={}){
+  const {q,check}=verifyBundle(bundle,expected,projectHashes);
+  check();
   return q;
 }
-const revPattern=/^[0-9a-f]{20}$/;
-export function findBundle(folder,input,expected) {
-  const index=join(folder,'.by-input',input+'.json'), names=[];
-  try{const r=json(index).revision;if(revPattern.test(r))names.push(r);}catch{}
+function candidateBundle(folder,input,expected,projectHashes) {
+  if(!revisionId(input)||!entry(folder)?.isDirectory())return null;
+  const index=join(folder,'.by-input'), names=[];
+  // The index is a hint. A malformed entry cannot select another path or
+  // prevent checking the original content-addressed revision.
+  if(entry(index)?.isDirectory())try{
+    const pointer=metadata(join(index,input+'.json'));
+    if(revisionId(pointer.revision)&&pointer.inputDigest===input)names.push(pointer.revision);
+  }catch{}
   if(!names.includes(input))names.push(input);
   for(const revision of names){
     const file=join(folder,revision);
-    if(!exists(join(file,'receipt.json')))continue;
-    try{inspectBundle(file,{revision,inputDigest:input,...expected});return {revision,file};}catch{}
+    if(!entry(file)?.isDirectory())continue;
+    let verified;
+    try{verified=verifyBundle(file,{...expected,revision,inputDigest:input},projectHashes);}
+    catch{continue;}
+    return {revision,file,check:verified.check};
   }
   return null;
+}
+export function findBundle(folder,input,expected={},projectHashes={}) {
+  const result=candidateBundle(folder,input,expected,projectHashes);
+  if(!result)return null;
+  result.check();
+  return {revision:result.revision,file:result.file};
 }
 function alive(pid){
   try{process.kill(pid,0);return true;}catch(e){return e.code!=='ESRCH';}
@@ -119,7 +172,7 @@ function releaseLockFile(path,original,contents) {
 }
 // Use an atomic hard link to a fully written token. A second lock elects one
 // reaper if an owner dies. A different host's active lock is always respected.
-export async function withLock(lock,task,{signal,deadline=Date.now()+30*60*1000}={}) {
+export async function withLock(lock,task,{signal,deadline=Date.now()+30*60*1000,checkpoint}={}) {
   signal?.throwIfAborted();
   mkdirSync(dirname(lock),{recursive:true});
   const owner={host:hostname(),pid:process.pid,id:randomUUID()}, token=lock+'.claim-'+owner.id;
@@ -144,10 +197,13 @@ export async function withLock(lock,task,{signal,deadline=Date.now()+30*60*1000}
       if(typeof previous?.host!=='string'||typeof previous.id!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(previous.id)||
           !Number.isSafeInteger(previous.pid)||previous.pid<=0)throw Error('Invalid writer lock. Inspect it before retrying.');
       if(previous.host===owner.host&&!alive(previous.pid)){
-        await withLock(lock+'.reap-'+previous.id,()=>releaseLockFile(lock,identity,record),{signal,deadline});
+        await withLock(lock+'.reap-'+previous.id,()=>releaseLockFile(lock,identity,record),{signal,deadline,checkpoint});
+        checkpoint?.();
         continue;
       }
       await wait(Math.min(150, deadline-Date.now()),undefined,{signal});
+      // A paused job must not own the lock while it waits to be resumed.
+      checkpoint?.();
     }
     return await task();
   }finally{
@@ -155,23 +211,60 @@ export async function withLock(lock,task,{signal,deadline=Date.now()+30*60*1000}
     finally{releaseLockFile(token,original,contents);}
   }
 }
-export async function publishBundle({folder,input,tmp,expected,checkInputs=()=>{},projectHashes={}}) {
+export async function publishBundle({folder,input,tmp,expected,checkInputs=()=>{},projectHashes={},onReuse,checkpoint}) {
+  if(!revisionId(input))throw Error('Expected a render input digest.');
+  const index=join(folder,'.by-input'),byInput=join(index,input+'.json'),latest=join(folder,'latest.json');
+  function checkDestinations(){
+    for(const path of [folder,index]){
+      const dir=entry(path);
+      if(dir&&!dir.isDirectory())throw Error('Expected a render output directory: '+path);
+    }
+    for(const path of [byInput,latest]){
+      const file=entry(path);
+      if(file&&!file.isFile())throw Error('Expected a regular render pointer: '+path);
+    }
+  }
+  checkDestinations();
+  // Reporting progress can pause the job. Keep that wait outside the
+  // publisher lock. Pin a verified candidate until the final checks below.
+  let result;
+  if(!tmp){
+    checkInputs();
+    result=candidateBundle(folder,input,expected,projectHashes);
+    if(!result){checkInputs();return null;}
+    onReuse?.();
+  }
   return withLock(join(folder,'.publish.lock'),()=>{
     checkInputs();
-    let result=findBundle(folder,input,expected);
-    if(!result){
-      if(!tmp)return null;
-      const revision=exists(join(folder,input))?randomUUID().replaceAll('-','').slice(0,20):input;
+    if(tmp){
+      // Another writer may have finished the same render during assembly.
+      result=candidateBundle(folder,input,expected,projectHashes);
+      checkInputs();
+    }
+    checkDestinations();
+    if(result)result.check();
+    else{
+      const revision=entry(join(folder,input))?randomUUID().replaceAll('-','').slice(0,20):input;
       const file=join(folder,revision);
+      if(!entry(tmp)?.isDirectory())throw Error('Expected a staged render directory.');
       for(const name of ['timeline.json','qc.json']){
-        const f=join(tmp,name);write(f,{...json(f),revision});
+        const f=join(tmp,name),data=metadata(f);
+        if(name==='qc.json')checkExpected(data,{...expected,inputDigest:input});
+        write(f,{...data,revision});
       }
-      sealBundle(tmp,projectHashes);checkInputs();renameSync(tmp,file);result={revision,file};
+      sealBundle(tmp,projectHashes);
+      const checkFiles=watchBundleFiles(tmp,paths(tmp));
+      checkInputs();
+      checkDestinations();
+      checkFiles();
+      renameSync(tmp,file);
+      result={revision,file};
     }
     const pointer={revision:result.revision,inputDigest:input,profile:expected.profile,subtitles:expected.subtitleMode};
-    write(join(folder,'.by-input',input+'.json'),pointer);write(join(folder,'latest.json'),pointer);
+    write(byInput,pointer);
+    write(latest,pointer);
     return result.file;
-  });
+  },{checkpoint});
 }
 function shotFile(path) {
   const info=lstatSync(path,{bigint:true,throwIfNoEntry:false});
@@ -183,6 +276,12 @@ function shotFile(path) {
 // contain no shot key, so repaint once and keep the original for inspection.
 export async function ensureShot(options,encode) {
   const target=options.output,receipt=target+'.sha256.json',key=basename(target,'.mp4');
+  function pin(){
+    const files=watchOutputFiles('shot assembly');
+    files.add(target);
+    files.add(receipt);
+    return files.check;
+  }
   function entries(){
     const folder=lstatSync(dirname(target),{throwIfNoEntry:false});
     if(folder&&!folder.isDirectory())throw Error('Expected a directory for the shot cache.');
@@ -192,19 +291,24 @@ export async function ensureShot(options,encode) {
     const {movie,record}=entries();
     if(!movie?.size||!record?.size||record.size>4096)return false;
     try{
+      const check=pin();
       const source=readFileSync(receipt,'utf8');
       const r=JSON.parse(source);
       if(duplicateJsonKey(source)!==undefined)return false;
-      return r?.version===1&&r.key===key&&r.bytes===Number(movie.size)&&r.sha256===stamp(target).sha256;
+      if(r?.version!==1||r.key!==key||r.bytes!==Number(movie.size)||r.sha256!==stamp(target).sha256)return false;
+      check();
+      return check;
     }catch(error){
       if(error instanceof SyntaxError||error.code==='ENOENT')return false;
       throw error;
     }
   }
-  if(intact())return;
+  const hit=intact();
+  if(hit)return hit;
   shotFile(target+'.lock');
-  await withLock(target+'.lock',async ()=>{
-    if(intact())return;
+  return withLock(target+'.lock',async ()=>{
+    const hit=intact();
+    if(hit)return hit;
     const folder=dirname(target);
     const original=lstatSync(folder,{bigint:true});
     const ownsFolder=()=>{
@@ -227,6 +331,7 @@ export async function ensureShot(options,encode) {
       if(record)linkSync(receipt,receipt+'.damaged-'+id);
       renameSync(fresh,target);
       write(receipt,next);
+      return pin();
     }finally{if(ownsFolder())rmSync(fresh,{force:true});}
-  });
+  },{checkpoint:options.checkpoint});
 }
