@@ -1,6 +1,8 @@
 # Maintaining Folio
 
-For work on behalf of the Folio maintainer, finish each implementation task by committing and pushing the completed changes to the authorized tracking branch. This is the default unless the maintainer requests a read-only check, local work only or another Git workflow. Contributors should use their own branches and follow [CONTRIBUTING.md](CONTRIBUTING.md).
+For a new feature or a change to a production or development pattern, follow the [development process](docs/development/README.md). Start with a specification PR for each independently reviewable proposal. Work through proposals one at a time in the maintainer’s chosen order after acceptance or explicit direction to implement a named scope. Write the user-facing example and a failing acceptance test before implementing new behavior. For existing behavior and small corrections, follow the exceptions in the guide. Open a separate implementation PR with the passing tests and verified guide. Leave review and merge to the maintainer unless directed otherwise.
+
+For changes made on behalf of the Folio maintainer, commit and push to the authorized tracking branch. For a PR, use its topic branch. Follow the maintainer’s instructions for brainstorming, read-only checks, local work or another Git workflow. Contributors should use their own branches and follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - Check the working tree and upstream before starting. Preserve unrelated work.
 - Group changes into logical commits. Include the relevant tests and documentation with each feature or fix.

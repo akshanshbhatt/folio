@@ -2,6 +2,12 @@
 
 Start with the [architecture](docs/architecture.md) for a tour of how Folio tracks a revision from source material through review and delivery. The [README](README.md#choose-a-starting-point) links to worked examples by subject.
 
+## Propose a change
+
+For features and changes to shared patterns, start with the [development process](docs/development/README.md) and the [specification template](docs/development/spec-template.md). Open one proposal per decision on a topic branch. After acceptance or explicit maintainer direction, take one new behavior at a time from a documented example to a failing test, then to working code and a verified guide. Keep process decisions in the [development guide](docs/development/README.md) and product proposals in the [specification index](docs/specs/README.md). Small corrections can follow the short path described in the guide.
+
+For fenced Mermaid diagrams, include the takeaway in plain text, check each graph renders, and use the same phone, reading-width and theme checks as for [documentation visuals](#documentation-visuals). Use synthetic or redistributable fixtures in all examples.
+
 ## Run a local proof
 
 Use Node.js 22 or newer with npm, Python 3.9 or newer (`python3`) and FFmpeg. Put `ffmpeg` and `ffprobe` on your `PATH` and check that FFmpeg includes the libx264 and AAC encoders. Run these commands from the checkout root in a POSIX shell.
