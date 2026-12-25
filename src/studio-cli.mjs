@@ -21,9 +21,11 @@ folio studio edit-video DIR VIDEO --base N [--title NAME] [video settings]
 folio studio performance DIR VIDEO --base N [--standout yes|no] [--tags 'tag one, tag two'] [--note TEXT]
   Use performance.revision from context, or 0 for the first mark. Clear tags or notes with --tags '' or --note ''.
 folio studio context DIR VIDEO [--target script|scene/ID] [--agent NAME] [--channel DIR [--episode ID]]
+folio studio ops --help   Read, preview and apply one reviewed Script text change.
 folio studio renderer DIR VIDEO --target scene/ID --base N --use folio|remotion|hyperframes|blender [--channel DIR [--episode ID]]
 folio studio compare DIR VIDEO --target KEY --from N [--to N]
-folio studio save DIR VIDEO --target KEY --base N (--file TEXT_FILE | --outputs JSON_FILE | --workflow PATH --stage ID --role ROLE) [--status draft|requested|working|failed|ready] [--summary TEXT] [--agent NAME]
+folio studio save DIR VIDEO --target KEY --base N [--if-assignment DIGEST] (--file TEXT_FILE | --outputs JSON_FILE | --workflow PATH --stage ID --role ROLE) [--status draft|requested|working|failed|ready] [--summary TEXT] [--agent NAME]
+  For Script handoffs pass assignment.digest from the reviewed context. A stale Script requires this check.
 folio studio note DIR VIDEO --target KEY --base N --author NAME --text TEXT
 folio studio restore DIR VIDEO --target KEY --base N --from N
 folio studio render DIR VIDEO --version vN [--channel DIR [--episode ID] | --source-version vN] [--recordings DIR | --voice-worker FILE] [--profile review|master] [--subs both|sidecar|burn|none]
@@ -40,7 +42,7 @@ const allowed = {
   add:videoFlags, 'edit-project':'base '+projectFlags, 'edit-video':'base '+videoFlags, rename:'base title',
   performance:'base standout tags note', context:'target agent channel episode', compare:'target from to',
   renderer:'target base use channel episode',
-  save:'target base file outputs workflow stage role summary status agent', note:'target base author text',
+  save:'target base if-assignment file outputs workflow stage role summary status agent', note:'target base author text',
   restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
   render:'version channel episode source-version recordings voice-worker profile subs', deliver:'version dir',
 };
@@ -83,6 +85,10 @@ async function workflowOutput(o) {
 }
 
 export async function studioCli(argv) {
+  if (argv[0] === 'ops') {
+    const {operationCli} = await import('./studio-operations.mjs');
+    return operationCli(argv.slice(1));
+  }
   try { return await execute(argv); }
   catch (error) {
     if (!argv.includes('--json')) throw error;
@@ -220,6 +226,12 @@ async function execute(argv) {
   if (action === 'note') return print(await changeStudio(root, {...change, action:'comment', author:o.author, text:o.text}));
   if (action === 'restore') return print(await changeStudio(root, {...change, action:'save', restore:number(o.from,'from')}));
   if (action !== 'save' || [o.file,o.outputs,o.workflow].filter(Boolean).length !== 1) throw Error(help);
+  if ('if-assignment' in o) {
+    if (o.target !== 'script' || !/^[a-f0-9]{64}$/.test(o['if-assignment'])) {
+      throw Error('Use --if-assignment with the digest from studio context --target script.');
+    }
+    change.assignmentDigest = o['if-assignment'];
+  }
   const outputs = o.workflow ? await workflowOutput(o) : o.outputs ? json(o.outputs) : {text:readFileSync(o.file,'utf8')};
   const saved = await changeStudio(root, {...change, action, outputs, status:o.status, agent:o.agent, summary:o.summary});
   print({target:saved.target, version:saved.version, status:saved.status});

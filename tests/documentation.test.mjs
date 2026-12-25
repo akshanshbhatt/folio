@@ -6,14 +6,14 @@ import {createCanvas, loadImage} from '@napi-rs/canvas';
 import {ROOT, json} from '../src/common.mjs';
 import {inspectSeries} from '../src/series.mjs';
 
-const proposalPages = ['docs/development', 'docs/specs', '.github/PULL_REQUEST_TEMPLATE'].flatMap(dir =>
+const proposalPages = ['docs/development', 'docs/specs', '.github'].flatMap(dir =>
   readdirSync(join(ROOT, dir), {recursive: true}).filter(file => file.endsWith('.md')).map(file => join(dir, file)));
 
 test('guide, proposal and template links and shared images resolve in a local checkout', () => {
   for (const page of ['README.md', 'docs/README.md', 'docs/architecture.md',
-    'docs/production.md', 'docs/renderer-comparison.md', 'docs/renderers.md', 'docs/studio.md',
+    'docs/production.md', 'docs/renderer-comparison.md', 'docs/renderers.md', 'docs/studio.md', 'docs/studio-operations.md',
     'docs/interactive-review.md', 'docs/agent-handoff.md', 'docs/studio-roadmap.md', 'CONTRIBUTING.md', 'NOTICE.md',
-    'AGENTS.md', '.github/pull_request_template.md', ...proposalPages]) {
+    'AGENTS.md', ...proposalPages]) {
     const source = readFileSync(join(ROOT, page), 'utf8');
     for (const [, target] of source.matchAll(/(?:\]\(|src(?:set)?=")([^")\s#]+)/g)) {
       if (/^https?:/.test(target)) continue;

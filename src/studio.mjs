@@ -1,13 +1,17 @@
 // One folder is one production project. Each target has an independent,
 // append-only revision sequence. Active state is derived, never a second copy.
-import {linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync} from 'node:fs';
+import {accessSync, constants, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync} from 'node:fs';
+import {userInfo} from 'node:os';
+import {setImmediate as yieldToIO} from 'node:timers/promises';
 import {basename, dirname, join, resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {digest, json, safeId, write} from './common.mjs';
+import {digest, duplicateJsonKey, json, safeId, write} from './common.mjs';
 import {withLock} from './integrity.mjs';
 import {localPath, realFile, replaceJson} from './project-file.mjs';
 import {ReviewConflict, ReviewError, ReviewStore} from './review-engine.mjs';
+import {checkScriptPlan, scriptDigest, storyAvailable, verifyScriptPlan} from './studio-script.mjs';
+import {OperationError} from './studio-operation-schema.mjs';
 
 export const stages = [
   ['idea', 'Topic', [], 'What question will draw the audience in? What will they learn?'],
@@ -86,9 +90,19 @@ export function initStudio(folder, options = {}) {
   mkdirSync(join(root, 'videos'));
   return {root: realpathSync(root), project};
 }
+// An ambiguous or lossy read must never be used to approve a replacement.
+function studioRecord(file) {
+  const bytes = readFileSync(file);
+  try {
+    const source = new TextDecoder('utf-8', {fatal:true}).decode(bytes);
+    const value = JSON.parse(source);
+    if (duplicateJsonKey(source) === undefined) return value;
+  } catch { /* Parser errors may contain private text. */ }
+  throw new ReviewError('Check the Studio record for invalid UTF-8, JSON or duplicate keys.');
+}
 export function openStudio(folder) {
   const root = realpathSync(folder);
-  const project = json(local(root, 'studio.json', false));
+  const project = studioRecord(local(root, 'studio.json', false));
   need(project.schema === 1 && project.title, 'Unknown studio project format.');
   local(root, 'videos');
   // Catalog reads must also work on a read-only volume or a brand-new project.
@@ -100,7 +114,7 @@ export function videoFolder(root, videoId) {
   return local(local(root, 'videos'), id(videoId));
 }
 export function readVideo(root, videoId) {
-  const data = json(local(videoFolder(root, videoId), 'video.json', false));
+  const data = studioRecord(local(videoFolder(root, videoId), 'video.json', false));
   need(data.schema === 1 && data.id === videoId, 'Video ID and directory must agree.');
   return data;
 }
@@ -159,25 +173,31 @@ function versions(folder) {
 }
 function readRevision(folder, version) {
   need(Number.isSafeInteger(version) && version > 0, 'Choose a saved revision.');
-  const data = json(local(folder, revisionFile(version), false));
+  const data = studioRecord(local(folder, revisionFile(version), false));
   need(data.version === version && data.schema === 1, 'Invalid stage revision.');
+  const parent = dirname(folder);
+  const target = (basename(parent) === 'scenes' ? 'scene/' : '') + basename(folder);
+  need(data.video === basename(dirname(parent)) && data.target === target, 'Revision belongs to another video or target.');
   return data;
 }
 export function revision(root, videoId, target, version) {
   return readRevision(targetFolder(videoFolder(root, videoId), target), version);
 }
-function records(dir) {
+function allTargets(dir) {
   const keys = stages.map(s => s.id);
   for (const entry of readdirSync(local(dir, 'scenes'), {withFileTypes:true}).sort((a,b) => a.name.localeCompare(b.name))) {
     if (entry.isDirectory() && safeId(entry.name)) keys.push('scene/' + id(entry.name));
   }
+  return keys;
+}
+function records(dir, keys) {
   return Object.fromEntries(keys.map(target => {
     const folder = targetFolder(dir, target);
     const latest = versions(folder).at(-1);
     const comments = join(folder, 'comments.json');
     return [target, {
       current: latest ? readRevision(folder, latest) : null,
-      comments: lstatSync(comments, {throwIfNoEntry:false}) ? json(local(folder, 'comments.json', false)) : [],
+      comments: lstatSync(comments, {throwIfNoEntry:false}) ? studioRecord(local(folder, 'comments.json', false)) : [],
     }];
   }));
 }
@@ -187,7 +207,10 @@ function inputsFor(target, items) {
   return Object.fromEntries(needs.map(key => [key, items[key]?.current?.version || 0]));
 }
 export function studioItems(dir) {
-  const items = records(dir);
+  return itemsFor(dir, allTargets(dir));
+}
+function itemsFor(dir, keys) {
+  const items = records(dir, keys);
   function changed(target) {
     const row = items[target];
     if (row.stale != null) return row.stale;
@@ -256,14 +279,22 @@ function outputFor(data, target) {
   need(result.text.trim() || result.board?.strokes.length || Object.keys(result.config || {}).length, 'Add text, a sketch or a configuration first.');
   return result;
 }
-function saveRevision(dir, project, video, op) {
+function saveRevision(dir, project, video, op, {items = studioItems(dir), operation} = {}) {
   const folder = targetFolder(dir, op.target);
-  const items = studioItems(dir);
   const prior = items[op.target]?.current;
   checkBase(op.base, prior?.version || 0);
   const inputs = inputsFor(op.target, items);
   if (op.inputs && !isDeepStrictEqual(inputs, op.inputs)) {
     throw new ReviewConflict('An upstream stage changed. Reload and check the new inputs before saving.');
+  }
+  if (op.target === 'script' && op.restore == null && (op.assignmentDigest !== undefined || !op.inputs)) {
+    const guarded = op.assignmentDigest !== undefined;
+    const outdated = guarded
+      ? op.assignmentDigest !== scriptDigest({binding:scriptBinding(dir), project, video, items})
+      : items.script.stale;
+    if (!storyAvailable(items)) throw new ReviewConflict('Story history is missing. Keep your draft and check the project files.');
+    if (items.story.stale) throw new ReviewConflict('Review Story against the current Topic before revising Script.');
+    if (outdated) throw new ReviewConflict('Keep your draft. Review Story and fresh studio context --target script, then save with --if-assignment and the reviewed digest.');
   }
   const restore = op.restore != null ? readRevision(folder, op.restore) : null;
   const outputs = restore?.outputs || outputFor(op.outputs || {}, op.target);
@@ -274,11 +305,93 @@ function saveRevision(dir, project, video, op) {
     created: timestamp(), status, agent: text(restore?.agent || op.agent || prior?.agent || video.agent || project.agent, 'agent', 150, true).trim(),
     summary: text(op.summary, 'revision summary', 2000),
     inputs: restore?.inputs ?? inputs, outputs,
+    ...(operation ? {operation} : {}),
     ...(restore ? {restoredFrom: restore.version} : {}),
   };
   if (status === 'failed' || status === 'requested') need(entry.summary.trim(), 'Describe the failure or requested change in the summary.');
   create(join(targetFolder(dir, op.target, true), revisionFile(entry.version)), entry);
   return entry;
+}
+
+// Local operator pilot. Bind approvals to the actual project and video
+// directories, never to a model-supplied path or a display name.
+function scriptBinding(dir) {
+  function identity(path) {
+    const {dev, ino, birthtimeNs} = lstatSync(path, {bigint:true});
+    return digest(String(dev), String(ino), String(birthtimeNs));
+  }
+  return {projectId:identity(dirname(dirname(dir))), videoId:identity(dir),
+    actorId:digest('local', process.getuid?.() ?? userInfo().username)};
+}
+
+function scriptHost(folder, videoId, writing = false) {
+  const {root, project} = openStudio(folder);
+  const dir = videoFolder(root, videoId);
+  const video = readVideo(root, videoId);
+  if (writing) accessSync(targetFolder(dir, 'script'), constants.R_OK | constants.W_OK | constants.X_OK);
+  return {root, dir, project, video, binding:scriptBinding(dir)};
+}
+
+function scriptItems(dir) {
+  return itemsFor(dir, ['idea','story','script']);
+}
+
+export function scriptSnapshot(folder, videoId) {
+  const host = scriptHost(folder, videoId);
+  return {...host, items:scriptItems(host.dir)};
+}
+
+// Scan retained history before looking at current inputs. The revision itself
+// is the receipt, including after an interrupted return or a later edit.
+function previousOperation(dir, operation, plan) {
+  const folder = targetFolder(dir, 'script');
+  let found;
+  for (const [i, version] of versions(folder).entries()) {
+    if (version !== i + 1) throw new OperationError('UNAVAILABLE', 'history');
+    const entry = readRevision(folder, version);
+    const prior = entry.operation;
+    if (prior?.operationId !== operation.operationId || prior.actorId !== operation.actorId) continue;
+    if (found || prior.requestFingerprint !== operation.requestFingerprint ||
+        entry.video !== plan.video || entry.target !== plan.target || version !== plan.revision ||
+        entry.outputs.text !== plan.text || !isDeepStrictEqual(entry.inputs, plan.inputs)) {
+      throw new OperationError('ID_REUSED', 'operationId');
+    }
+    found = version;
+  }
+  return found;
+}
+
+export async function applyScriptPlan(folder, reviewedPlan, accept, signal) {
+  // A local caller may reuse or edit its request while this writer waits.
+  const plan = structuredClone(reviewedPlan);
+  const {root, binding} = scriptHost(folder, plan.video, true);
+  verifyScriptPlan(binding, plan, accept);
+  let publishing = false;
+  return withLock(join(root, '.folio', 'studio.lock'), async () => {
+    const host = scriptHost(root, plan.video, true);
+    const {dir, project, video} = host;
+    const requestFingerprint = verifyScriptPlan(host.binding, plan, accept);
+    const operation = {operationId:plan.operationId, actorId:host.binding.actorId, requestFingerprint};
+    const prior = previousOperation(dir, operation, plan);
+    const receipt = {version:1, target:'script', revision:plan.revision, replayed:!!prior};
+    if (prior) return receipt;
+    // Give a pending cancellation a chance to run after the history scan.
+    await yieldToIO(undefined, {signal});
+    const items = scriptItems(dir);
+    checkScriptPlan({...host, items}, plan);
+    signal?.throwIfAborted();
+    publishing = true;
+    saveRevision(dir, project, video, {
+      target:'script', base:plan.base, inputs:plan.inputs,
+      outputs:{...items.script.current.outputs, text:plan.text},
+    }, {items, operation});
+    return receipt;
+  }, {signal, deadline:Date.now() + 3000}).catch(error => {
+    // Cleanup of either the temporary file or the lock may fail after the
+    // exclusive link publishes the revision. Reconcile using the same ID.
+    if (publishing) throw new OperationError('UNKNOWN_RESULT', 'revision');
+    throw error;
+  });
 }
 
 export async function changeStudio(folder, op) {
@@ -320,7 +433,7 @@ export async function changeStudio(folder, op) {
       const version = versions(target).at(-1) || 0;
       checkBase(op.base, version);
       const file = local(targetFolder(dir, op.target, true), 'comments.json', false, true);
-      const list = lstatSync(file, {throwIfNoEntry: false}) ? json(file) : [];
+      const list = lstatSync(file, {throwIfNoEntry: false}) ? studioRecord(file) : [];
       const comment = {author, text: message, version, created: timestamp()};
       write(file, [...list, comment]);
       return comment;
@@ -393,7 +506,10 @@ export function studioContext(folder, videoId, target, agent) {
       target, agent: text(agent || previous?.agent || video.agent || project.agent, 'agent', 150),
       base: previous?.version || 0, inputs: inputsFor(target, items),
       guide: stages.find(s => s.id === target)?.guide || 'Describe this shot, reusable elements, visual identity and exact reconstruction steps.',
-      instructions: 'Read the discussion. Return a new revision of this target only. Use studio save with the given base. Keep original media, credentials and prior versions intact. Leave release and approval to the owner.',
+      ...(target === 'script' ? {digest:scriptDigest({binding:scriptBinding(dir), project, video, items})} : {}),
+      instructions: 'Read the discussion. Return a new revision of this target only. Use studio save with the given base.' +
+        (target === 'script' ? ' Pass --if-assignment with this assignment.digest. Preserve config with --outputs. On conflict keep your draft and review the new Story and discussion.' : '') +
+        ' Keep original media, credentials and prior versions intact. Leave release and approval to the owner.',
     } : null,
     paths: {components:'components/', assets:'assets/', cuts:'cuts/', revisions:'stages/<stage>/v<N>.json or scenes/<id>/v<N>.json'},
   };

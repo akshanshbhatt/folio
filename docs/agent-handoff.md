@@ -50,6 +50,14 @@ Agents propose bounded edits. Studio checks the instructions, runs FFmpeg locall
 
 Save any current stage changes. Choose **Request a draft** under Handoff and describe the change. Studio passes the stage text, project direction, recent discussion and relevant upstream text to its assigned agent. It appends the returned text as a draft version and keeps existing drawing and configuration fields. Check those fields against the new text. If newer inputs arrive, the job stops to protect your work. Use manual handoff for target text over 12,000 characters.
 
+### Request a Script draft
+
+Studio checks the assignment when you queue a Script request, before contacting the writer and again inside the save lock. For example, a new comment while the request waits stops the job before the provider call. A brief change while the writer works leaves your previous script in place, but the call may count toward usage. Review the updated assignment and make a new request. Queued Script jobs from an earlier version also need a new request if their saved assignment no longer matches.
+
+You can start without a Story. If you have saved one, check that it is current and includes text. The writer cannot read configuration fields. Studio stops before sending a Script request if the text would be cut short. The limits in UTF-16 units are 12,000 each for Story and Script, 6,000 for the project brief, 2,000 for compute constraints and 1,500 per comment for the five most recent Script comments.
+
+Studio keeps the previous version if the writer returns malformed text or a Script over 12,000 units. Check the job and account usage before trying again. Use [manual handoff](studio.md#project-files-and-handoff) for longer material. To review the exact change before saving a draft, use the [local script walkthrough](studio-operations.md).
+
 ## Recovery and privacy
 
 - The Studio server runs one agent job at a time in its own queue. Rendering and delivery jobs have a separate queue. Keep only one dispatcher for a given video. A standalone watcher reports submissions and cannot make edits.

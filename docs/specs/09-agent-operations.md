@@ -60,7 +60,7 @@ Follow [AWS’s guidance on safe retries](https://aws.amazon.com/builders-librar
 
 ## Example for the guide
 
-**Script pilot.** With [the implementation](https://github.com/akshanshbhatt/folio/pull/13), repeat the setup only through the first script save. See [Studio handoff](../studio.md#project-files-and-handoff) and `studio ops --help`.
+**Script pilot.** For the [local walkthrough](../studio-operations.md), repeat the setup only through the first script save. See [Studio handoff](../studio.md#project-files-and-handoff) and `studio ops --help`.
 
 ~~~sh
 studioExample ops "$p" describe
