@@ -26,6 +26,8 @@ flowchart TD
 
 Identity work can proceed independently of discovery. The shared pilot needs both before a complete look can be handed to Studio. This diagram describes implementation dependencies. A video can still start from an existing cut or a manual task.
 
+The [local project backend proposal](08-project-storage.md) covers which files own a decision, how a save survives a lost reply and when an index would help.
+
 ## One pilot across all six decisions
 
 Workshop is a synthetic series proposed for the tests. The first video, `gears`, uses a wide frame. The second, `pulleys`, is a Short. Each has a `scene/axle` assignment for the designer. The same marker v2 points to a different subject. The ordered label choices are right, left and above, with space reserved for captions.
