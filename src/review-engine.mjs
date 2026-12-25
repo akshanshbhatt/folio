@@ -724,7 +724,7 @@ export class ReviewStore {
           title: proj.title || entry.title || pid,
           project_root: entry.project_root,
           latest_version: proj.active_version,
-          version_count: (proj.versions || []).length,
+          version_count: (proj.versions || []).filter(v => !v.stream_for).length,
           pending_rounds: (inbox.pending_rounds || []).length,
           updated_at: proj.updated_at || entry.updated_at,
         });
@@ -905,7 +905,7 @@ export class ReviewStore {
 
   _checkVersion(proj, version) {
     need(typeof version === 'string' && VERSION_ID_RE.test(version), 'Invalid review version.');
-    if (!proj.versions.some(v => v.version === version)) throw new ReviewNotFound(`Unknown version: ${version}`);
+    if (!proj.versions.some(v => v.version === version && !v.stream_for)) throw new ReviewNotFound(`Unknown version: ${version}`);
   }
 
   _readRound(rdir, roundId) {
@@ -1059,6 +1059,7 @@ export class ReviewStore {
     if (t != null) {
       const index = proj.versions.findIndex(v => v.version === version);
       for (const v of proj.versions.slice(index + 1)) {
+        if (v.stream_for) continue;
         const target = json(join(rdir, 'versions', v.version, 'manifest.json'));
         comment.remapped_times[v.version] = ReviewStore._remapComment(comment, man, target);
       }

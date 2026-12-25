@@ -11,6 +11,7 @@ import {startReviewServer} from './review-server.mjs';
 const HELP = `folio review serve [--port 8765] [--store DIR] [--open]
 folio review register --bundle BUNDLE_DIR [--project ID] [--title TITLE] [--version v1] [--notes TEXT] [--store DIR]
 folio review register --project ID [--title TITLE] --root DIR --version v1 --video FILE [--manifest FILE] [--notes TEXT] [--store DIR]
+folio review stream --project ID [--version v1] [--store DIR]
 folio review list [--store DIR]
 folio review inbox [--project ID] [--store DIR]
 folio review comment --project ID --json '{...}|@file.json' [--store DIR]
@@ -81,6 +82,12 @@ export async function reviewCli(argv) {
       process.once('SIGINT', stop);
       process.once('SIGTERM', stop);
     });
+    return;
+  }
+
+  if (sub === 'stream') {
+    const {prepareStream} = await import('./review-stream.mjs');
+    console.log(JSON.stringify(await prepareStream(store, o.project, o.version), null, 2));
     return;
   }
 

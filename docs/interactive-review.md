@@ -40,6 +40,21 @@ Use a separate project root for each film. Put the video inside that root. Relat
 
 Keep each version’s media file intact. Give a changed cut a fresh path and version such as `renders/v2.mp4` and `v2`. An identical registration can be repeated. The project ID `projects` is reserved for the project list.
 
+### Play a cut over a slower connection
+
+Prepare a smaller copy once on the host. For the wheel proof above, run this in a second terminal while the desk is open.
+
+```sh
+node src/cli.mjs review stream \
+  --project wheel-proof --version v1
+```
+
+For a Studio video, use the video ID as the project and add `--store /path/to/studio/.folio/review`. The command defaults to the active version. It uses FFmpeg to create a fast-start H.264 MP4 at up to 960 × 540 (540 × 960 for vertical video), with frequent keyframes for seeking and AAC stereo when audio is present. The original file and its embedded tracks remain available. Folio checks the timing before attaching the copy. Running the same command again verifies and reuses it.
+
+When a host has prepared a streaming copy, **Playback quality** appears beside the frame number. A paired browser starts with **Stream**. The host starts with **Original**. Change quality at any point to inspect fine detail or reduce bandwidth. Both choices use the same timeline, annotation coordinates and review round. For example, a note on frame 397 of a streaming copy of `v1` goes to frame 397 of `v1`.
+
+If the first frame hasn’t appeared yet, click the picture or press **Play**. A stream that fails to load switches to the original cut at the same position. If playback stays stuck or the connection drops, choose **Retry playback** to reconnect at the playhead without clearing your draft. If the desk asks you to pair again, use another Studio tab in the same browser, then return here and retry.
+
 ## Leave notes
 
 Press **Space** or use the play button to play and pause. Drag the ruler or either track to scrub. Use **←** and **→** to step one frame and zoom up to 10× for short intervals. For variable frame rate video, the controls step along the nominal frame rate, so more than one step can show the same picture. Use a constant frame rate proxy when frame numbers must match an edit exactly.

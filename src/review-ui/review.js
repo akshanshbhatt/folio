@@ -1,7 +1,92 @@
 /* Folio Interactive Review Desk */
 import {containsPoint, paintMark, translateMark} from './marks.js';
 
-(() => {
+// A stream is another encoding of the same cut. Its version never becomes the
+// target of an edit, a range, a bookmark or a local draft.
+export function cutPlayback(video, {browserTime, quality, notice, fallback}) {
+  let original, stream, usingStream = false;
+  const url = (id, file) => '/review-media/' + encodeURIComponent(id) + '?path=' + encodeURIComponent(file);
+  function findStream(id, data) {
+    const preview = data.project.versions.find(v => v.stream_for === data.version);
+    return preview && {...preview, url: url(id, preview.video_rel)};
+  }
+  let pending = null, wantsPlay = false, generation = 0;
+  const now = () => pending ?? video.currentTime;
+  function seek(t) {
+    if (video.readyState < 1 || video.error || pending != null) pending = t;
+    else video.currentTime = browserTime(t);
+  }
+  function pause() {
+    generation++;
+    wantsPlay = false;
+    video.pause();
+  }
+  async function play() {
+    const attempt = ++generation;
+    wantsPlay = true;
+    try {
+      // Keep play() in the user's gesture, including on Retry and before
+      // metadata. Waiting for canplay first can deadlock a deferred load.
+      await video.play();
+    } catch (err) {
+      if (generation !== attempt || video.error) return;
+      wantsPlay = false;
+      notice('Press Play to resume this cut.', 'Play');
+    }
+  }
+  function load(preview, time, resume) {
+    generation++;
+    pending = time;
+    wantsPlay = false;
+    usingStream = !!(preview && stream);
+    quality(stream, usingStream);
+    const url = usingStream ? stream.url : original;
+    if (video.getAttribute('src') === url) video.load();
+    else video.src = url;
+    notice();
+    if (resume) play();
+  }
+  video.addEventListener('loadedmetadata', () => {
+    const t = pending;
+    pending = null;
+    if (t > 0) video.currentTime = Math.min(video.duration, browserTime(t));
+  });
+  video.addEventListener('ended', () => { wantsPlay = false; });
+  video.addEventListener('error', () => {
+    if (!video.error || !original) return;
+    if (usingStream) {
+      fallback();
+      load(false, now(), wantsPlay);
+      return;
+    }
+    const message = video.error.code === 3 ? 'This browser could not decode the cut.'
+      : video.error.code === 4 ? 'Check access to the cut and browser codec support.'
+      : 'The connection to the cut was interrupted.';
+    notice(message, 'Retry playback');
+  });
+  return {
+    now, seek, play, pause,
+    open(id, data, time, remote) {
+      original = url(id, data.manifest.video_rel);
+      stream = findStream(id, data);
+      load(remote, time, false);
+    },
+    // A copy may finish encoding while this cut is open. Offer it without
+    // disrupting a review or switching back after an automatic fallback.
+    refresh(id, data) {
+      if (!stream) {
+        stream = findStream(id, data);
+        if (stream) quality(stream, false);
+      }
+    },
+    select: preview => load(preview, now(), wantsPlay),
+    retry: () => load(usingStream, now(), true),
+  };
+}
+
+if (typeof document !== 'undefined') mountDesk();
+
+function mountDesk() {
   const $ = id => document.getElementById(id);
   const el = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
   const video = el.video;
@@ -10,7 +95,7 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     selectedCommentId: null, filter: 'all', zoom: 1, playRangeEnd: null,
     tool: 'select', color: '#EC6749', drawing: null, draggingTimeline: null,
     markIndex: null, markHistory: [], frameDrafts: new Map(),
-    busy: false, pendingSeek: null, localError: false,
+    busy: false, localError: false,
   };
   const blankDraft = () => ({
     scope: 'frame', audioKind: 'narration', shapes: [], t: null, end: null, edit: null,
@@ -27,7 +112,19 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     const start = frameTime(t);
     return start > 0 && Math.abs(start - t) <= 0.00005 ? start + 0.0001 : t;
   }
-  const now = () => state.pendingSeek ?? video.currentTime;
+  const player = cutPlayback(video, {
+    browserTime,
+    quality(stream, selected) {
+      el.quality.classList.toggle('hidden', !stream);
+      if (stream) {
+        el.streamOption.textContent = 'Stream ' + Math.min(stream.width, stream.height) + 'p';
+        el.quality.value = selected ? 'stream' : 'original';
+      }
+    },
+    notice: playbackNotice,
+    fallback: () => toast('Stream unavailable. Switching to the original cut.'),
+  });
+  const now = player.now;
   const activeRound = () => state.data?.rounds.find(r => r.round_id === state.activeRoundId);
   function canUpdateDraft() {
     const rd = activeRound();
@@ -54,11 +151,11 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     toastTimer = setTimeout(() => el.toast.classList.remove('show'), 3500);
   }
 
-  async function request(url, body) {
+  async function request(url, body, signal) {
     const options = body ? {
       method: 'POST', headers: {'Content-Type': 'application/json', 'X-Folio-Token': state.token},
       body: JSON.stringify(body),
-    } : {cache: 'no-store'};
+    } : {cache: 'no-store', signal};
     const r = await fetch(url, options);
     const j = await r.json();
     if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), {status:r.status});
@@ -237,7 +334,7 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     el.projectSelect.replaceChildren(...projects.map(p => new Option(p.title, p.project_id)));
     if (!projects.length) {
       document.body.classList.add('empty');
-      video.pause();
+      player.pause();
       video.removeAttribute('src');
       video.load();
       state.data = state.projectId = state.version = null;
@@ -251,7 +348,9 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
   }
 
   async function loadProject(projectId, version, roundId, commentId) {
-    const data = await request(stateUrl(projectId, version));
+    let data = await request(stateUrl(projectId, version));
+    const source = data.project.versions.find(v => v.version === data.version)?.stream_for;
+    if (source) data = await request(stateUrl(projectId, source));
     const changed = projectId !== state.projectId || data.version !== state.version;
     const previousRound = state.activeRoundId;
     state.projectId = projectId;
@@ -266,7 +365,7 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
       || rounds.at(-1))?.round_id ?? null;
 
     if (changed) {
-      video.pause();
+      player.pause();
       state.selectedCommentId = state.playRangeEnd = state.draggingTimeline = null;
       selectTool('select');
       state.filter = 'all';
@@ -274,10 +373,10 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
       el.timelineScroll.scrollLeft = 0;
     }
     if (changed || video.error || !video.getAttribute('src')) {
-      state.pendingSeek = draft.t ?? 0;
-      switchFrameDraft(state.pendingSeek);
+      const start = changed ? draft.t ?? 0 : now();
+      switchFrameDraft(start);
       el.emptyState.classList.add('hidden');
-      video.src = `/review-media/${encodeURIComponent(projectId)}?path=${encodeURIComponent(data.manifest.video_rel)}`;
+      player.open(projectId, data, start, !['localhost', '127.0.0.1'].includes(location.hostname));
       renderTranscript();
       renderTimeline();
     }
@@ -299,6 +398,7 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     const data = state.data;
     if (!data) return;
     const {projectId, version, activeRoundId} = state;
+    player.refresh(projectId, data);
     if (data.studio) {
       el.studioLink.href = '/studio/?video=' + encodeURIComponent(projectId) + '&stage=review';
       el.studioLink.classList.remove('hidden');
@@ -311,6 +411,7 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     updateWatcherBadge(data.watcher);
     el.versionPills.replaceChildren();
     for (const v of data.project.versions) {
+      if (v.stream_for) continue;
       const b = document.createElement('button');
       b.className = `v-pill ${v.version === version ? 'active' : ''}`;
       b.textContent = v.version;
@@ -529,7 +630,7 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
   });
 
   function moveShape(ev) {
-    if (!ev.isPrimary) return;
+    if (!ev.isPrimary || !video.paused) return;
     const [x, y] = normPt(ev);
     const drag = state.drawing;
     if (!drag) {
@@ -613,13 +714,18 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     finishShape(sh);
   });
 
+  // Cache geometry on resize/zoom. Reading the lane after changing timecode
+  // text every frame would force the entire workspace to lay out again.
+  let laneWidth = 0, laneOffset = 0;
   function renderTimeline() {
     const dur = currentDuration();
     if (!dur) return;
-    const base = el.timelineScroll.clientWidth - el.videoLane.offsetLeft;
+    laneOffset = el.videoLane.offsetLeft;
+    const base = el.timelineScroll.clientWidth - laneOffset;
     if (base <= 0) return;
     const width = Math.round(base * state.zoom);
-    el.timelineInner.style.width = `${width + el.videoLane.offsetLeft}px`;
+    laneWidth = width;
+    el.timelineInner.style.width = `${width + laneOffset}px`;
     el.ruler.replaceChildren();
     const step = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600]
       .find(n => n / dur * width >= 62) || 7200;
@@ -727,12 +833,12 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     }
   }
 
+  const playheadX = () => laneWidth * Math.min(1, now() / currentDuration());
   function updatePlayhead(reveal = false) {
-    const dur = currentDuration();
-    if (!dur) return;
-    const x = el.videoLane.clientWidth * Math.min(1, now() / dur);
-    const left = el.videoLane.offsetLeft + x;
-    el.playhead.style.left = `${left}px`;
+    if (!currentDuration()) return;
+    const x = playheadX();
+    const left = laneOffset + x;
+    el.playhead.style.transform = `translateX(${x}px)`;
     if (!reveal || state.draggingTimeline || state.zoom === 1) return;
     const scroll = el.timelineScroll;
     if (x < scroll.scrollLeft || left > scroll.scrollLeft + scroll.clientWidth - 2) {
@@ -754,7 +860,7 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
       selectTool('select');
       lane.setPointerCapture(ev.pointerId);
       const start = laneTime(ev);
-      state.draggingTimeline = {start, range: ev.shiftKey, previous: {...draft}};
+      state.draggingTimeline = {start, range: ev.shiftKey, previous: {...draft}, last: start, sent: ev.timeStamp};
       if (ev.shiftKey) {
         draft.scope = scope;
         draft.t = draft.end = start;
@@ -771,13 +877,20 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
         draft.end = Math.max(t, d.start);
         renderRangeHighlight();
         updateComposerUI();
-      } else seekTo(t);
+      } else if (t !== d.last) {
+        // Each seek can cancel a remote range request. Preview at most ten
+        // times a second and always commit the exact release position.
+        if (ev.type === 'pointermove' && (video.seeking || ev.timeStamp - d.sent < 100)) return;
+        d.last = t;
+        d.sent = ev.timeStamp;
+        seekTo(t);
+      }
     }
     lane.addEventListener('pointermove', drag);
     function finish(ev) {
       const d = state.draggingTimeline;
       if (!d || !ev.isPrimary) return;
-      drag(ev);
+      if (ev.type !== 'pointercancel') drag(ev);
       state.draggingTimeline = null;
       if (!d.range) return;
       if (ev.type === 'pointercancel' || draft.end === draft.t) draft = d.previous;
@@ -1142,7 +1255,7 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
 
   function pause() {
     state.playRangeEnd = null;
-    video.pause();
+    player.pause();
   }
 
   function seekTo(t) {
@@ -1150,21 +1263,20 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     selectTool('select');
     const time = Math.max(0, Math.min(currentDuration(), t));
     switchFrameDraft(time);
-    if (video.readyState < 1) state.pendingSeek = time;
-    else video.currentTime = browserTime(time);
+    player.seek(time);
     updateTimeHUD();
     updatePlayhead(true);
     drawOverlay();
     updateComposerUI();
   }
 
-  async function play(end = null) {
+  function play(end = null) {
     selectTool('select');
     updateComposerUI();
     ctx.clearRect(0, 0, el.overlay.width, el.overlay.height);
     state.playRangeEnd = end;
-    try { await video.play(); }
-    catch (err) { if (err.name !== 'AbortError') toast('Cannot play this cut. Check its file or codec.'); }
+    if (video.error) player.retry();
+    else player.play();
   }
 
   function updateTimeHUD() {
@@ -1173,35 +1285,67 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     el.timecode.textContent = `${fmtTc(t)} / ${fmtTc(currentDuration())}`;
     el.frameChip.textContent = `f${frameAt(t)}`;
     const sc = sceneAtTime(t);
-    el.sceneChip.textContent = sc ? `${sc.label} · ${sc.renderer}` : '—';
+    const scene = sc ? `${sc.label} · ${sc.renderer}` : '—';
+    if (el.sceneChip.textContent !== scene) el.sceneChip.textContent = scene;
     highlightActiveTranscript(t);
     if (draft.t == null && draft.scope !== 'global') {
       el.composerTarget.textContent = draft.scope === 'frame' ? `${fmtTc(frameTime(t))} · f${frameAt(t)}` : fmtTc(t);
-      el.composerScene.textContent = sc?.label || '';
+      const label = sc?.label || '';
+      if (el.composerScene.textContent !== label) el.composerScene.textContent = label;
     }
   }
 
-  let animation;
+  let animation, lastPainted;
   function tick() {
-    if (state.playRangeEnd != null && video.currentTime >= state.playRangeEnd) {
+    if (video.paused || video.error) return;
+    if (state.playRangeEnd != null && now() >= state.playRangeEnd) {
       seekTo(state.playRangeEnd);
       return;
     }
-    updateTimeHUD();
-    updatePlayhead(!video.paused);
-    if (!video.paused) animation = requestAnimationFrame(tick);
+    const frame = frameAt(now());
+    if (frame !== lastPainted) {
+      lastPainted = frame;
+      updatePlayhead(true);
+      updateTimeHUD();
+    }
+    animation = requestAnimationFrame(tick);
   }
 
   video.addEventListener('loadedmetadata', () => {
-    const t = state.pendingSeek;
-    state.pendingSeek = null;
-    if (t != null && t > 0) video.currentTime = Math.min(video.duration, browserTime(t));
     syncOverlaySize();
     updatePlayhead(true);
     updateTimeHUD();
   });
-  video.addEventListener('error', () => {
-    if (state.data) showMessage('Cannot play this cut', 'Check the video path and browser codec support, then select Refresh.');
+  let bufferTimer;
+  function playbackNotice(message, action) {
+    clearTimeout(bufferTimer);
+    el.overlay.classList.toggle('awaiting-frame', !!video.error || video.readyState < 2 || video.seeking);
+    el.playbackNotice.classList.toggle('hidden', !message);
+    el.playbackMessage.textContent = message || '';
+    el.retryPlayback.textContent = action || '';
+    el.retryPlayback.onclick = action === 'Play' ? () => play() : player.retry;
+  }
+  function checkBuffer() {
+    if (!state.data || video.error) return;
+    playbackNotice();
+    if (!video.seeking && video.readyState >= (video.paused ? 2 : 3)) return;
+    bufferTimer = setTimeout(() => {
+      if (video.error || !state.data) return;
+      if (video.paused && !video.seeking) playbackNotice('Waiting for video…', 'Play');
+      else playbackNotice(video.seeking ? 'Loading frame…' : 'Buffering…', 'Retry playback');
+    }, 900);
+  }
+  for (const event of ['loadstart', 'play', 'playing', 'pause', 'waiting', 'stalled', 'loadeddata', 'canplay', 'seeking', 'seeked']) {
+    video.addEventListener(event, checkBuffer);
+  }
+  el.quality.onchange = () => player.select(el.quality.value === 'stream');
+  for (const event of ['waiting', 'pause', 'emptied', 'error']) {
+    video.addEventListener(event, () => cancelAnimationFrame(animation));
+  }
+  video.addEventListener('playing', () => {
+    cancelAnimationFrame(animation);
+    lastPainted = null;
+    tick();
   });
   video.addEventListener('loadeddata', drawOverlay);
   video.addEventListener('seeking', drawOverlay);
@@ -1212,10 +1356,10 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     if (video.paused && !state.busy && state.data && !state.drawing) switchFrameDraft(now());
     el.playBtn.textContent = video.paused ? '▶' : '❚❚';
     el.playBtn.setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
-    cancelAnimationFrame(animation);
     drawOverlay();
     updateComposerUI();
-    tick();
+    updatePlayhead();
+    updateTimeHUD();
   });
 
   function stepFrame(delta) {
@@ -1292,11 +1436,11 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
   };
 
   el.zoomSlider.oninput = () => {
-    const x = el.playhead.offsetLeft - el.timelineScroll.scrollLeft;
+    const x = laneOffset + playheadX() - el.timelineScroll.scrollLeft;
     state.zoom = Number(el.zoomSlider.value);
     el.zoomLabel.textContent = `${state.zoom}×`;
     renderTimeline();
-    el.timelineScroll.scrollLeft = el.playhead.offsetLeft - Math.max(0, Math.min(el.timelineScroll.clientWidth, x));
+    el.timelineScroll.scrollLeft = laneOffset + playheadX() - Math.max(0, Math.min(el.timelineScroll.clientWidth, x));
     updatePlayhead(true);
   };
   el.toggleTranscriptBtn.onclick = () => {
@@ -1398,11 +1542,13 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
     }
   });
 
+  let polling = false;
   async function poll() {
-    if (document.hidden || !state.data || state.busy) return;
+    if (document.hidden || !state.data || state.busy || polling) return;
+    polling = true;
     const start = revision;
     try {
-      const fresh = await request(stateUrl(state.projectId, state.version));
+      const fresh = await request(stateUrl(state.projectId, state.version), null, AbortSignal.timeout(15000));
       if (start !== revision) return;
       const changed = JSON.stringify(fresh.rounds) !== JSON.stringify(state.data.rounds)
         || fresh.project.versions.length !== state.data.project.versions.length;
@@ -1424,8 +1570,10 @@ import {containsPoint, paintMark, translateMark} from './marks.js';
         el.watcherBadge.querySelector('span').textContent = error.status === 401 ? 'Pair again in Studio' : 'Reconnecting…';
         if (error.status === 401) toast('Pair in another Studio tab to keep your unsaved marks here.');
       }
+    } finally {
+      polling = false;
     }
   }
   setInterval(poll, 5000);
   perform(refresh);
-})();
+}

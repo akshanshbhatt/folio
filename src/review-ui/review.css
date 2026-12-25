@@ -136,6 +136,14 @@ strong { font-weight: 600; }
 #overlay.drawing { cursor: crosshair; }
 #overlay.movable { cursor: move; }
 #overlay.linked { cursor: pointer; }
+/* Allow a direct play gesture even if a browser defers decoding the first frame. */
+#overlay.awaiting-frame { pointer-events: none; }
+.playback-notice {
+  position: absolute; z-index: 5; bottom: 12px; max-width: calc(100% - 24px);
+  display: flex; align-items: center; gap: 10px; padding: 7px 10px;
+  border: 1px solid var(--edge); border-radius: var(--radius);
+  background: #101113f2; color: var(--text); font-size: 13px;
+}
 
 .empty-state {
   position: absolute; inset: 0; display: grid; place-content: center; text-align: center;
@@ -413,6 +421,7 @@ strong { font-weight: 600; }
   .color-group { margin-right: auto; gap: 10px; }
   .toolbar { padding: 5px; }
   .transport, .draw-tools { justify-content: center; }
+  .transport { flex-wrap: wrap; }
   .tl-controls { justify-content: center; gap: 5px; }
   .zoom-wrap input { width: 54px; }
   .btn.tiny, .flt { padding: 6px; font-size: 11.5px; }

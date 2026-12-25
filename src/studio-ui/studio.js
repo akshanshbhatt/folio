@@ -656,12 +656,20 @@ function releasePanel(copyValues) {
     ${field('Pinned comment', pinnedText)}
   </section>`;
 }
+// A playback rendition is part of the original edit. Keep it out of
+// comparisons, release downloads and the list of editorial versions.
+function groupPlayback(review, remote) {
+  const playback = remote && review.versions.find(v => v.stream_for === review.active);
+  review.versions = review.versions.filter(v => !v.stream_for);
+  if (playback) review.playback = playback;
+}
+
 function reviewPanel() {
   const rd = ctx.review;
   const cut = rd?.versions.find(c => c.version === rd.active);
   const desk = v => '/?project=' + encodeURIComponent(video) + '&version=' + encodeURIComponent(v);
   return `<section class="cut">
-    ${rd ? `${cut?.video_rel ? `<video controls playsinline preload="metadata" aria-label="Active cut" src="${media(video,cut)}"></video>` : ''}
+    ${rd ? `${cut?.video_rel ? `<video controls playsinline preload="metadata" crossorigin="use-credentials" aria-label="Active cut" src="${media(video,rd.playback || cut)}"></video>` : ''}
       <div class="row"><h3>Cut ${esc(rd.active)}</h3><a class="button" href="${desk(rd.active)}">Open Review Desk ${icon('upRight')}</a></div>
       ${buildStatus()}
       <p><span id="reviewListener">${rd.watcher.active ? 'Listener active' : 'Agent offline'}</span> · ${rd.versions.map(v => `<a href="${desk(v.version)}">${esc(v.version)}</a>`).join(' / ')}</p>
@@ -863,6 +871,17 @@ function videoPage(sceneTools, compareCount) {
   $('handoff').onclick = showAssignment;
   if ($('newScene')) $('newScene').onclick = newScene;
   if ($('compare')) $('compare').onclick = () => run(compare);
+  const preview = document.querySelector('.cut video');
+  if (preview && ctx.review.playback) {
+    const original = ctx.review.versions.find(v => v.version === ctx.review.active);
+    preview.addEventListener('error', () => {
+      if (!preview.isConnected) return;
+      const time = preview.currentTime;
+      preview.src = media(video,original);
+      if (time) preview.currentTime = time;
+      notice('The smaller stream could not load. Switched to the original cut.');
+    }, {once:true});
+  }
   if ($('refresh')) $('refresh').onclick = () => { if (clean()) run(load); };
   for (const btn of document.querySelectorAll('[data-copy-id]')) {
     btn.onclick = () => run(async () => {
@@ -1061,6 +1080,7 @@ async function load(ifCurrent, compareCount, background = false) {
   disposeJobs?.();
   disposeAgents?.();
   home = project; ctx = current;
+  if (ctx?.review) groupPlayback(ctx.review, projectState.remote?.local === false);
   standouts = tools?.createStandouts({home, esc, href, formats, dialog, modal, submit, save:savePerformance});
   sketch?.dispose(); sketch = null;
   $('app').removeAttribute('aria-busy');

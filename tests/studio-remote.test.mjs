@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {copyFileSync, mkdtempSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {prepareStream} from '../src/review-stream.mjs';
 import {pairing,tailnet} from '../src/studio-remote.mjs';
 import {createStudioDemo} from '../src/studio-demo.mjs';
 import {startStudioServer} from '../src/studio-server.mjs';
@@ -93,6 +94,7 @@ test('Tailscale pairing gates Studio, video ranges and Review Desk and writes ba
 }, async t=>{
   const demo = await createStudioDemo(fixture(t),{format:'hd'});
   const {url,server,store,token} = await startStudioServer(demo.root,0);
+  const playback = await prepareStream(store,demo.video);
   const outside = fixture(t);
   copyFileSync(demo.file,join(outside,'other.mp4'));
   await store.registerCut({project:'other',root:outside,video:'other.mp4',version:'v1'});
@@ -115,7 +117,8 @@ test('Tailscale pairing gates Studio, video ranges and Review Desk and writes ba
   const {origin} = new URL(remote);
   assert.equal(new URL(remote).port,new URL(url).port);
   const media = '/review-media/rolling-wheel?path='+encodeURIComponent(store.getState(demo.video).manifest.video_rel);
-  for (const path of ['/api/studio','/api/studio/revision','/api/review/projects','/api/review/rolling-wheel',media,
+  const stream = '/review-media/rolling-wheel?path='+encodeURIComponent(playback.video_rel);
+  for (const path of ['/api/studio','/api/studio/revision','/api/review/projects','/api/review/rolling-wheel',media,stream,
     '/studio-asset/rolling-wheel?path=assets/cover.png','/studio/studio.js']) {
     const response = await fetch(origin+path);
     assert.equal(response.status,401);
@@ -154,6 +157,10 @@ test('Tailscale pairing gates Studio, video ranges and Review Desk and writes ba
   const range = await api.get(origin+media,{headers:{Range:'bytes=0-1023'}});
   assert.equal(range.status(),206);
   assert.equal((await range.body()).length,1024);
+  const probe = await api.get(origin+stream,{headers:{Range:'bytes=0-1'}});
+  assert.equal(probe.status(),206);
+  assert.equal(probe.headers()['content-range'],'bytes 0-1/'+playback.bytes);
+  assert.equal((await probe.body()).length,2);
   await local.click('#close');
   const editor = '#editor [name=text]';
   const write = async (from,to,value) => {
@@ -168,6 +175,12 @@ test('Tailscale pairing gates Studio, video ranges and Review Desk and writes ba
   await client.getByRole('link',{name:/Open Review Desk/}).click();
   await client.waitForFunction(()=>document.querySelector('video')?.readyState>=2);
   const video = client.locator('video').first();
+  assert.equal(await client.getByLabel('Playback quality').inputValue(),'stream');
+  assert.equal(await video.evaluate(v=>v.currentSrc),origin+stream);
+  // A decoded poster and a successful range probe do not prove playback.
+  await client.click('#playBtn');
+  await client.waitForFunction(()=>document.querySelector('video').currentTime > 0.25);
+  await client.click('#playBtn');
   await video.evaluate(v=>{ v.currentTime=5; });
   await client.waitForFunction(()=>!document.querySelector('video').seeking);
   await client.click('[data-tool=pin]');
@@ -179,6 +192,7 @@ test('Tailscale pairing gates Studio, video ranges and Review Desk and writes ba
   await client.waitForSelector('#roundStatusPill.submitted');
   const [round] = store.getState(demo.video).rounds;
   assert.equal(round.status,'submitted');
+  assert.equal(round.version,demo.version);
   assert.equal(round.comments[0].shapes[0].type,'pin');
   await client.goto(remote);
   await client.click('#folder');

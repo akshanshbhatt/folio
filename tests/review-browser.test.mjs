@@ -454,3 +454,45 @@ test('pins and their unfinished notes stay on one exact frame across stepping, p
   await marks(false, false);
   assert.deepEqual(errors, []);
 });
+
+test('a click on the picture starts a deferred video and changing quality keeps frame notes on the cut', async t => {
+  const desk = await reviewDesk(t);
+  if (!desk) return;
+  const {root, cli, page, url, store, input, atFrame, save, errors} = desk;
+  registerCut(root, cli, 'v1', 1);
+  cli('stream', '--version', 'v1');
+
+  // A browser may defer loading media until a gesture. The annotations canvas
+  // must let that first click reach the player even without a decoded frame.
+  const gate = Promise.withResolvers();
+  await page.route('**/review-media/**', async route => {
+    await gate.promise;
+    await route.continue();
+  }, {times:1});
+  try {
+    await page.goto(url, {waitUntil:'domcontentloaded'});
+    await page.locator('#overlay.awaiting-frame').waitFor();
+    await page.locator('video').click();
+    await page.waitForFunction(() => !document.querySelector('video').paused);
+  } finally {
+    gate.resolve();
+  }
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 0.05);
+  await page.locator('#playBtn').click();
+  await page.locator('#toggleTranscriptBtn').click();
+  await page.getByText('Follow the route.').click();
+  await atFrame(45);
+  await input.fill('Check the marker.');
+  const quality = page.getByRole('combobox', {name:'Playback quality'});
+  assert.equal(await quality.inputValue(), 'original');
+  assert.deepEqual(await page.locator('.v-pill').allTextContents(), ['v1']);
+  await quality.selectOption('stream');
+  await page.waitForFunction(() => document.querySelector('video').currentSrc.endsWith('stream.mp4'));
+  await atFrame(45);
+  assert.equal(await input.inputValue(), 'Check the marker.');
+  await save('Check the marker.');
+  const [round] = store.getState('demo').rounds;
+  assert.equal(round.version, 'v1');
+  assert.equal(round.comments[0].frame, 45);
+  assert.deepEqual(errors, []);
+});

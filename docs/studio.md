@@ -86,7 +86,7 @@ node src/cli.mjs studio rename "$P" sunrise --base 2 --title "First light"
 
 ## Use Studio over Tailscale
 
-Work from another device while your project and render queue stay on the host. The browser plays the original cut and sends edits straight to the same files. Studio starts with access limited to this computer.
+Work from another device while your project and render queue stay on the host. The browser sends edits straight to the same files. Studio starts with access limited to this computer.
 
 ![Studio’s Remote access dialog starts on This computer only. Enable Tailscale allows paired browsers to edit and run jobs on this computer.](diagrams/remote-access.png)
 
@@ -107,7 +107,9 @@ If you paired with an earlier version of Studio, restart it, check **Keep paired
 
 **Who can edit?** Pair only trusted devices. A paired browser can read project data including paths, stream and download available files, edit stages, submit reviews and run jobs on the host. When [automatic handoff](agent-handoff.md) is enabled, a paired browser can submit notes that consume the host’s subscription. A running review worker may also act on submissions. There is no viewer-only role. Only the local browser can issue codes or manage access.
 
-**What syncs?** Active Studio tabs check for saved changes on this server every two seconds. If you’re editing, Studio keeps your draft and offers **Open latest** in another tab. Compare your changes there before saving again. There’s no live co-typing or offline write queue. Refresh for changes made directly on disk, through the CLI or by another server. Review Desk checks for saved rounds separately. Playback quality and seeking depend on the original file and connection speed.
+**What syncs?** Active Studio tabs check for saved changes on this server every two seconds. If you’re editing, Studio keeps your draft and offers **Open latest** in another tab. Compare your changes there before saving again. There’s no live co-typing or offline write queue. Refresh for changes made directly on disk, through the CLI or by another server. Review Desk checks for saved rounds separately.
+
+For lower-bandwidth playback, [prepare a streaming copy on the host](interactive-review.md#play-a-cut-over-a-slower-connection). On paired browsers, **Final review** and Review Desk use the copy when available and otherwise play the original cut. Release downloads still use the original files.
 
 **Connection details.** Studio uses HTTP over [Tailscale’s encrypted connection](https://tailscale.com/docs/concepts/tailscale-encryption). Browsers may show an HTTP warning or require manual copying. Use the exact address shown. Studio needs a directly assigned [Tailscale IPv4 address](https://tailscale.com/docs/concepts/tailscale-ip-addresses) and a visible peer. Allow the chosen TCP port (default 8766) between these devices in your Tailscale policy and host firewall. Keep the port private. Avoid port forwarding, public proxies and untrusted services on the same address. Studio periodically rechecks Tailscale status and disables access if the check fails or the address changes.
 

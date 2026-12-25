@@ -46,8 +46,12 @@
     <section class="stage">
       <div class="player-shell" id="playerShell">
         <div class="video-wrap" id="videoWrap">
-          <video id="video" playsinline preload="auto" aria-label="Review cut"></video>
+          <video id="video" playsinline preload="auto" crossorigin="use-credentials" aria-label="Review cut"></video>
           <canvas id="overlay" tabindex="0" aria-label="Frame annotations" aria-describedby="shapeSummary"></canvas>
+          <div id="playbackNotice" class="playback-notice hidden">
+            <span role="status" id="playbackMessage"></span>
+            <button id="retryPlayback" class="btn tiny primary">Retry playback</button>
+          </div>
           <div id="emptyState" class="empty-state" role="status">
             <h2 id="emptyTitle">Loading review desk…</h2>
             <p id="emptyDetail"></p>
@@ -68,6 +72,10 @@
           </button>
           <span class="timecode" id="timecode">0:00.00 / 0:00.00</span>
           <span class="meta-chip" id="frameChip">f0</span>
+          <select id="quality" aria-label="Playback quality" title="Playback quality" class="btn tiny hidden">
+            <option value="stream" id="streamOption">Stream</option>
+            <option value="original">Original</option>
+          </select>
           <span class="scene-chip" id="sceneChip">—</span>
         </div>
 
