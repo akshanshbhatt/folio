@@ -219,7 +219,12 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
           return sendJson(res, 403, {error: 'Reload the local review desk before editing.'});
         }
         const body = await readJsonBody(req);
-        if (remote && !remote.auth.authorized(req)) throw new ReviewError('Pair this browser again.',401);
+        const checkAccess = () => {
+          if (remote && (!remote.peers.has(req.socket.remoteAddress) || !remote.auth.authorized(req))) {
+            throw new ReviewError('Pair this browser again.',401);
+          }
+        };
+        checkAccess();
         if (studio && url.pathname === '/api/studio') {
           if (typeof body.action === 'string' && body.action.startsWith('agent-')) {
             if (remote) throw new ReviewError('Manage agent connections on the Studio host.',403);
@@ -232,7 +237,7 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
             }
             return sendJson(res,200,await studio.access.change(body.operation,body));
           }
-          return written(await studio.change(body));
+          return written(await studio.change(body, checkAccess));
         }
         if (parts.length === 4 && parts[0] === 'api' && parts[1] === 'review') {
           const [, , pid, op] = parts;

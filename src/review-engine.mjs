@@ -7,12 +7,13 @@
  * motion filmstrips via @napi-rs/canvas, remaps timestamps across scene duration edits,
  * and exports portable agent-agnostic Markdown + JSON review packages.
  */
-import {createHash} from 'node:crypto';
+import {watchOutputFiles} from './export-files.mjs';
+import {stamp} from './project-file.mjs';
 import {rendererChoices} from './scene-renderers.mjs';
 import {execFile, execFileSync} from 'node:child_process';
 import {isDeepStrictEqual, promisify} from 'node:util';
 import {
-  closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, realpathSync,
+  linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync,
   rmSync, statSync, writeFileSync, renameSync,
 } from 'node:fs';
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
@@ -75,19 +76,6 @@ function atomicBytes(file, buf) {
   renameSync(tmp, file);
 }
 
-function sha256File(file) {
-  const hash = createHash('sha256');
-  const buffer = Buffer.allocUnsafe(1024 * 1024);
-  const fd = openSync(file, 'r');
-  try {
-    let length;
-    while ((length = readSync(fd, buffer)) > 0) hash.update(buffer.subarray(0, length));
-    return hash.digest('hex');
-  } finally {
-    closeSync(fd);
-  }
-}
-
 export function fmtTc(sec) {
   if (sec === null || sec === undefined || Number.isNaN(Number(sec))) return 'Global';
   const ticks = Math.round(Math.max(0, Number(sec)) * 100);
@@ -96,8 +84,7 @@ export function fmtTc(sec) {
   return `${m}:${rem}`;
 }
 
-export function probeVideo(videoPath) {
-  const info = probe(videoPath);
+export function probeVideo(videoPath, info = probe(videoPath)) {
   const streams = info.streams || [];
   const v = streams.find(s => s.codec_type === 'video' && !s.disposition?.attached_pic);
   need(v?.width && v.height, 'The review cut must include a video track.');
@@ -124,10 +111,8 @@ export function probeVideo(videoPath) {
   };
 }
 
-export function extractWaveform(videoPath, bars = 800, info = probeVideo(videoPath)) {
+export function waveformArgs(videoPath, bars, info) {
   const dur = info.duration_sec;
-  const peaks = new Array(bars).fill(0);
-  if (!info.has_audio || dur <= 0) return {bars, duration_sec: dur, peaks};
 
   // Measure one peak per timeline bin in FFmpeg. Preserve gaps and the start
   // offset of the audio track, and send only the peak values back to Node.
@@ -139,23 +124,31 @@ export function extractWaveform(videoPath, bars = 800, info = probeVideo(videoPa
     'astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level',
     'ametadata=print:key=lavfi.astats.Overall.Peak_level:file=-',
   ].join(',');
-  try {
-    const output = execFileSync('ffmpeg', [
-      '-nostdin', '-hide_banner', '-loglevel', 'error',
-      '-i', videoPath, '-map', '0:a:0', '-af', filter, '-f', 'null', '-',
-    ], {encoding: 'utf8', maxBuffer: Math.max(1024 * 1024, bars * 256)});
-    let i = 0, max = 0;
-    for (const [, db] of output.matchAll(/Peak_level=(\S+)/g)) {
-      if (i === bars) break;
-      const amp = 10 ** (Number(db) / 20) || 0;
-      peaks[i++] = amp;
-      max = Math.max(max, amp);
-    }
-    if (max > 0) return {bars, duration_sec: dur, peaks: peaks.map(p => Number((p / max).toFixed(3)))};
-  } catch {
-    // A cut can still be reviewed when its audio track cannot be decoded.
+  return ['-nostdin', '-hide_banner', '-loglevel', 'error',
+    '-i', videoPath, '-map', '0:a:0', '-af', filter, '-f', 'null', '-'];
+}
+
+export function waveformPeaks(output, bars, info) {
+  const peaks = new Array(bars).fill(0);
+  let i = 0, max = 0;
+  for (const [, db] of output.matchAll(/Peak_level=(\S+)/g)) {
+    if (i === bars) break;
+    const amp = 10 ** (Number(db) / 20) || 0;
+    peaks[i++] = amp;
+    max = Math.max(max, amp);
   }
-  return {bars, duration_sec: dur, peaks};
+  return {bars, duration_sec:info.duration_sec, peaks:max > 0 ? peaks.map(p => Number((p / max).toFixed(3))) : peaks};
+}
+
+export function extractWaveform(videoPath, bars = 800, info = probeVideo(videoPath)) {
+  let output = '';
+  if (info.has_audio && info.duration_sec > 0) {
+    try {
+      output = execFileSync('ffmpeg', waveformArgs(videoPath,bars,info),
+        {encoding:'utf8', maxBuffer:Math.max(1024 * 1024, bars * 256)});
+    } catch { /* A cut with undecodable audio can still be reviewed. */ }
+  }
+  return waveformPeaks(output,bars,info);
 }
 
 function frameAtTime(info, t) {
@@ -492,10 +485,103 @@ function underRoot(root, file) {
   return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
 }
 
-function nativeCut(bundle, {version = 'v1', project, title, notes} = {}) {
-  const built = manifestFromFolioBundle(bundle, {project, title});
+function changedRegistration() {
+  return new ReviewConflict('Registration inputs changed. Check the project, active cut and source files before retrying.');
+}
+
+// Studio may rebase its copy of the manifest. Retain the original projection
+// and re-resolve a profile's latest pointer before accepting the result.
+export function watchBundle(bundleDir, opts = {}) {
+  const built = manifestFromFolioBundle(bundleDir, opts);
+  const original = structuredClone(built);
+  const files = watchOutputFiles('registration');
+  const dir = dirname(built.video);
+  const inputs = () => {
+    const {files} = localInputs(realpathSync(built.root),original.manifest);
+    for (const name of ['film.mp4','timeline.json','qc.json','receipt.json']) {
+      const path = join(dir,name);
+      if (exists(path)) files.set(path,path);
+    }
+    return files;
+  };
+  const pinned = inputs();
+  for (const path of new Set(pinned.values())) files.add(path);
+  return {built, check() {
+    try {
+      files.check();
+      if (isDeepStrictEqual(pinned,inputs()) && isDeepStrictEqual(original,manifestFromFolioBundle(bundleDir,opts))) return;
+    } catch { /* A missing or unreadable source also invalidates this attempt. */ }
+    throw changedRegistration();
+  }};
+}
+
+function nativeCut(bundle, {version = 'v1', project, title, notes} = {}, built = manifestFromFolioBundle(bundle, {project, title})) {
   return {project: built.project_id, title: built.title, root: built.root,
     version, video: built.video, manifest: built.manifest, notes};
+}
+
+function directoryIdentity(path) {
+  const {dev,ino,birthtimeNs} = lstatSync(path,{bigint:true});
+  return [dev,ino,birthtimeNs];
+}
+
+// Watch every local manifest input, including paths that appear during
+// preparation. Only scene sources need fingerprints in the saved version.
+function localInputs(projectRoot, manifest) {
+  const sources = new Map(), files = new Map();
+  function add(names, fingerprint = false) {
+    for (const name of Array.isArray(names) ? names : []) {
+      if (typeof name !== 'string') continue;
+      const path = resolve(projectRoot,name);
+      if (!files.has(path) && exists(path) && statSync(path).isFile() && underRoot(projectRoot,path)) {
+        files.set(path,realpathSync(path));
+      }
+      if (fingerprint && files.has(path)) sources.set(path,files.get(path));
+    }
+  }
+  add(manifest?.global_sources);
+  for (const scene of Array.isArray(manifest?.scenes) ? manifest.scenes : []) {
+    add(scene?.sources,true);
+    add(scene?.assets);
+    add(scene?.dependencies);
+  }
+  return {sources,files};
+}
+
+// Stage all three documents on the same volume. Exclusive links cannot
+// overwrite unrelated files. The project pointer changes last.
+function publishVersion(vdir,projPath,project,manifest,waveform) {
+  mkdirSync(vdir,{recursive:true});
+  const scratch = mkdtempSync(join(vdir,'.register-'));
+  const initial = directoryIdentity(scratch);
+  function ownsScratch() {
+    try { return isDeepStrictEqual(initial,directoryIdentity(scratch)); }
+    catch { return false; }
+  }
+  const linked = [];
+  try {
+    for (const [name,value] of Object.entries({manifest,waveform,project})) {
+      if (!ownsScratch()) throw changedRegistration();
+      write(join(scratch,name+'.json'),value);
+    }
+    for (const name of ['manifest.json','waveform.json']) {
+      if (!ownsScratch()) throw changedRegistration();
+      const from = join(scratch,name), to = join(vdir,name);
+      const owner = lstatSync(from,{bigint:true});
+      linkSync(from,to);
+      linked.push({owner,to});
+    }
+    if (!ownsScratch()) throw changedRegistration();
+    renameSync(join(scratch,'project.json'),projPath);
+  } catch (error) {
+    for (const {owner,to} of linked) {
+      const now = lstatSync(to,{bigint:true,throwIfNoEntry:false});
+      if (owner.dev === now?.dev && owner.ino === now?.ino) rmSync(to);
+    }
+    throw error;
+  } finally {
+    if (ownsScratch()) rmSync(scratch,{force:true,recursive:true});
+  }
 }
 
 export class ReviewStore {
@@ -543,11 +629,63 @@ export class ReviewStore {
     return withLock(join(this._projectRoot(projectId), '.review-write.lock'), task);
   }
 
-  async registerCut(options) {
-    if (options.bundle) options = nativeCut(options.bundle, options);
-    const {root} = options;
-    return withLock(join(this.storeDir, 'registry.lock'), () =>
-      withLock(join(realpathSync(root), '.review-write.lock'), () => this.registerVersion(options)));
+  async registerCut(request, {signal, checkCurrent, withCommit = publish => publish()} = {}) {
+    signal?.throwIfAborted();
+    checkCurrent?.();
+    const snapshot = structuredClone(request);
+    const native = snapshot.bundle && watchBundle(snapshot.bundle,snapshot);
+    const options = native ? nativeCut(snapshot.bundle,snapshot,native.built) : snapshot;
+    const initial = this.#registration(options);
+    const {projectRoot,videoPath,sources} = initial;
+    const files = watchOutputFiles('registration');
+    for (const path of new Set([videoPath,...initial.files.values()])) files.add(path);
+    const folders = [initial.rdir,dirname(initial.vdir),initial.vdir].filter(exists)
+      .map(path => [path,directoryIdentity(path)]);
+    const checkOwner = () => {
+      signal?.throwIfAborted();
+      try {
+        const identity = [directoryIdentity(projectRoot),directoryIdentity(this.storeDir)];
+        if (isDeepStrictEqual(identity,initial.identity) &&
+            folders.every(([path,id]) => isDeepStrictEqual(directoryIdentity(path),id))) return;
+      } catch { /* The selected directory disappeared. */ }
+      throw changedRegistration();
+    };
+    const current = () => {
+      checkOwner();
+      try { files.check(); } catch { throw changedRegistration(); }
+      const context = this.#registration(options);
+      if (context.projectRoot !== projectRoot || context.videoPath !== videoPath ||
+          !isDeepStrictEqual(context.identity,initial.identity) || !isDeepStrictEqual(context.files,initial.files)) {
+        throw changedRegistration();
+      }
+      return context;
+    };
+
+    // One preparation at a time per store. Save/submit, registry updates and
+    // other edits do not acquire this lock. Workers never publish a version.
+    const media = await withLock(join(this.storeDir,'preparation.lock'), async () => {
+      const {prepareMedia} = await import('./review-preparation.mjs');
+      current();
+      return prepareMedia(videoPath,[...new Set(sources.values())],signal);
+    }, {signal});
+    const commit = () => {
+      checkOwner();
+      checkCurrent?.();
+      const context = current();
+      const retry = context.proj.versions.some(entry => entry.version === options.version);
+      if (!retry && (context.proj.active_version !== initial.proj.active_version ||
+          !isDeepStrictEqual(context.proj.versions,initial.proj.versions))) throw changedRegistration();
+      native?.check();
+      return this.#publish(options,context,media);
+    };
+    checkOwner();
+    return withCommit(() => {
+      checkOwner();
+      return withLock(join(this.storeDir,'registry.lock'), () => {
+        checkOwner();
+        return withLock(join(projectRoot,'.review-write.lock'),commit,{signal});
+      }, {signal});
+    });
   }
 
   watcherStatus(projectId = null) {
@@ -578,12 +716,17 @@ export class ReviewStore {
   // ------------------------------------------------------------------
   // Register Version (Universal or Folio Bundle)
   // ------------------------------------------------------------------
-  registerVersion({project, title, root, version, video, manifest = null, transcript = null, notes = ''}) {
+  registerVersion(options) {
+    return this.#publish(options,this.#registration(options));
+  }
+
+  #registration({project, title, root, version, video, manifest = null}) {
     need(typeof project === 'string' && PROJECT_ID_RE.test(project) && project !== 'projects', `Invalid or reserved project ID: ${project}`);
     need(typeof version === 'string' && VERSION_ID_RE.test(version), `version must look like v1, v2, v2-draft (got ${version})`);
 
     need(manifest === null || (typeof manifest === 'object' && !Array.isArray(manifest)), 'Expected a manifest object.');
     const projectRoot = realpathSync(root);
+    if (this.allowProject && !this.allowProject(project,projectRoot)) throw new ReviewNotFound('Unknown Studio video.');
     const input = resolve(projectRoot, video);
     need(exists(input) && statSync(input).isFile(), `Video file not found: ${input}`);
     need(underRoot(projectRoot, input), 'Video must be inside the project root.');
@@ -608,7 +751,13 @@ export class ReviewStore {
     };
     if (proj.project_id !== project) throw new ReviewConflict(`This root already belongs to project ${proj.project_id}.`);
 
-    const vinfo = probeVideo(videoPath);
+    return {projectRoot,videoPath,rdir,vdir,projPath,proj,...localInputs(projectRoot,manifest),
+      identity:[directoryIdentity(projectRoot),directoryIdentity(this.storeDir)]};
+  }
+
+  #publish({project, title, version, manifest, transcript, notes = ''}, context, media) {
+    const {projectRoot,videoPath,rdir,vdir,projPath,proj,sources:local} = context;
+    const vinfo = media ? media.info : probeVideo(videoPath);
     const baseMan = manifest ? structuredClone(manifest) : {is_proxy: false};
     baseMan.scenes ??= [{scene_id: 'scene-01', label: '01 Full Cut', renderer: 'video'}];
 
@@ -618,7 +767,7 @@ export class ReviewStore {
     baseMan.version = version;
     baseMan.registered_at = utcNow();
     baseMan.video_rel = videoRel;
-    baseMan.video_sha256 = sha256File(videoPath);
+    baseMan.video_sha256 = media ? media.sha256 : stamp(videoPath).sha256;
     baseMan.render = {
       ...vinfo,
       is_proxy: Boolean(baseMan.is_proxy),
@@ -629,7 +778,7 @@ export class ReviewStore {
       && baseMan.render.master_time_scale > 0, 'Invalid master time offset or scale.');
 
     const sceneIds = new Set();
-    const fingerprints = new Map();
+    const fingerprints = media ? media.fingerprints : new Map();
     const validInterval = (a, b) => Number.isFinite(a) && Number.isFinite(b)
       && a >= 0 && a < vinfo.duration_sec && a < b && b <= vinfo.duration_sec + 1 / vinfo.fps;
     need(Array.isArray(baseMan.scenes) && baseMan.scenes.length, 'The manifest needs at least one scene.');
@@ -649,11 +798,11 @@ export class ReviewStore {
       const fpsMap = {};
       for (const s of sources) {
         need(typeof s === 'string', `Invalid source for scene ${sceneId}.`);
-        const sp = resolve(projectRoot, s);
-        if (!fingerprints.has(sp) && exists(sp) && statSync(sp).isFile() && underRoot(projectRoot, sp)) {
-          fingerprints.set(sp, sha256File(sp).slice(0, 16));
-        }
-        if (fingerprints.has(sp)) fpsMap[s] = fingerprints.get(sp);
+        const sp = local.get(resolve(projectRoot,s));
+        if (!sp) continue;
+        if (!media && !fingerprints.has(sp)) fingerprints.set(sp,stamp(sp).sha256.slice(0,16));
+        need(fingerprints.has(sp),'Missing source fingerprint.');
+        fpsMap[s] = fingerprints.get(sp);
       }
       return {
         scene_id: sceneId,
@@ -702,9 +851,7 @@ export class ReviewStore {
         throw new ReviewConflict(`The video for ${sharedPath.version} changed on disk. Restore it and register the new cut at a separate path.`);
       }
     }
-    const wf = extractWaveform(videoPath, 800, vinfo);
-    write(join(vdir, 'manifest.json'), baseMan);
-    write(join(vdir, 'waveform.json'), wf);
+    const wf = media ? media.waveform : extractWaveform(videoPath, 800, vinfo);
 
     proj.title = title || proj.title;
     proj.updated_at = utcNow();
@@ -721,7 +868,7 @@ export class ReviewStore {
     };
     proj.versions.push(vEntry);
     proj.active_version = version;
-    write(projPath, proj);
+    publishVersion(vdir,projPath,proj,baseMan,wf);
 
     this._updateRemappingsForNewVersion(rdir, version, baseMan);
 

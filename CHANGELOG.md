@@ -6,7 +6,8 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Studio and review
 
-- [Read a Script from a fresh process](docs/studio.md#read-a-script-from-a-fresh-process) without starting the renderer, loading native drawing tools or initializing the Studio server. Channels with custom fonts may rebuild cached shots once because the font loader changed.
+- [Keep editing while a cut is checked](docs/studio.md#keep-editing-while-a-cut-is-checked). Studio prepares the media in a worker and checks for edits again before switching versions. A late response leaves an open draft on its original revision.
+- [Read a Script from a fresh process](docs/studio.md#read-a-script-from-a-fresh-process) without starting the renderer, loading native drawing tools or initializing the Studio server.
 - [Trace which work depends on a Script](docs/studio-traversal.md) with `studio ops DIR list`. Follow one relationship at a time and see why several routes lead to the same cut.
 - [Preview a Script edit and save one reviewed draft](docs/studio-operations.md). If Story changes, keep the proposed wording and compare the new assignment. A plain CLI save now refuses a stale Script. Full handoffs can pass the reviewed `--if-assignment` digest.
 - [Assign Codex and Antigravity by stage or scene](docs/agent-handoff.md). Request text drafts or opt into automatic handoff on Submit. Studio combines supported edits in one review copy and leaves approval to the reviewer.
@@ -22,6 +23,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Rendering and delivery
 
+- [Measure render reuse](docs/registration-performance.md) with the recorded wheel example. Cached shots now require a receipt matching the requested shot and its bytes. Older entries rebuild once on use. Allow room for the new shot and the retained original. Verified output bundles keep their existing format.
 - Render a review cut or master from [saved production inputs](docs/studio.md#render-from-saved-stages). Studio checks the selected source, stage revisions and active cut before registration. Masters can use the video's target dimensions.
 - The [browser queue](docs/studio.md#browser-jobs) runs one render or delivery per project at a time. Track progress, pause, resume, cancel and retry. Drag waiting jobs across priorities in a single operation or use the selector and arrow controls. A server restart can reconnect to the local dispatcher. A lost dispatcher requires a manual retry.
 - [Local delivery](docs/studio.md#delivery-checks) verifies a current master and packages available captions, artwork, metadata, rights notes, checksums and warnings. Workflow exports and Studio deliveries share the verified copy path. Publication remains a separate human decision.

@@ -1,14 +1,188 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
+import {hostname,tmpdir} from 'node:os';
 import childProcess from 'node:child_process';
 import {syncBuiltinESMExports} from 'node:module';
 import {join} from 'node:path';
-import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,readdirSync,rmSync,truncateSync,unlinkSync} from 'node:fs';
-import {ROOT,json,write,ff} from '../src/common.mjs';
-import {inspectBundle} from '../src/integrity.mjs';
+import {lstatSync,mkdirSync,mkdtempSync,writeFileSync,readFileSync,readdirSync,renameSync,rmSync,symlinkSync,truncateSync,unlinkSync} from 'node:fs';
+import {ROOT,json,treeHash,write,ff} from '../src/common.mjs';
+import {ensureShot,inspectBundle,withLock} from '../src/integrity.mjs';
 import {render,verifyMovie} from '../src/render.mjs';
 import {wav} from '../src/speech.mjs';
+
+test('07-C · a moved review store cannot release a replacement lock or claim',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'folio-store-lock-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const store=join(dir,'store'),moved=join(dir,'old');
+  const lock=join(store,'preparation.lock');
+  await assert.rejects(withLock(lock,()=>{
+    renameSync(store,moved);
+    mkdirSync(store);
+    // Even copied owner fields must not authorize unlinking a different inode.
+    for(const name of readdirSync(moved))writeFileSync(join(store,name),readFileSync(join(moved,name)));
+    throw Error('store changed');
+  }),/store changed/);
+  assert.equal(readdirSync(moved).length,2);
+  assert.equal(treeHash(store),treeHash(moved));
+});
+
+test('07-C · a replaced owner and a missing lock cannot be mistaken for cleanup of this writer',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'folio-owner-lock-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const lock=join(dir,'registry.lock');
+  await withLock(lock,()=>{
+    const owner=json(lock);
+    writeFileSync(lock,JSON.stringify({...owner,id:'x'.repeat(owner.id.length)}));
+  });
+  assert.equal(readdirSync(dir).length,2);
+  for(const name of readdirSync(dir))unlinkSync(join(dir,name));
+  assert.equal(await withLock(lock,()=>{unlinkSync(lock);return 'done';}),'done');
+  assert.deepEqual(readdirSync(dir),[]);
+});
+
+test('07-C · another local writer can still reap the lock of an exited process',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'folio-reap-lock-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const lock=join(dir,'registry.lock');
+  const {pid,status}=childProcess.spawnSync(process.execPath,['--version']);
+  assert.equal(status,0);
+  write(lock,{host:hostname(),pid,id:'departed'});
+  await withLock(lock,()=>assert.equal(json(lock).pid,process.pid),{deadline:Date.now()+3000});
+  assert.deepEqual(readdirSync(dir),[]);
+});
+
+test('07-C · a pending writer cannot acquire a claim copied to a replacement store',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'folio-claim-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const store=join(dir,'store'),old=join(dir,'old'),lock=join(store,'registry.lock');
+  write(lock,{host:hostname(),pid:process.pid,id:'active'});
+  let ran=false;
+  const pending=withLock(lock,()=>{ran=true;},{deadline:Date.now()+3000});
+  const token=readdirSync(store).find(f=>f.startsWith('registry.lock.claim-'));
+  renameSync(store,old);
+  mkdirSync(store);
+  writeFileSync(join(store,token),readFileSync(join(old,token)));
+  const before=treeHash(store);
+  await assert.rejects(pending,/claim changed/i);
+  assert.equal(ran,false);
+  assert.equal(treeHash(store),before);
+});
+
+test('07-C · a damaged lock cannot supply a cleanup path',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'folio-bad-lock-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const lock=join(dir,'registry.lock');
+  const {pid}=childProcess.spawnSync(process.execPath,['--version']);
+  write(lock,{host:hostname(),pid,id:'other/folder'});
+  await assert.rejects(withLock(lock,()=>assert.fail('unexpected write')),/invalid writer lock/i);
+  assert.deepEqual(readdirSync(dir),['registry.lock']);
+});
+
+function shotCache(t) {
+  const dir=mkdtempSync(join(tmpdir(),'folio-shot-cache-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const shots=join(dir,'shots'), key='a'.repeat(64), output=join(shots,key+'.mp4');
+  mkdirSync(shots);
+  const options={output,width:160,height:90,frames:3,fps:30};
+  return {dir,shots,key,options,receipt:output+'.sha256.json'};
+}
+
+test('07-C · only the receipt for this shot and these exact bytes permits reuse',async t=>{
+  const {dir,shots,key,options,receipt}=shotCache(t);
+  const {output}=options;
+  function picture(color) {
+    const file=join(dir,color+'.mp4');
+    ff(['-f','lavfi','-i','color='+color+':s=160x90:r=30:d=0.1','-c:v','libx264',file]);
+    return readFileSync(file);
+  }
+  const correct=picture('blue'), other=picture('red');
+  const encode=({output})=>writeFileSync(output,correct);
+  const stamp=bytes=>({bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});
+  const expected={version:1,key,...stamp(correct)};
+  // An unrelated, decodable shot matches all the legacy geometry and timing checks.
+  writeFileSync(output,other);
+  await ensureShot(options,encode);
+  assert.deepEqual(readFileSync(output),correct);
+  assert.deepEqual(json(receipt),expected);
+  const retained=readdirSync(shots).find(name=>name.startsWith(key+'.mp4.damaged-'));
+  assert.deepEqual(readFileSync(join(shots,retained)),other);
+  await ensureShot(options,()=>assert.fail('repainted a verified shot'));
+
+  for(const invalid of [
+    stamp(other), {...expected,...stamp(other),key:'b'.repeat(64)},
+    {...expected,...stamp(other),version:2}, {...expected,...stamp(other),bytes:other.length+1},
+    {...expected,bytes:other.length}, 'invalid JSON', '["key":',
+    '{"key":"wrong",'+JSON.stringify({...expected,...stamp(other)}).slice(1),
+  ]){
+    writeFileSync(output,other);
+    write(receipt,invalid);
+    await ensureShot(options,encode);
+    assert.deepEqual(readFileSync(output),correct);
+    assert.deepEqual(json(receipt),expected);
+  }
+});
+
+test('07-C · an encoder failure preserves the unverified cache and clears only the candidate',async t=>{
+  const {shots,options,receipt}=shotCache(t);
+  writeFileSync(options.output,'old picture');
+  writeFileSync(receipt,'broken receipt');
+  const before=treeHash(shots);
+  await assert.rejects(ensureShot(options,({output})=>{
+    writeFileSync(output,'partial');
+    throw Error('encoder failed');
+  }),/encoder failed/);
+  assert.equal(treeHash(shots),before);
+  await assert.rejects(ensureShot(options,({output})=>writeFileSync(output,'')),/shot cache/i);
+  assert.equal(treeHash(shots),before);
+});
+
+for(const failed of [false,true])test('07-C · moving the shot cache during '+(failed?'failed':'successful')+' encoding preserves the new folder',async t=>{
+  const {dir,shots,options}=shotCache(t);
+  let before;
+  const result=ensureShot(options,({output})=>{
+    writeFileSync(output,'original candidate');
+    renameSync(shots,join(dir,'old'));
+    mkdirSync(shots);
+    writeFileSync(output,'another candidate');
+    before=treeHash(shots);
+    if(failed)throw Error('encoder failed');
+  });
+  await assert.rejects(result,failed?/encoder failed/:/cache changed/i);
+  assert.equal(treeHash(shots),before);
+});
+
+test('07-C · a new picture at the destination during encode cannot be overwritten',async t=>{
+  const {options,receipt}=shotCache(t);
+  await assert.rejects(ensureShot(options,({output})=>{
+    writeFileSync(output,'candidate');
+    writeFileSync(options.output,'another cut');
+    writeFileSync(receipt,'another receipt');
+  }),/cache changed/i);
+  assert.equal(readFileSync(options.output,'utf8'),'another cut');
+  assert.equal(readFileSync(receipt,'utf8'),'another receipt');
+});
+
+test('07-C · linked shots, receipts, candidates and shot folders cannot supply or redirect a render',async t=>{
+  const {dir,shots,options,receipt}=shotCache(t);
+  const outside=join(dir,'outside');
+  const encode=({output})=>writeFileSync(output,'test picture');
+  await ensureShot(options,encode);
+  for(const file of [options.output,receipt,shots]){
+    renameSync(file,outside);
+    symlinkSync(outside,file,file===shots?'dir':'file');
+    await assert.rejects(ensureShot(options,()=>assert.fail('followed a link')),/shot cache/i);
+    assert.ok(lstatSync(file).isSymbolicLink());
+    unlinkSync(file);
+    renameSync(outside,file);
+  }
+  unlinkSync(receipt);
+  const before=treeHash(shots);
+  writeFileSync(outside,'other file');
+  await assert.rejects(ensureShot(options,({output})=>symlinkSync(outside,output)),/shot cache/i);
+  assert.equal(readFileSync(outside,'utf8'),'other file');
+  assert.equal(treeHash(shots),before);
+});
 
 test('a damaged export and cached shot recover together; normalized takes replay the original track', async t=>{
   const dir=mkdtempSync(join(tmpdir(),'folio-integrity-'));

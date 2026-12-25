@@ -371,6 +371,16 @@ node src/cli.mjs studio register "$P" sunrise --version v2 --file ./revised.mp4 
 
 An external MP4 is copied into the video's cut folder. A video already within the video directory is registered in place. Keep each registered file intact. Native bundles supply scene IDs, source links, captions and rebuild recipes. External source files stay where they are. A [custom manifest](interactive-review.md#custom-manifest) resolves source references relative to its own directory. Without it, the cut is a single scene. Stable IDs allow Review Desk to map notes to the same scene in a revised version.
 
+### Keep editing while a cut is checked
+
+Place a finished MP4 in the video's `cuts/` folder, refresh **Final review** and register the file under a new version. While Folio reads the movie, you can keep working on the current review. A short-lived worker checks the media, hashes local sources and prepares the waveform. Only the host can publish the result. It rechecks the files, permissions and active cut before saving.
+
+For example, register v2 and start a draft before the response arrives. The editor keeps the draft on the revision you saw. Finish or copy the draft before refreshing the cut list. If another editor saved a change, compare the two versions before saving again. A saved note on v1 stays with v1.
+
+Leave the project, candidate, source files and local assets in place until registration finishes. If another cut wins, the source changes or access expires, check the active version and refresh the list. Reconnect if necessary. Review the intended inputs before registering again. If a connection drops or a folder moves, check the original project for a saved version, worker lock and replies. Confirm the worker has stopped and inspect the agent history before retrying. A second submission could repeat a paid request.
+
+Use the [local measurement guide](registration-performance.md) to compare registration with reuse of an already verified render.
+
 ## Switch and compare scene renderers
 
 A scene ID follows a shot across cuts. Give one scene two implementations, keep the same narration, and compare both at the same moment. Folio can run its own component, a [Remotion composition](renderers.md#set-up-remotion), a HyperFrames HTML project or a Blender script or file. Each visual needs an implementation for the renderer you choose. Folio does not translate one scene language into another.
