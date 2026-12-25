@@ -8,7 +8,7 @@ import {storyAvailable, storyVisible} from './studio-script.mjs';
 import {limits} from './studio-operation-schema.mjs';
 import {nextVersion, projectQueue} from './studio-jobs.mjs';
 import {runReviewWorker} from './studio-worker.mjs';
-import {revisionInstructions, revisionSchema, validateRevision} from './studio-revision.mjs';
+import {prepareRevisionLabels, revisionInstructions, revisionSchema, validateRevision} from './studio-revision.mjs';
 
 const need = (ok,message) => { if (!ok) throw new ReviewError(message); };
 const author = p => (p.agent === 'codex' ? 'Codex' : 'Antigravity')+' · '+p.model;
@@ -158,6 +158,7 @@ export async function reviseCut({root,video,job,ask,progress,signal,render}) {
   need(round && (round.status==='submitted' || (job.claimed && round.status==='in_progress')),
     'This round is no longer available to this job. Check Review Desk.');
   const resume = round.status === 'in_progress';
+  await prepareRevisionLabels();
   await progress('Claiming notes',{claimed:true});
   const result = await runReviewWorker({root,video:ctx.video,getContext,signal,expectedVersion:job.cut,owner,
     ...(resume ? {resumeRound:job.round} : {submittedRound:job.round}),

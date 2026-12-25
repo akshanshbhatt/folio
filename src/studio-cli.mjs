@@ -1,11 +1,9 @@
-import {parseArgs} from 'node:util';
+import {isDeepStrictEqual, parseArgs} from 'node:util';
 import {readFileSync} from 'node:fs';
 import {json} from './common.mjs';
-import {changeStudio, getStudio, initStudio, openStudio, readVideo, studioContext} from './studio.mjs';
-import {registerStudioCut} from './studio-cuts.mjs';
+import {changeStudio, getStudio, initStudio, openStudio, readVideo, studioBinding, studioContext, videoFolder} from './studio.mjs';
+import {ReviewConflict} from './review-engine.mjs';
 import {channelChoices} from './scene-renderers.mjs';
-import {startStudioServer} from './studio-server.mjs';
-import {openBrowser} from './review-cli.mjs';
 
 const help = `folio studio init DIR [--title NAME] [--agent NAME] [--voice PROVIDER] [--brief TEXT] [--compute TEXT]
 folio studio demo NEW_DIR [--format hd|short] [--renderers]
@@ -97,6 +95,16 @@ export async function studioCli(argv) {
   }
 }
 
+// Loading an optional command yields control. A new project with the same
+// folder name and video IDs must never inherit the original command.
+function pinProject(root, videoId) {
+  const binding = () => studioBinding(root, videoId ? videoFolder(root,videoId) : undefined);
+  const opened = binding();
+  return () => {
+    if (!isDeepStrictEqual(opened,binding())) throw new ReviewConflict('Studio project changed. Check the folder and try again.');
+  };
+}
+
 async function execute(argv) {
   const flags = Object.values(allowed).join(' ').split(' ').filter(Boolean);
   const {values, positionals, tokens} = parseArgs({args:argv, allowPositionals:true, tokens:true,
@@ -134,13 +142,17 @@ async function execute(argv) {
     return print(compareRevisions(root, videoId, o.target, number(o.from,'from'), o.to == null ? undefined : number(o.to,'to')));
   }
   if (action === 'serve') {
+    const check = pinProject(root);
+    const {startStudioServer} = await import('./studio-server.mjs');
+    const opener = o.open ? await import('./review-cli.mjs') : null;
+    check();
     const {url, server, remote} = await startStudioServer(root, Number(o.port ?? 8766), o);
     if (values.json) print({url,root,...(remote.enabled ? {remote:remote.url} : {})});
     else {
       console.log('Folio Studio ' + url + '\nProject ' + root);
       if (remote.enabled) console.log('Tailscale ' + remote.url + '\nGet a pairing code from Remote access in local Studio.');
     }
-    if (o.open) openBrowser(url);
+    opener?.openBrowser(url);
     await new Promise(done => {
       const stop = () => server.close(() => done());
       process.once('SIGINT', stop);
@@ -168,6 +180,13 @@ async function execute(argv) {
     }
     if ('tags' in data) data.tags = data.tags === '' ? [] : data.tags.split(',').map(tag => tag.trim());
     return print(await changeStudio(root, {action, video:videoId, base:number(base,'base',0), data}));
+  }
+  if (action === 'register') {
+    const check = pinProject(root, videoId);
+    const {registerStudioCut} = await import('./studio-cuts.mjs');
+    check();
+    const {project_id, version} = await registerStudioCut(root, readVideo(root,videoId), o);
+    return print({project_id, version});
   }
   const video = readVideo(root, videoId);
   if (action === 'context' || action === 'renderer') {
@@ -199,10 +218,6 @@ async function execute(argv) {
   if (action === 'deliver') {
     const {deliverStudio} = await import('./studio-delivery.mjs');
     return print(await deliverStudio(root, videoId, o));
-  }
-  if (action === 'register') {
-    const {project_id, version} = await registerStudioCut(root, video, o);
-    return print({project_id, version});
   }
   if (action === 'worker') {
     const {runReviewWorker} = await import('./studio-worker.mjs');

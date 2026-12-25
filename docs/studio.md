@@ -84,6 +84,31 @@ node src/cli.mjs studio rename "$P" sunrise --base 2 --title "First light"
 - Only supplied settings change. Use `--finish ""` or `--release ""` to clear a date. Set `--format unset`, `hd`, `uhd`, `short` or `custom`. Switching to custom requires both `--width` and `--height`. Planning accepts integers from 1 through 16384 per side. [Master output](#render-from-saved-stages) has tighter limits.
 - Data commands print JSON on stdout. Add `--json` for a JSON error on stderr with `error` and `code` fields and a nonzero exit status. A conflicting edit has code `409`. For `serve`, `--json` prints the local URL and root at startup.
 
+### Read a Script from a fresh process
+
+An agent needs the current Script assignment before drafting. Run this example from the checkout in a POSIX shell. Setup creates a disposable project. The context command starts a new Node process and reads the project without opening Studio or loading the browser, drawing library or movie renderer.
+
+~~~sh
+d=$(mktemp -d) || exit 1
+p="$d/Workshop"
+node src/cli.mjs studio init "$p" --title Workshop
+node src/cli.mjs studio add "$p" gears --title Gears --format hd
+printf 'Watch the axle.\n' > "$d/script.txt"
+node src/cli.mjs studio save "$p" gears --target script \
+  --base 0 --file "$d/script.txt"
+node src/cli.mjs studio context "$p" gears --target script > "$d/context.json"
+node -p 'const a = require(process.argv[1]).assignment;
+  [a.target, a.base, a.inputs.story].join(" ")' "$d/context.json"
+~~~
+
+Expect `script 1 0`. The saved Script is at version 1 and Story has no saved version. Repeat the last two commands to read again. A fresh process can still benefit from cached files. Keep full context private. It contains other work in the video. Use the [scoped handoff](studio-operations.md) to share less.
+
+If the read fails, discard its output and check the project, video and target before retrying. A successful read does not test the drawing, browser or encoding tools. Check the [renderer setup](renderers.md) before making a proof. Keep existing projects and cuts intact when repairing an installation.
+
+If the drawing library is unavailable, you can still open the gallery, read assignments and correct the wording of an existing note that can reuse its saved images. New frame or range captures need the library. Studio checks label support before claiming review notes for an agent edit. Repair the local installation and check the round status before retrying a failed handoff.
+
+If `studio serve` or `studio register` reports that the project changed during startup, check which folder is now at the requested path. Confirm the project and video before retrying.
+
 ## Use Studio over Tailscale
 
 Work from another device while your project and render queue stay on the host. The browser sends edits straight to the same files. Studio starts with access limited to this computer.
@@ -439,6 +464,8 @@ To render only this shot directly from the starter channel without changing any 
 node src/cli.mjs proof rolling-wheel --shot fixed-axle --renderer remotion \
   --recordings channels/starter/reference-takes --subs both
 ```
+
+If the proof reports `Source changed`, check the episode and `brand.json` before trying again. Folio rechecks both files after loading the renderer. Confirm the selected shot and recording still match the intended edit. Keep the last verified proof until its replacement passes verification.
 
 ## Render from saved stages
 

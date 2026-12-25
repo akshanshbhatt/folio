@@ -6,6 +6,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Studio and review
 
+- [Read a Script from a fresh process](docs/studio.md#read-a-script-from-a-fresh-process) without starting the renderer, loading native drawing tools or initializing the Studio server. Channels with custom fonts may rebuild cached shots once because the font loader changed.
 - [Trace which work depends on a Script](docs/studio-traversal.md) with `studio ops DIR list`. Follow one relationship at a time and see why several routes lead to the same cut.
 - [Preview a Script edit and save one reviewed draft](docs/studio-operations.md). If Story changes, keep the proposed wording and compare the new assignment. A plain CLI save now refuses a stale Script. Full handoffs can pass the reviewed `--if-assignment` digest.
 - [Assign Codex and Antigravity by stage or scene](docs/agent-handoff.md). Request text drafts or opt into automatic handoff on Submit. Studio combines supported edits in one review copy and leaves approval to the reviewer.

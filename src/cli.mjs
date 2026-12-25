@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 import {parseArgs} from 'node:util';
+import {statSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {ROOT,json,write} from './common.mjs';
-import {validate,library} from './model.mjs';
-import {render,verifyMovie} from './render.mjs';
-import {inspectBundle} from './integrity.mjs';
+import {ROOT,json} from './common.mjs';
 async function main(){
   if (process.argv[2] === 'studio') {
     const {studioCli} = await import('./studio-cli.mjs');
@@ -40,6 +38,10 @@ async function main(){
   const channel=resolve(o.channel || join(ROOT,'channels/starter')),out=resolve(o.out||'renders'),cache=resolve(o.cache||'.folio');
   if(!action||o.help){console.log('folio studio --help (project folders, stages and review)\nfolio review --help (interactive browser video review desk and revision rounds)\nfolio motion --help (direct, render and review animation or maps)\nfolio series --help (resolve recurring productions)\nfolio workflow --help (design, plan, run and review a production)\nfolio mix <mix.json> --out film.mp4 (layer and master sound)\nfolio list | validate [id] | render <id> | proof <id> --shot <id> [--renderer folio|remotion|hyperframes|blender] | batch | verify <bundle> | schedule | status | impact <source> | init <path> | brief <idea> | draft <brief.json>\n--channel PATH  --profile review|master  --subs sidecar|burn|both|none\n--out PATH  --cache PATH  --recordings PATH  --voice-worker CONFIG.json');return;}
   if(o.renderer!==undefined && action!=='proof')throw Error('--renderer selects one implementation for the proof command');
+  if(['render','batch','proof'].includes(action)){
+    if(!['master','review'].includes(o.profile))throw Error('Choose --profile master or review.');
+    if(!['none','sidecar','burn','both'].includes(o.subs))throw Error('Choose --subs none, sidecar, burn or both.');
+  }
   if(action==='init'||action==='brief'||action==='draft'||action==='schedule'||action==='status'||action==='impact'){
     const {editorial}=await import('./editorial.mjs');await editorial({action,id,channel,out,o});return;
   }
@@ -49,13 +51,25 @@ async function main(){
     return;
   }
   if(o.shot)throw Error('--shot selects one shot for the proof command');
-  if(action==='verify'){const bundle=resolve(id);const q=inspectBundle(bundle);console.log(JSON.stringify(verifyMovie(join(bundle,'film.mp4'),q),null,2));return;}
+  if(action==='verify'){
+    if(!id)throw Error('Use verify BUNDLE to check a rendered movie.');
+    const bundle=resolve(id);
+    // Reject a missing bundle now. Keep the full integrity check next to the decode.
+    if(!statSync(join(bundle,'receipt.json')).isFile())throw Error('Expected a bundle with receipt.json');
+    const {inspectBundle}=await import('./integrity.mjs');
+    const {verifyMovie}=await import('./render.mjs');
+    const q=inspectBundle(bundle);
+    console.log(JSON.stringify(verifyMovie(join(bundle,'film.mp4'),q),null,2));
+    return;
+  }
+  const {validate,library}=await import('./model.mjs');
   const brand=json(join(channel,'brand.json')),db=library(channel);
   if(action==='list'){for(const [key,e] of db) console.log(e.format.padEnd(5),key,e.title);return;}
   if(id&&!db.has(id)) throw Error('Unknown episode: '+id);
   if(action==='validate'){for(const e of id?[db.get(id)]:db.values()) validate(e,channel);console.log('Validated '+(id?1:db.size)+' episode(s)');return;}
   if(action==='render'&&!id) throw Error('Supply an episode id. See folio list.');
   if(!['render','batch'].includes(action)) throw Error('Unknown command: '+action);
+  const {render}=await import('./render.mjs');
   for(const e of action==='batch'?db.values():[db.get(id)]) console.log(await render({channel,e,brand,out,cache,profile:o.profile,subs:o.subs,recordings:o.recordings,voiceWorker:o['voice-worker'],quiet:o.quiet,trackDefinitions:true}));
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1;});
