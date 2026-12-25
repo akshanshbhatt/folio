@@ -269,7 +269,38 @@ Each video can have one unfinished render per profile. Multiple deliveries of on
 
 You can change stages, close the tab or stop the Studio server. A separate local process keeps the submitted work, including queued and paused jobs, while it stays alive. Reopen the same project to monitor or control it. Restarting the server with new source flags affects future submissions. To stop work, use **Cancel** and wait for **Cancelled**.
 
-If the connection drops, Studio tries to reconnect. Check **Project queue** and **Recent jobs** before submitting again. If the local process exits unexpectedly or the machine restarts, the queue files alone cannot resume the work. Inspect the active cut and destination folder in case the last save finished before the status was recorded. Retry any unfinished work explicitly.
+#### Follow one job across a reconnect
+
+In the [wheel demo](#render-and-deliver-the-demo), start a Review render in **Assembly**. Bookmark the page after Studio confirms the start. The address now includes `job=` and the attempt's ID. **Project queue** and **Recent jobs** also link to individual attempts.
+
+Try pausing the review and queuing a master in another tab. Reopen the bookmark. You should still see the paused review, its reserved version and the last confirmed step. Resume it from **Project queue**. The same link follows the review to its result even if the master starts.
+
+~~~mermaid
+flowchart TD
+    A[Reopen job link] --> B[Read video history]
+    B --> C{Same job ID?}
+    C -->|Yes| D[Show saved status]
+    C -->|No| E[Check the queue]
+~~~
+
+Reconnecting only reads job status. While offline the open tab keeps the last confirmed progress and your unsaved stage edits. Save drafts before closing or manually reloading a tab. **Show latest** leaves the selected attempt without starting work. For a historical delivery, check the new suffix and priority before retrying. If an ID is missing, expired or belongs to a different video, check the project, video and recent jobs before deciding what to do.
+
+An agent can read the same browser jobs with Studio stopped. Run the first command to list the video's attempts. Set `JOB` to the full ID of the review, then run the second command.
+
+~~~sh
+D=.folio/studio-demo
+node src/cli.mjs studio jobs \
+  "$D" rolling-wheel
+
+node src/cli.mjs studio jobs \
+  "$D" rolling-wheel --id "$JOB" --json
+~~~
+
+Look for one entry in `jobs` with the same `id`, `version`, `status` and last reported `phase`. The list includes active attempts and up to 12 finished browser jobs. The command omits paths, worker errors and media. A completed job is a historical record. Check the current cut before delivery.
+
+With `--json`, an unknown ID returns code 404 on stderr. Check the video and list its jobs again. For code 409, check for a replaced project or conflicting records. For code 400, check the ID and local files. Preserve damaged records for inspection. Do not edit a live queue.
+
+If the start response was lost, inspect **Project queue** and **Recent jobs** before submitting again. If the local process exits unexpectedly or the machine restarts, the queue files alone cannot resume the work. Inspect the active cut and destination folder in case the last save finished before the status was recorded. Retry any unfinished work explicitly.
 
 ### Recover from changes or failure
 

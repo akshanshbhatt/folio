@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {json, safeId, write} from './common.mjs';
 import {withLock} from './integrity.mjs';
 import {ReviewConflict, ReviewError, ReviewNotFound} from './review-engine.mjs';
-import {videoFolder} from './studio.mjs';
+import {studioRecord, videoFolder} from './studio.mjs';
 
 const need = (ok,message) => { if (!ok) throw new ReviewError(message); };
 const stat = file => lstatSync(file, {throwIfNoEntry:false});
@@ -35,11 +35,11 @@ function folder(root, create = false) {
   return jobs;
 }
 
-function read(file, fallback) {
+function read(file, fallback, parse = json) {
   const info = stat(file);
   if (!info) return fallback;
   need(info.isFile(), 'Expected a local Studio job record.');
-  return json(file);
+  return parse(file);
 }
 
 function historyFile(root, video) {
@@ -60,9 +60,17 @@ function stopped(job) {
   return {...publicJob(job),status:'failed',finishedAt:job.updatedAt,error:interrupted};
 }
 
-export function archived(root,video) {
-  const rows = read(historyFile(root,video), []);
+// Queue controls address a single ID. Detect duplicates before combining
+// a retiring queue entry with the matching copy in the archive.
+function checkUnique(rows) {
+  if (new Set(rows.map(job => job.id)).size !== rows.length)
+    throw new ReviewConflict('Ambiguous job ID. Check the Studio job records.');
+}
+
+export function archived(root,video,parse) {
+  const rows = read(historyFile(root,video), [],parse);
   need(Array.isArray(rows) && rows.every(job => job?.video === video), 'Invalid Studio job history.');
+  checkUnique(rows);
   // Compatibility with a one-shot renderer started by an older Studio.
   const first = rows[0];
   if (['queued','running'].includes(first?.status) && !alive(first)) rows[0] = stopped(first);
@@ -70,10 +78,11 @@ export function archived(root,video) {
 }
 
 function queueFile(root) { return join(folder(root),'.queue.json'); }
-function records(root) {
-  const rows = read(queueFile(root), []);
+function records(root,parse) {
+  const rows = read(queueFile(root), [],parse);
   need(Array.isArray(rows) && rows.every(job => safeId(job?.video) && typeof job.id === 'string'),
     'Invalid Studio queue.');
+  checkUnique(rows);
   for (const job of rows) {
     if (job.priority === undefined) job.priority = 'normal'; // pre-priority queue
     checkPriority(job.priority);
@@ -88,12 +97,47 @@ export function projectQueue(root) {
 export function jobHistory(root,video) {
   videoFolder(root,video);
   // A snapshot may straddle the two atomic renames that retire an entry.
-  const rows = records(root);
-  const history = archived(root,video);
-  const live = rows.filter(j => j.video === video && !history.some(h => h.id === j.id));
+  const rows = records(root,studioRecord);
+  const history = archived(root,video,studioRecord);
+  const live = rows.filter(job => {
+    if (job.video !== video) return false;
+    const saved = history.find(entry => entry.id === job.id);
+    if (!saved) return true;
+    if (['kind','profile','version','suffix','createdAt'].some(key => saved[key] !== job[key]))
+      throw new ReviewConflict('A queued job and its history disagree. Check the Studio job records.');
+    return false;
+  });
   // Changing execution order must not change which attempt was submitted last.
   live.reverse().sort((a,b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   return {history:[...live.map(j => alive(j) ? publicJob(j) : stopped(j)), ...history.map(publicJob)]};
+}
+
+// Give headless clients only the fields needed to recognize an attempt.
+// Messages, errors and completed results can contain project or provider data.
+const jobId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+const statuses = ['queued','running','pausing','paused','cancelling','cancelled','failed','succeeded'];
+const phases = ['queued','preparing','checking-cache','shots','drawing','assembling','encoding',
+  'verifying','packaging','registering','copying','finalizing','complete'];
+
+export function jobStatus(root,video,selected) {
+  need(selected === undefined || jobId(selected),'Supply a full job ID.');
+  const {history} = jobHistory(root,video);
+  const jobs = [];
+  for (const {id,kind,profile,version,status,progress,finalizing} of history) {
+    const {phase = null,unit,completed,total} = progress ?? {};
+    need(jobId(id) && (kind === 'deliver' || (kind === 'render' && ['review','master'].includes(profile))) &&
+      typeof version === 'string' && /^v\d+[\w.-]*$/.test(version) && statuses.includes(status) &&
+      (phase === null || phases.includes(phase)), 'Check the Studio job record.');
+    if (selected !== undefined && id !== selected) continue;
+    const row = {id,kind,version,status,phase};
+    if (kind === 'render') row.profile = profile;
+    if (finalizing === true) row.finalizing = true;
+    if (['files','frames','shots'].includes(unit) && Number.isSafeInteger(completed) && Number.isSafeInteger(total) &&
+        completed >= 0 && completed <= total && total > 0) Object.assign(row,{unit,completed,total});
+    jobs.push(row);
+  }
+  if (selected !== undefined && !jobs.length) throw new ReviewNotFound('Job unavailable. Check the video and recent jobs.');
+  return {video,jobs};
 }
 
 function archive(root, row) {

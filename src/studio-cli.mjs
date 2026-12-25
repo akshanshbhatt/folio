@@ -2,7 +2,7 @@ import {isDeepStrictEqual, parseArgs} from 'node:util';
 import {readFileSync} from 'node:fs';
 import {json} from './common.mjs';
 import {changeStudio, getStudio, initStudio, openStudio, readVideo, studioBinding, studioContext, videoFolder} from './studio.mjs';
-import {ReviewConflict} from './review-engine.mjs';
+import {ReviewConflict, ReviewError, ReviewNotFound} from './review-engine.mjs';
 import {channelChoices} from './scene-renderers.mjs';
 
 const help = `folio studio init DIR [--title NAME] [--agent NAME] [--voice PROVIDER] [--brief TEXT] [--compute TEXT]
@@ -10,6 +10,8 @@ folio studio demo NEW_DIR [--format hd|short] [--renderers]
 folio studio serve DIR [--port 8766] [--open] [--tailscale] [--channel DIR [--episode ID]] [--recordings DIR]
 folio studio discover ROOT [ROOT ...]
 folio studio list DIR
+folio studio jobs DIR VIDEO [--id JOB]
+  Read browser job status for this video. Use the full ID to follow one attempt without submitting work.
 folio studio search DIR QUERY [--video ID]
 folio studio rename DIR [VIDEO] --base N --title NAME
 folio studio edit-project DIR --base N [--title NAME] [--agent NAME] [--voice PROVIDER] [--brief TEXT] [--compute TEXT]
@@ -38,7 +40,7 @@ const videoFlags = 'title agent voice format width height finish release';
 const allowed = {
   init:projectFlags, demo:'format renderers', serve:'port open tailscale channel episode recordings', discover:'', list:'', search:'video',
   add:videoFlags, 'edit-project':'base '+projectFlags, 'edit-video':'base '+videoFlags, rename:'base title',
-  performance:'base standout tags note', context:'target agent channel episode', compare:'target from to',
+  performance:'base standout tags note', context:'target agent channel episode', compare:'target from to', jobs:'id',
   renderer:'target base use channel episode',
   save:'target base if-assignment file outputs workflow stage role summary status agent', note:'target base author text',
   restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
@@ -133,6 +135,22 @@ async function execute(argv) {
   if (action === 'demo') {
     const {createStudioDemo} = await import('./studio-demo.mjs');
     return print(await createStudioDemo(dir, o));
+  }
+  if (action === 'jobs') {
+    try {
+      const {root} = openStudio(dir);
+      const check = pinProject(root,videoId);
+      const {jobStatus} = await import('./studio-queue.mjs');
+      check();
+      readVideo(root,videoId);
+      const snapshot = jobStatus(root,videoId,o.id);
+      check();
+      return print(snapshot);
+    } catch (error) {
+      // Folder and parser errors may contain paths or project data.
+      if (error instanceof ReviewConflict || error instanceof ReviewNotFound) throw error;
+      throw new ReviewError('Cannot read Studio jobs. Check the project, video, job ID and queue records.');
+    }
   }
   const {root} = openStudio(dir);
   if (action === 'list') return print(getStudio(root));

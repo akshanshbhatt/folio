@@ -54,4 +54,8 @@ The [CLI change](https://github.com/akshanshbhatt/folio/pull/15) implements 07-A
 
 The [registration change](https://github.com/akshanshbhatt/folio/pull/16) covers the first part of 07-C and registration safeguards in 07-D. [Try a concurrent edit](../studio.md#keep-editing-while-a-cut-is-checked) and [measure reuse](../registration-performance.md) with the public wheel proof. See the checks for [media preparation](../../tests/review-preparation.test.mjs), [late results](../../tests/studio-registration.test.mjs), [cache integrity](../../tests/integrity.test.mjs) and [timing output](../../tests/measure-registration.test.mjs).
 
-The next part of 07-C in [proposal 07](https://github.com/akshanshbhatt/folio/pull/10) checks for a [verified film](../registration-performance.md#what-makes-a-render-reusable) before painting. See the [render tests](../../tests/render-reuse.test.mjs), [bundle checks](../../tests/bundle-reuse.test.mjs) and [offline speech worker](../../tests/render-reuse-voice.test.mjs). Broader job recovery, playback and desktop packaging remain open.
+The [reuse change](https://github.com/akshanshbhatt/folio/pull/17) continues 07-C by checking for a [verified film](../registration-performance.md#what-makes-a-render-reusable) before painting. See the [render tests](../../tests/render-reuse.test.mjs), [bundle checks](../../tests/bundle-reuse.test.mjs) and [offline speech worker](../../tests/render-reuse-voice.test.mjs).
+
+## Job status after reconnecting
+
+For 07-B in [proposal 07](https://github.com/akshanshbhatt/folio/pull/10), [follow a single attempt](../studio.md#follow-one-job-across-a-reconnect) through an interruption. The [browser checks](../../tests/studio-job-reconnect.test.mjs) keep the open draft and the [CLI checks](../../tests/studio-job-status.test.mjs) read the same ID without starting work. Recovery after worker loss, tracing, playback and desktop packaging remain open.

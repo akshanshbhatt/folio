@@ -171,7 +171,58 @@ test('browser jobs recover from render and delivery failures, reconnect, protect
   assert.ok(receipt.warnings.length);
   await page.locator('#jobHistory summary').click();
   assert.match(await page.locator('#jobHistory').textContent(),/Failed/);
+  // 07-B · An older failed delivery remains inspectable without offering
+  // to retry a different attempt or claiming the current delivery failed.
+  const old = page.locator('#jobHistory a').filter({hasText:/Failed/}).first();
+  assert.equal(await old.count(),1);
+  assert.equal(new URL(await old.getAttribute('href'),studio.url).searchParams.get('job'),collision.id);
+  await old.click();
+  await settled('failed');
+  assert.equal(await page.locator('#jobStatus').getAttribute('data-job-id'),collision.id);
+  assert.ok(await page.locator('#startJob').isDisabled());
+  await page.locator('#jobLatest').click();
+  await settled('succeeded');
+  assert.equal(new URL(page.url()).searchParams.has('job'),false);
+  assert.equal(history()[0].id,sent.id);
+  // A newer failed attempt may have a different intended destination.
+  const record = join(root,'.folio','studio-jobs',video+'.json'), originalJobs = json(record);
+  const older = {...originalJobs.find(job=>job.id===collision.id),suffix:'preview',priority:'low'};
+  const newer = {...older,id:'latest-copy',suffix:'client',priority:'high'};
+  write(record,[newer,older,...originalJobs.filter(job=>job.id!==collision.id)]);
+  await page.goto(studio.url+'?video='+video+'&stage=release&job='+collision.id);
+  await settled('failed');
+  assert.equal(await suffix.inputValue(),'preview');
+  await page.locator('#jobLatest').click();
+  assert.equal(await suffix.inputValue(),'client');
+  assert.equal(await priority.inputValue(),'high');
+  write(record,originalJobs);
+  await stage('release');
   await page.setViewportSize({width:360,height:800});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+
+  // 07-B · The host admits this delivery but the client loses its reply.
+  // Subsequent reads can reveal the attempt. Only a person may start another.
+  const attempts = history().length;
+  let calls = 0, accepted;
+  await page.route(url => url.pathname === '/api/studio', async route => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON().action !== 'job') return route.continue();
+    calls++;
+    const ack = await route.fetch();
+    accepted = await ack.json();
+    await route.abort();
+  });
+  await suffix.fill('lost-reply');
+  await page.locator('#startJob').click();
+  await page.locator('#jobIssue').filter({hasText:/confirm the start/}).waitFor();
+  assert.ok(accepted.id);
+  assert.ok(await page.locator('#startJob').isDisabled());
+  await page.locator(`#jobStatus[data-job-id="${accepted.id}"][data-status="succeeded"]`).waitFor();
+  assert.equal(new URL(page.url()).searchParams.has('job'),false,'A lost reply cannot confirm a bookmark');
+  await page.reload();
+  await page.locator(`#jobStatus[data-job-id="${accepted.id}"]`).waitFor();
+  assert.equal(calls,1);
+  assert.equal(history().length,attempts+1);
+  assert.equal(history()[0].result.directory,occupied+'-lost-reply');
   assert.deepEqual(errors,[]);
 });

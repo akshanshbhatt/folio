@@ -6,6 +6,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Studio and review
 
+- [Return to one browser job](docs/studio.md#follow-one-job-across-a-reconnect) from its bookmarked address, even when another render is queued. Agents can read the same attempt by ID with `studio jobs` while Studio is stopped.
 - [Keep editing while a cut is checked](docs/studio.md#keep-editing-while-a-cut-is-checked). Studio prepares the media in a worker and checks for edits again before switching versions. A late response leaves an open draft on its original revision.
 - [Read a Script from a fresh process](docs/studio.md#read-a-script-from-a-fresh-process) without starting the renderer, loading native drawing tools or initializing the Studio server.
 - [Trace which work depends on a Script](docs/studio-traversal.md) with `studio ops DIR list`. Follow one relationship at a time and see why several routes lead to the same cut.
