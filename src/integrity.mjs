@@ -1,9 +1,9 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {hostname} from 'node:os';
-import {join,dirname,relative,sep} from 'node:path';
-import {openSync,readSync,closeSync,readdirSync,statSync,writeFileSync,mkdirSync,linkSync,unlinkSync,renameSync,rmSync,readFileSync} from 'node:fs';
+import {basename,join,dirname,relative,sep} from 'node:path';
+import {openSync,readSync,closeSync,readdirSync,lstatSync,statSync,writeFileSync,mkdirSync,linkSync,unlinkSync,renameSync,rmSync,readFileSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
-import {exists,inside,json,probe,ff,write} from './common.mjs';
+import {duplicateJsonKey,exists,inside,json,write} from './common.mjs';
 import {subtitleText} from './subtitles.mjs';
 import {studioMasterSize} from './render-size.mjs';
 import {rendererFiles} from './scene-renderers.mjs';
@@ -104,33 +104,48 @@ export function findBundle(folder,input,expected) {
 function alive(pid){
   try{process.kill(pid,0);return true;}catch(e){return e.code!=='ESRCH';}
 }
+// While a task is suspended the entire folder can move. The same name, or
+// even a copied token, is insufficient evidence that the link is still ours.
+function releaseLockFile(path,original,contents) {
+  try {
+    const current=lstatSync(path,{bigint:true});
+    if(current.isFile()&&current.dev===original.dev&&current.ino===original.ino&&
+        current.size===original.size&&readFileSync(path,'utf8')===contents)unlinkSync(path);
+  }catch(error){if(error.code!=='ENOENT')throw error;}
+}
 // Use an atomic hard link to a fully written token. A second lock elects one
 // reaper if an owner dies. A different host's active lock is always respected.
 export async function withLock(lock,task,{signal,deadline=Date.now()+30*60*1000}={}) {
   signal?.throwIfAborted();
   mkdirSync(dirname(lock),{recursive:true});
   const owner={host:hostname(),pid:process.pid,id:randomUUID()}, token=lock+'.claim-'+owner.id;
-  writeFileSync(token,JSON.stringify(owner));let held=false;
+  const contents=JSON.stringify(owner);
+  writeFileSync(token,contents,{flag:'wx'});
+  const original=lstatSync(token,{bigint:true});
+  let held=false;
   try{
     while(!held) {
       signal?.throwIfAborted();
       if(Date.now()>=deadline)throw Object.assign(Error('Timed out waiting for another writer: '+lock),{code:'LOCK_TIMEOUT'});
       try{linkSync(token,lock);held=true;continue;}
       catch(e){if(e.code!=='EEXIST')throw e;}
-      let previous;
-      try{previous=json(lock);}catch(e){if(e.code==='ENOENT')continue;throw e;}
+      let previous,identity,record;
+      try{
+        identity=lstatSync(lock,{bigint:true});
+        if(!identity.isFile())throw Error('Expected a regular lock file.');
+        record=readFileSync(lock,'utf8');
+        previous=JSON.parse(record);
+      }catch(e){if(e.code==='ENOENT')continue;throw e;}
       if(previous.host===owner.host&&Number.isSafeInteger(previous.pid)&&!alive(previous.pid)){
-        await withLock(lock+'.reap-'+previous.id,()=>{
-          try{if(json(lock).id===previous.id)unlinkSync(lock);}catch(e){if(e.code!=='ENOENT')throw e;}
-        },{signal,deadline});
+        await withLock(lock+'.reap-'+previous.id,()=>releaseLockFile(lock,identity,record),{signal,deadline});
         continue;
       }
       await wait(Math.min(150, deadline-Date.now()),undefined,{signal});
     }
     return await task();
   }finally{
-    try{if(held)unlinkSync(lock);}
-    finally{rmSync(token,{force:true});}
+    try{if(held)releaseLockFile(lock,original,contents);}
+    finally{releaseLockFile(token,original,contents);}
   }
 }
 export async function publishBundle({folder,input,tmp,expected,checkInputs=()=>{},projectHashes={}}) {
@@ -151,29 +166,48 @@ export async function publishBundle({folder,input,tmp,expected,checkInputs=()=>{
     return result.file;
   });
 }
-// Cached pictures are immutable once signed. Old caches get a one-time decode
-// before adoption. A damaged picture is retained and replaced by atomic rename.
+function shotFile(path) {
+  const info=lstatSync(path,{throwIfNoEntry:false});
+  if(info&&!info.isFile())throw Error('Expected a regular file in the shot cache.');
+  return info;
+}
+
+// A successful decode cannot identify the requested picture. Older receipts
+// contain no shot key, so repaint once and keep the original for inspection.
 export async function ensureShot(options,encode) {
-  const target=options.output,receipt=target+'.sha256.json';
+  const target=options.output,receipt=target+'.sha256.json',key=basename(target,'.mp4');
+  function entries(){
+    const folder=lstatSync(dirname(target),{throwIfNoEntry:false});
+    if(folder&&!folder.isDirectory())throw Error('Expected a directory for the shot cache.');
+    return {movie:shotFile(target),record:shotFile(receipt)};
+  }
   function intact(){
-    try{const r=json(receipt);return statSync(target).size===r.bytes&&stamp(target).sha256===r.sha256;}catch{return false;}
+    const {movie,record}=entries();
+    if(!movie?.size||!record?.size||record.size>4096)return false;
+    try{
+      const source=readFileSync(receipt,'utf8');
+      const r=JSON.parse(source);
+      if(duplicateJsonKey(source)!==undefined)return false;
+      return r?.version===1&&r.key===key&&r.bytes===movie.size&&r.sha256===stamp(target).sha256;
+    }catch(error){
+      if(error instanceof SyntaxError||error.code==='ENOENT')return false;
+      throw error;
+    }
   }
   if(intact())return;
+  shotFile(target+'.lock');
   await withLock(target+'.lock',async ()=>{
     if(intact())return;
-    if(exists(target)&&!exists(receipt)){
-      try{
-        const v=probe(target).streams.find(s=>s.codec_type==='video');
-        if(v?.codec_name!=='h264'||v.width!==options.width||v.height!==options.height||Number(v.nb_frames)!==options.frames||Math.abs(Number(v.duration)-options.frames/options.fps)>.025)throw Error('Legacy shot format mismatch');
-        ff(['-xerror','-i',target,'-map','0:v:0','-f','null','-']);
-        write(receipt,stamp(target));return;
-      }catch{}
-    }
-    const fresh=target+'.candidate-'+randomUUID()+'.mp4';
+    const id=randomUUID(),fresh=target+'.candidate-'+id+'.mp4';
     try {
       await encode({...options,output:fresh});
-      if(exists(target))linkSync(target,target+'.damaged-'+randomUUID());
-      renameSync(fresh,target);write(receipt,stamp(target));
+      const {movie,record}=entries();
+      if(!shotFile(fresh)?.size)throw Error('Missing or empty shot cache candidate.');
+      const next={version:1,key,...stamp(fresh)};
+      if(movie)linkSync(target,target+'.damaged-'+id);
+      if(record)linkSync(receipt,receipt+'.damaged-'+id);
+      renameSync(fresh,target);
+      write(receipt,next);
     }finally{rmSync(fresh,{force:true});}
   });
 }
