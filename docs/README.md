@@ -48,4 +48,6 @@ Submitting a review saves it locally. A watcher reports pending work. For automa
 
 ## Development
 
+[Propose and implement changes](development/README.md) · [Review feature specifications](specs/README.md) · [Start a specification](development/spec-template.md)
+
 [Architecture](architecture.md) explains revision tracking and the boundaries between tools. [Studio roadmap](studio-roadmap.md) separates working features from proposed ones. See [recent changes](../CHANGELOG.md), [contributor setup and tests](../CONTRIBUTING.md) and [asset notices](../NOTICE.md).

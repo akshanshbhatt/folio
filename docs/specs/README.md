@@ -1,0 +1,41 @@
+# Production knowledge proposals
+
+A creator should be able to give two people the same drawing assignment, let them choose different tools and still recognize the series. These proposals describe how Folio could do that. They are design records. Use the [current product guides](../README.md) for features available today.
+
+## Review and implementation order
+
+The numbers link to the original review threads. Read each proposal independently. The sequence below is a suggested implementation order, starting with the smallest reusable contract. Review can happen in any order. The maintainer chooses the active proposal.
+
+| Review | Decision to review | First useful result |
+| --- | --- | --- |
+| [01](https://github.com/akshanshbhatt/folio/pull/1) | Skill registry and traversal | Find a shared skill from two stages and explain every required dependency. |
+| [02](https://github.com/akshanshbhatt/folio/pull/2) | Creative identity and asset library | Resolve a shot's exact rules, font and marker without changing an older cut. |
+| [03](https://github.com/akshanshbhatt/folio/pull/3) | Production skills and tool guides | Prove one independent skill and qualify a tool for one operation. |
+| [04](https://github.com/akshanshbhatt/folio/pull/4) | Look recipes and placement | Place the same callout on wide and vertical shots and diagnose a collision. |
+| [05](https://github.com/akshanshbhatt/folio/pull/5) | Studio and workflow integration | Preview the effective guidance and give each recipient only the relevant inputs. |
+| [06](https://github.com/akshanshbhatt/folio/pull/6) | Creative continuity | Inspect drift and promote a reviewed choice without changing released work. |
+
+~~~mermaid
+flowchart TD
+    A[01 Registry] --> B[03 Skills and guides]
+    B --> D[04 Looks]
+    C[02 Identity] --> D
+    D --> E[05 Studio]
+    E --> F[06 Continuity]
+~~~
+
+Identity work can proceed independently of discovery. The shared pilot needs both before a complete look can be handed to Studio. This diagram describes implementation dependencies. A video can still start from an existing cut or a manual task.
+
+## One pilot across all six decisions
+
+Workshop is a synthetic series proposed for the tests. The first video, `gears`, uses a wide frame. The second, `pulleys`, is a Short. Each has a `scene/axle` assignment for the designer. The same marker v2 points to a different subject. The ordered label choices are right, left and above, with space reserved for captions.
+
+1. Follow `folio-label-placement` from both Scenes and Thumbnail. Its example stays in the skill’s references. Only the scene needs the later plate check.
+2. Resolve the series decisions and exact artist-approved assets. Keep a one-shot override local. Compare the result for the other video.
+3. Inspect the proposed `technical-drawing` recipe. Choose Remotion for the wide shot and HyperFrames for the Short. Both paths require an FFmpeg check. A tool guide alone cannot authorize execution.
+4. Show the designer why the callout moves left on the Short. Inspect the proof at shot-local frame 12. The label should be visible from frame 6 through frame 17 at 30 fps. A caption collision blocks acceptance.
+5. Submit a frame note. An owner may use selected observations to propose a new default. Verify the before and after decisions, check exceptions, then attempt to replay the earlier accepted cut.
+
+The open-source example must use redistributable fixtures. Real channel identities, reference cuts, tool credentials and private recipes remain in the creator’s workspace.
+
+For future work, follow the [development process](../development/README.md). Link the decision, implementation PRs and verified guide as each proposal is adopted.
