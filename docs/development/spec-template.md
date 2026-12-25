@@ -1,6 +1,6 @@
 # NN · Name the outcome
 
-Copy this outline to a new file. Replace the prompts with decisions and verifiable examples. Link related proposals by stable ID. See [how to develop a change](README.md) for the review sequence.
+Copy this outline to a new file. Replace the prompts with decisions and verifiable examples. Link related proposals by stable ID. See [how to develop a change](../development/README.md) for the review sequence.
 
 **Status** Proposed. Name the decision owner, scope, prerequisite proposals, current implementation baseline and next decision. Label future behavior, commands and file formats explicitly.
 

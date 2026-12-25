@@ -1,11 +1,11 @@
 ## Behavior
 
-Link the accepted proposal and list the acceptance IDs covered. Identify what remains.
+Link the proposal and its exact commit. Record acceptance or explicit maintainer direction, list the acceptance IDs covered and identify what remains. Reconcile any changes to the proposal before merge.
 
 ## Evidence
 
 - Guide, fixture and expected result
-- Failing test command and observed failure before the change
+- Failing test command and observed failure before the change, or evidence of existing behavior
 - Passing test and guide replay after implementation
 - Full suite results, skip reasons and untested environments
 - Human review evidence where needed

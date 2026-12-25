@@ -4,7 +4,7 @@ Start with the [architecture](docs/architecture.md) for a tour of how Folio trac
 
 ## Propose a change
 
-For features and changes to shared patterns, start with the [development process](docs/development/README.md) and the [specification template](docs/development/spec-template.md). Open one proposal per decision on a topic branch. Once accepted, take one behavior at a time from a documented example to a failing test, then to working code and a verified guide. Keep process decisions in the [development guide](docs/development/README.md) and product proposals in the [specification index](docs/specs/README.md). Small corrections can follow the short path described in the guide.
+For features and changes to shared patterns, start with the [development process](docs/development/README.md) and the [specification template](docs/development/spec-template.md). Open one proposal per decision on a topic branch. After acceptance or explicit maintainer direction, take one new behavior at a time from a documented example to a failing test, then to working code and a verified guide. Keep process decisions in the [development guide](docs/development/README.md) and product proposals in the [specification index](docs/specs/README.md). Small corrections can follow the short path described in the guide.
 
 For fenced Mermaid diagrams, include the takeaway in plain text, check each graph renders, and use the same phone, reading-width and theme checks as for [documentation visuals](#documentation-visuals). Use synthetic or redistributable fixtures in all examples.
 

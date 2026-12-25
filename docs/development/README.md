@@ -8,7 +8,7 @@ A creator can ask to “keep the labels consistent” and reasonably expect both
 
 Use this process to separate those decisions, protect existing projects and let another contributor pick up work without the original chat. The maintainer chooses the order and accepts changes in scope. Contributors own the evidence for their changes. One person may do both jobs.
 
-### Two kinds of pattern
+### Development, production and project decisions
 
 | Question | Record it here | Example |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ A focused bug fix restoring documented behavior can start with a reproducer and 
 
 ### 1. Propose the decision
 
-Check the working tree, tracking branch, related proposals and actual owning code. Preserve unrelated changes. Copy the [specification template](spec-template.md) into `docs/specs/NN-short-name.md` for a product proposal. Use the next available number. A proposal about development itself belongs under `docs/development/` and can use a descriptive name.
+Check the working tree, tracking branch, related proposals and actual owning code. Preserve unrelated changes. Copy the [specification template](spec-template.md) into `docs/specs/NN-short-name.md` for a product proposal. Check both the [index](../specs/README.md) and open proposals before choosing the next available number. A proposal about development itself belongs under `docs/development/` and can use a descriptive name.
 
 - State who encounters the problem, the current workaround, consequences, intended result and a practical way to measure it. Mark targets as proposed. Do not fabricate baselines.
 - Check primary industry sources and existing Folio paths. Explain what to borrow, what to reuse locally, what to defer and what each rejected alternative would cost.
@@ -52,7 +52,9 @@ Deferral ends the current attempt. Acceptance selects a design. An implementatio
 
 Record the maintainer's decision in the PR and reflect it in the document when adopted. **Proposed** means open for discussion. **Accepted** means the scope and acceptance cases have been agreed. **In progress** identifies the active slice. **Delivered** requires a merged implementation, verified instructions and evidence for every in-scope case. **Deferred** records the unresolved constraint. **Superseded** links to a replacement while preserving the rationale. Keep unmerged decisions in their review thread.
 
-Work through accepted proposals one at a time in the order chosen by the maintainer. Check dependencies against the current base before starting. If an interface or outcome must change, update the example, neighboring contracts and acceptance cases in a reviewed amendment before relying on the new behavior. Avoid silently expanding the implementation through a failing test.
+The maintainer can explicitly direct work on a specific proposal while its PR is open. That direction authorizes implementation of the named scope only. In the separate implementation PR, link the proposal and its exact commit, list the acceptance IDs in scope and identify any remaining cases. Keep the proposal branch intact. Use a plain PR link so merging the implementation cannot close the proposal. Before merging, reconcile any changes since that revision with the maintainer. Each merge still requires its own decision.
+
+Work through authorized proposals one at a time in the order chosen by the maintainer. Check dependencies against the current base before starting. If an interface or outcome must change, update the example, neighboring contracts and acceptance cases in a reviewed amendment before relying on the new behavior. Avoid silently expanding the implementation through a failing test.
 
 ### 3. Drive a slice with documentation and tests
 
@@ -86,10 +88,10 @@ Consider the proposed Workshop Short. The guide draft says a label that crosses 
 
 | Evidence | What a reviewer should see |
 | --- | --- |
-| Before | A deliberately incomplete right-only implementation would put the right edge at 1164. This is a predicted failure, not an observed test run. |
+| Before | A right-only calculation predicts a right edge at 1164. An actual failure still needs a test run. |
 | After | A future placement test should expect the horizontal interval [636, 876). |
 | Regression | The same rule on the wide diagram should still choose the right. |
-| Guide replay | Repeat both drawings, inspect a phone-sized proof and verify that the exception left the series default intact. |
+| Guide replay | Repeat both drawings, inspect a phone-sized proof and verify that the fallback left the series default intact. |
 
 When the test exists, record the actual test command and results. A coordinate assertion can prove bounds. A person still has to judge whether the lettering is readable.
 
@@ -97,7 +99,7 @@ When the test exists, record the actual test command and results. A coordinate a
 
 - Trace every acceptance ID to a behavior, an input or setup, an expected result and the guide a contributor will write. Check that sample values agree across diagrams, data and tests. Verify relative links and parse complete JSON blocks. Label fragments when they require surrounding data.
 - Render each [Mermaid fence on GitHub](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams) or with a compatible local renderer. Inspect light and dark pages at about 390 and 820 pixels. Confirm branches, labels and arrow directions, including failure paths. Explain the diagram in prose. Keep the editable source in the page. Follow the [visual standard](../../CONTRIBUTING.md#documentation-visuals) for separate artwork.
-- When a specification merges, add its local link to the index. As implementation lands, link to the tests and maintained guide. Keep the historical decision. Remove contradictory claims from live instructions.
+- Include a local index link in the specification PR before merging. For an open proposal, link its review thread until the file exists on the base branch. Link the tests and maintained guide from the index in the implementation PR. Keep the historical decision. Remove contradictory claims from live instructions.
 
 ### How we will judge this process
 
