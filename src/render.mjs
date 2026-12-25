@@ -1,5 +1,6 @@
 import {resolveActions,measuredSentences} from './cues.mjs';
-import {mkdirSync,readFileSync,writeFileSync,rmSync,cpSync,mkdtempSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {lstatSync,mkdirSync,readFileSync,writeFileSync,rmSync,cpSync,mkdtempSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {ROOT,digest,treeHash,json,exists,write,run,ff,probe,inside} from './common.mjs';
 import {validate} from './model.mjs';
@@ -15,6 +16,8 @@ import {inputFiles} from './input-files.mjs';
 import {stageBrand} from './channel-fonts.mjs';
 
 import {spawnSync} from 'node:child_process';
+const sha256=data=>createHash('sha256').update(data).digest('hex');
+const jsonHash=value=>sha256(JSON.stringify(value,null,2)+'\n');
 function moduleHash(file,inputs) {
   const seen=new Set();
   function scan(path){
@@ -126,21 +129,67 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
   const packages=json(join(ROOT,'package-lock.json')).packages;
   const families=digest(treeHash(join(ROOT,'assets/fonts')),packages['node_modules/@napi-rs/canvas'].version,packages['node_modules/playwright-core'].version);
   const pictureCore=digest(runtimeSources,families,run('ffmpeg',['-version']).split('\n')[0]);
-  const folder=join(out,e.id,profile), shotCache=join(cache,'shots');mkdirSync(folder,{recursive:true});mkdirSync(shotCache,{recursive:true});
+  const folder=join(out,e.id,profile), shotCache=join(cache,'shots');
+  mkdirSync(out,{recursive:true});
+  for(const path of [join(out,e.id),folder]){
+    mkdirSync(path,{recursive:true});
+    if(!lstatSync(path).isDirectory())throw Error('Expected a local render folder.');
+  }
   const archiveTakes=Boolean(recordings||voiceWorker||e.shots.some(s=>s.actions?.length));
-  const session=voiceSession({cache:join(cache,'voice'),brand,recordings,workerConfig:voiceWorker});
   const tmp=mkdtempSync(join(folder,'.build-'));
+  const scratch=lstatSync(tmp,{bigint:true});
+  const ownsScratch=()=>{
+    const now=lstatSync(tmp,{bigint:true,throwIfNoEntry:false});
+    return now?.isDirectory()&&now.dev===scratch.dev&&now.ino===scratch.ino;
+  };
+  let session;
   try{
     const moduleKeys=new Map();
     if(trackDefinitions){inputs.watchJSON(join(channel,'episodes',e.id+'.json'),e);inputs.watchJSON(join(channel,'brand.json'),brand);}
     const paintedBrand=stageBrand(channel,brand,inputs);
-    const checkInputs=()=>{runtime.check();inputs.check();};
+    const checkInputs=()=>{
+      if(!ownsScratch())throw Error('Render folder changed during preparation.');
+      runtime.check();inputs.check();session.check();
+    };
     const pluginFiles=Object.values(brand.plugins||{}).flatMap(reg=>Object.values(reg));
     const extKey=digest(...pluginFiles.map(f=>moduleHash(inside(channel,f),inputs)));
-    const soundtrack=[], subsAll=[], timeline=[], pictures=[], keys=[], archivedTiming=[];
+    const soundtrack=[], subsAll=[], timeline=[], pictures=[], keys=[], archivedTiming=[], takeHashes={};
     const samplesPerFrame=24000/fps; let total=0;
     const shotsReady=completed=>onProgress?.({phase:'shots',unit:'shots',completed,total:e.shots.length,
       message:completed===e.shots.length?'Shots ready':'Preparing shots and narration'});
+    // Resolve each input once. Delay component imports and painting until
+    // the finished bundle misses, or a later voice needs a new request.
+    const pending=[];
+    async function acquireShots(){
+      for(const {shot,index,renderer,output,frames,cues} of pending){
+        checkpoint?.();
+        const draw=renderer ? null : await loadComponent(channel,brand,shot.component);
+        const onFrames=onProgress && ((completed,total)=>onProgress({
+          phase:'drawing',unit:'frames',completed,total,
+          message:'Drawing shot '+(index+1)+' of '+e.shots.length+' · '+shot.id,
+        }));
+        await ensureShot({output,channel,brand:paintedBrand,e,shot,index,draw,width:canvasWidth,height:canvasHeight,
+          fps,profile,frames,cues,burn,onFrames,checkpoint,plugins:await plugins(channel,brand,shot)},
+        async options=>{
+          if(renderer){
+            onProgress?.({phase:'drawing',message:'Rendering '+shot.id+' with '+renderer.name});
+            options.plate=renderPlate(renderer,options,tmp,plateSize(options));
+          }
+          try { await encodeShot(options); checkInputs(); }
+          finally { if(options.plate)rmSync(options.plate,{force:true}); }
+        });
+        shotsReady(index+1);
+      }
+      pending.length=0;
+    }
+    session=voiceSession({cache:join(cache,'voice'),brand,recordings,workerConfig:voiceWorker,
+      async beforeRequest(){
+        // A broken earlier picture must still stop later billable work.
+        await acquireShots();
+        checkpoint?.();
+        checkInputs();
+      },
+    });
     shotsReady(0);
     for(const [index,original] of e.shots.entries()) {
       checkpoint?.();
@@ -156,12 +205,15 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
         shot.motionStart=Math.max(0,lead+span[edge]+offset);
       }
       if(archiveTakes){
-        const take=join(tmp,'project','takes',e.id,shot.id);
+        const key='project/takes/'+e.id+'/'+shot.id;
+        const take=join(tmp,key),audio=wav(voice.bytes);
         mkdirSync(dirname(take),{recursive:true});
-        writeFileSync(take+'.wav',wav(voice.bytes));
+        writeFileSync(take+'.wav',audio);
         const {bytes,...timing}=voice;
         const sidecar=timing.words || timing.marks ? timing : timing.spans;
         write(take+'.json',sidecar);
+        takeHashes[key+'.wav']=sha256(audio);
+        takeHashes[key+'.json']=jsonHash(sidecar);
         archivedTiming.push(sidecar);
       }
       const leadSamples=Math.round(lead*24000), raw=voice.bytes.length/2;
@@ -199,42 +251,45 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
       const key=digest(pictureCore,componentKey,extKey,assetKey,paintedBrand,e.format,e.shots.length,pictureShot,index,shot.refs.map(k=>e.sources.find(s=>s.id===k).title),width,height,fps,frames,burn?cues:null,mediaKey,...pictureContext);
       const output=join(shotCache,key+'.mp4');
       if(!quiet) process.stderr.write(e.id+'  '+(index+1)+'/'+e.shots.length+'  '+shot.heading+'\n');
-      const draw=renderer ? null : await loadComponent(channel,brand,shot.component);
-      const onFrames=onProgress && ((completed,total)=>onProgress({
-        phase:'drawing',unit:'frames',completed,total,
-        message:'Drawing shot '+(index+1)+' of '+e.shots.length+' · '+shot.id,
-      }));
-      await ensureShot({output,channel,brand:paintedBrand,e,shot,index,draw,width:canvasWidth,height:canvasHeight,
-        fps,profile,frames,cues,burn,onFrames,checkpoint,plugins:await plugins(channel,brand,shot)},
-      async options=>{
-        if(renderer){
-          onProgress?.({phase:'drawing',message:'Rendering '+shot.id+' with '+renderer.name});
-          options.plate=renderPlate(renderer,options,tmp,plateSize(options));
-        }
-        try { await encodeShot(options); checkInputs(); }
-        finally { if(options.plate)rmSync(options.plate,{force:true}); }
-      });
+      pending.push({shot,index,renderer,output,frames,cues});
       const directed = shot.resolvedActions ? {objects:shot.objects ?? {},actions:shot.resolvedActions.map(event => ({
         ...event,filmStartFrame:total+event.startFrame,filmEndFrame:total+event.endFrame
       }))} : {};
       const backend=renderer ? {renderer:renderer.name, rendererVersions:renderer.versions} : {};
       timeline.push({id:shot.id,startFrame:total,frames,...directed,...backend,motionStart:total/fps+(shot.motionStart||0),voiceStart:total/fps+lead,voiceEnd:total/fps+lead+raw/24000,heading:shot.heading,direction:shot.direction,component:shot.component,refs:shot.refs});
       pictures.push(output);keys.push(key);total+=frames;
-      shotsReady(index+1);
     }
     if(e.format==='short' && total/fps>180) throw Error('Portrait short exceeds three minutes: '+e.id);
     const bytes=Buffer.concat(soundtrack), narration=join(tmp,'narration.wav');
-    writeFileSync(narration,wav(bytes));
+    soundtrack.length=0;
     const narrationMode=recordings?'recorded':voiceWorker?'custom worker':'Kokoro';
     const projectHashes=inputs.projectHashes();
     const hash=digest(e,brand,profile,subs,narrationMode,projectHashes,keys,digest(bytes),subsAll,archivedTiming,readFileSync(new URL(import.meta.url))).slice(0,20);
-    const expected={profile,subtitleMode:subs};
+    // A receipt establishes internal consistency. Match the generated files
+    // against this request too, including Studio's compiled episode and palette.
+    const audio=wav(bytes);
+    const timelineFor=revision=>({fps,revision,shots:timeline,captions:subsAll});
+    const packagedHashes={...projectHashes,...takeHashes,
+      'project/brand.json':jsonHash(brand),
+      ['project/episodes/'+e.id+'.json']:jsonHash(e),
+      'narration.wav':sha256(audio),
+    };
+    const expected={profile,subtitleMode:subs,narration:narrationMode,width,height,fps,frames:total,fullDecode:true};
     checkInputs();
     onProgress?.({phase:'checking-cache',message:'Looking for a matching verified render'});
     checkpoint?.();
-    const reusable=await publishBundle({folder,input:hash,expected,checkInputs});
-    checkpoint?.();
+    const publication={folder,input:hash,expected,checkInputs,
+      projectHashes:revision=>({...packagedHashes,'timeline.json':jsonHash(timelineFor(revision))})};
+    const reusable=await publishBundle({...publication,onReuse(){
+      for(const {index} of pending)shotsReady(index+1);
+      checkpoint?.();
+    }});
     if(reusable)return reusable;
+    checkpoint?.();
+    await acquireShots();
+    checkpoint?.();
+    checkInputs();
+    writeFileSync(narration,audio);
     onProgress?.({phase:'assembling',message:'Assembling shots and measuring narration'});
     // All concat paths are generated hex keys; a workspace directory may contain quotes.
     const quote=p=>"'"+p.replaceAll("'","'\\''")+"'";
@@ -263,7 +318,7 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
     write(join(tmp,'direction.md'),'# '+e.title+'\n\n'+timeline.map((s,i)=>'## '+(i+1)+'. '+s.heading+'\n\n'+(s.startFrame/fps).toFixed(2)+' s · '+(s.renderer||s.component)+'\n\n'+s.direction+'\n\nEvidence · '+s.refs.join(', ')).join('\n\n')+'\n');
     const fontCredits=(brand.fonts||[]).map(f=>[f.family,f.credit,f.license&&'License in project/'+f.license].filter(Boolean).join(' · '));
     write(join(tmp,'sources.md'),'# Evidence and credits\n\n'+e.sources.map(s=>'## '+s.title+'\n\n'+s.support+'\n\n'+s.locator+' · [Source]('+s.url+')').join('\n\n')+'\n\n'+e.shots.flatMap(s=>[...(['media','web'].includes(s.component)?[s.params]:[]),...(s.audioAfter?[s.audioAfter]:[])]).map(a=>a.credit+' · '+a.rights).join('\n')+(fontCredits.length?'\n\n## Channel fonts\n\n'+fontCredits.join('\n')+'\n':''));
-    write(join(tmp,'timeline.json'),{fps,revision:hash,shots:timeline,captions:subsAll});
+    write(join(tmp,'timeline.json'),timelineFor(hash));
     write(join(tmp,'qc.json'),{revision:hash,inputDigest:hash,runtimeSources,profile,subtitleMode:subs,editorialStatus:'review-cut',narration:narrationMode,...qc});
     const source=join(tmp,'project');write(join(source,'brand.json'),brand);write(join(source,'episodes',e.id+'.json'),e);
     for(const dir of brand.modules){
@@ -277,6 +332,6 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
     }
     onProgress?.({phase:'verifying',message:'Verifying and saving the render bundle'});
     checkpoint?.();
-    return await publishBundle({folder,input:hash,tmp,expected,checkInputs,projectHashes});
-  }finally{session.close();rmSync(tmp,{recursive:true,force:true});}
+    return await publishBundle({...publication,tmp});
+  }finally{session?.close();if(ownsScratch())rmSync(tmp,{recursive:true,force:true});}
 }

@@ -23,6 +23,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Rendering and delivery
 
+- [Reuse a verified film](docs/registration-performance.md#what-makes-a-render-reusable) even when its cached shots are gone. An unchanged recorded proof can skip drawing and assembly. The first run after this update may assemble a new revision because the renderer changed.
 - [Measure render reuse](docs/registration-performance.md) with the recorded wheel example. Cached shots now require a receipt matching the requested shot and its bytes. Older entries rebuild once on use. Allow room for the new shot and the retained original. Verified output bundles keep their existing format.
 - Render a review cut or master from [saved production inputs](docs/studio.md#render-from-saved-stages). Studio checks the selected source, stage revisions and active cut before registration. Masters can use the video's target dimensions.
 - The [browser queue](docs/studio.md#browser-jobs) runs one render or delivery per project at a time. Track progress, pause, resume, cancel and retry. Drag waiting jobs across priorities in a single operation or use the selector and arrow controls. A server restart can reconnect to the local dispatcher. A lost dispatcher requires a manual retry.

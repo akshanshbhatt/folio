@@ -11,26 +11,45 @@ The [probe](../tools/measure-registration.mjs) runs offline in temporary folders
 
 ## Read the four render results
 
-This run used an Apple M6, Node 26.15.1 and FFmpeg 9.1. The proof has 423 H.264 frames at 720 × 1280 and 30 fps, recorded narration and both burned and sidecar captions. Times are median milliseconds from CLI launch to exit.
+The proof has 423 H.264 frames at 720 × 1280 and 30 fps, recorded narration and both burned and sidecar captions. Each row shows what happened to the single shot and the median time from CLI launch to exit across three trials on an Apple M6 with Node 26.15.1 and FFmpeg 9.1.
 
-| Case | Repaints | Film hits | ms |
-| --- | ---: | ---: | ---: |
-| `empty` | 3 | 0 | 1,248 |
-| `both` | 0 | 3 | 247 |
-| `shotOnly` | 0 | 0 | 873 |
-| `bundleOnly` | 3 | 3 | 610 |
+| Case | Shot | Median |
+| --- | --- | ---: |
+| `empty` | Drawn | 1,254 ms |
+| `both` | Skipped | 248 ms |
+| `shotOnly` | Reused | 896 ms |
+| `bundleOnly` | Skipped | 273 ms |
 
-**An existing film can still cost a repaint.** Folio acquires the shot before looking up the finished bundle. Keep both caches if you expect to rerun a proof. With only the shot, Folio reuses the picture and assembles a new film.
+**An unchanged proof can skip the shot cache entirely.** Rerun the same recorded proof with the original output folder and a fresh cache. Folio checks the current inputs, timing, narration and packaged files against the finished bundle. If they match, the command returns the same revision without drawing a frame or rebuilding a missing shot. With only the shot, Folio reuses the picture and assembles a new film.
 
-Under `renders`, check each case for `repaintedShots`, `reusedShots` and `reusedBundles` across all trials. A film hit means the original movie file was reused. Outside each CLI timer the probe checks both receipts, decodes the movie and compares its digest with the first film. All 12 films here matched. Each timing includes `samplesMs`, `medianMs` and nearest-rank `p95Ms`. With three samples the last figure is just the slowest run. The operating system may keep files in memory.
+Under `renders`, each trial adds one to `repaintedShots`, `reusedShots` or `bypassedShots`. The `both` and `bundleOnly` cases should each report one hit in `reusedBundles` per trial. The probe infers a skip from an untouched film and an unchanged or absent shot. A separate [renderer test](../tests/render-reuse.test.mjs) blocks access to the shot directory on a hit.
+
+Outside each CLI timer the probe checks the bundle and any shot receipt, fully decodes the movie and compares its digest with the first film. All 12 films matched. Each timing includes `samplesMs`, `medianMs` and nearest-rank `p95Ms`. With three samples the last figure is just the slowest run. The operating system may keep files in memory.
+
+### What makes a render reusable
+
+~~~mermaid
+flowchart TD
+    A[Check inputs and cues] --> B{Verified bundle?}
+    B -->|Yes| C[Reuse film]
+    B -->|No| D[Check shots]
+    D --> E[Draw missing shots]
+    E --> F[Assemble and verify]
+~~~
+
+Keep the original sources available. A render needs the effective narration, cues, shot keys, renderer versions, project sources and export settings to look up the correct input digest. The index can point to a repaired revision. Folio checks the file list, checksums, packaged settings, timeline, archived takes, mixed narration and technical report, including the original full decode result. Studio also decodes the film again before registering it. Use trusted local outputs. A receipt alone cannot authenticate a third party's files.
+
+If a bundle is damaged, Folio keeps that revision and publishes a verified repair separately. If files change while the job is paused or checking a result, inspect the current sources and active revision before retrying. The assembly code itself contributes to the input digest, so upgrading can require a first assembly even if the original shots are still reusable.
+
+The example uses a bundled recording. A custom voice worker may charge for an uncached line. Folio finishes earlier shots before sending a new request so a broken picture can stop further spending. In that case some drawing can happen before the bundle lookup. Inspect provider history before retrying interrupted work.
 
 ### Reusing older shots
 
-A decodable red shot can have the same timing and dimensions as the requested blue shot. Folio checks the shot key, byte count and SHA-256 digest in a version 1 `.sha256.json` receipt. A missing, malformed, unkeyed or mismatched receipt requires a fresh encode. Allow room for both copies. Folio retains previous files with a `.damaged-` suffix and a unique ID. Inspect them before removal. Use a fresh cache if you cannot establish ownership. Keep the original sources and verified output bundles intact.
+A decodable red shot can have the same timing and dimensions as the requested blue shot. When a picture is needed for assembly, Folio checks the shot key, byte count and SHA-256 digest in a version 1 `.sha256.json` receipt. A missing, malformed, unkeyed or mismatched receipt requires a fresh encode. Allow room for both copies. Folio retains previous files with a `.damaged-` suffix and a unique ID. Inspect them before removal. Use a fresh cache if you cannot establish ownership. Keep the original sources and verified output bundles intact.
 
 ## Read the registration results
 
-The probe registers the prepared film in a fresh review store after the four renders. It checks the active version, movie digest, revision and a nonempty audio signal. In this example the median `registration.callback` was **2.17 ms** until a scheduled callback could run. The median `registration.wall` was **59.56 ms** until registration finished. Worker startup can increase total time while freeing the host to handle other requests.
+The probe registers the prepared film in a fresh review store after the four renders. It checks the active version, movie digest, revision and a nonempty audio signal. In this example the median `registration.callback` was **3.62 ms** until a scheduled callback could run. The median `registration.wall` was **61.15 ms** until registration finished. Worker startup can increase total time while freeing the host to handle other requests.
 
 ~~~mermaid
 flowchart TD

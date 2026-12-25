@@ -20,7 +20,7 @@ function probe(t, args, {missingTools = false, status = 0} = {}) {
   return result;
 }
 
-test('07-C · measure shot and bundle reuse separately from verified registration', t => {
+test('07-C · distinguish skipped shots from cached shots and repaints on verified renders', t => {
   const result = probe(t, ['--samples','1']);
   assert.equal(result.stderr, '');
   const {samples, media, renders, registration} = JSON.parse(result.stdout);
@@ -34,8 +34,8 @@ test('07-C · measure shot and bundle reuse separately from verified registratio
     assert.equal(measurement.p95Ms, ms);
   }
   const counts = Object.fromEntries(Object.entries(renders).map(([name, row]) =>
-    [name, [row.repaintedShots, row.reusedShots, row.reusedBundles]]));
-  assert.deepEqual(counts, {empty:[1,0,0], both:[0,1,1], shotOnly:[0,1,0], bundleOnly:[1,0,1]});
+    [name, [row.repaintedShots, row.reusedShots, row.bypassedShots, row.reusedBundles]]));
+  assert.deepEqual(counts, {empty:[1,0,0,0], both:[0,0,1,1], shotOnly:[0,1,0,0], bundleOnly:[0,0,1,1]});
 });
 
 test('07-C · bad sample counts and missing tools leave no partial result or workspace', t => {

@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
-import {mkdirSync,readFileSync,renameSync,rmSync} from 'node:fs';
+import {mkdirSync,readFileSync,renameSync,rmSync,statSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {speechSegments} from './cues.mjs';
 import {ROOT,digest,exists,ff,json,safeId} from './common.mjs';
@@ -72,15 +72,31 @@ class Worker {
   }
   close(){this.child.stdin.end();}
 }
-export function voiceSession({cache,recordings,brand,workerConfig}) {
+export function voiceSession({cache,recordings,brand,workerConfig,beforeRequest}) {
   mkdirSync(cache,{recursive:true});
   let worker;
+  // Recordings can live outside the channel. Also remember the absence of a
+  // timing file, since adding one changes the effective narration and cues.
+  const sources=new Map();
+  function signature(file){
+    const s=statSync(file,{bigint:true,throwIfNoEntry:false});
+    return s&&[s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join(':');
+  }
+  function check(){
+    for(const [file,before] of sources){
+      if(signature(file)!==before)throw Error('Narration source changed during render. Check the take and timings.');
+    }
+  }
+  if(workerConfig)sources.set(workerConfig,signature(workerConfig));
   const config=workerConfig ? json(workerConfig) : null;
   if(config && (!Array.isArray(config.command)||!config.command.length||!config.version)) throw Error('Voice config needs command array and version');
   const fingerprint=config ? digest(config.command,config.version,config.identity||null) : digest(readFileSync(join(ROOT,'tools/kokoro_voice.py')),'kokoro-v1-int8');
   async function get(text,spec) {
     const key=digest(fingerprint,text,spec), file=join(cache,key+'.wav');
     if(!exists(file)){
+      if(beforeRequest)await beforeRequest();
+      // Another job may have filled this entry while earlier shots finished.
+      if(exists(file))return pcm(file);
       if(!worker){
         const cmd=config?.command || [join(ROOT,process.platform==='win32'?'.voice/Scripts/python.exe':'.voice/bin/python'),join(ROOT,'tools/kokoro_voice.py')];
         if(!config && !exists(cmd[0])) throw Error('Run python3 tools/setup_voice.py or supply --recordings or --voice-worker.');
@@ -99,12 +115,15 @@ export function voiceSession({cache,recordings,brand,workerConfig}) {
     if(recordings) {
       const base=resolve(recordings,episode.id), input=join(base,shot.id+'.wav');
       if(!exists(input)) throw Error('Missing recorded cue: '+input);
+      const timingFile=join(base,shot.id+'.json');
+      sources.set(input,signature(input));
+      sources.set(timingFile,signature(timingFile));
       const file=join(cache,digest(readFileSync(input),'pcm-24k-mono')+'.wav');
       if(!exists(file)){
         const tmp=join(cache,randomUUID()+'.wav');
         try{ff(['-i',input,'-ac','1','-ar','24000','-c:a','pcm_s16le',tmp]);renameSync(tmp,file);}finally{rmSync(tmp,{force:true});}
       }
-      const audio=pcm(file), timingFile=join(base,shot.id+'.json');
+      const audio=pcm(file);
       if (shot.actions?.length && !exists(timingFile)) throw Error(shot.id + ': supply recorded phrase/word timings or named marks beside the WAV');
       const timing = exists(timingFile) ? json(timingFile) : [{start:0,end:audio.duration,text:shot.voice}];
       const measured = Array.isArray(timing) ? {spans:timing} : timing;
@@ -133,5 +152,5 @@ export function voiceSession({cache,recordings,brand,workerConfig}) {
     }
     return {bytes:Buffer.concat(buffers),spans,...(shot.actions?.length ? {words} : {})};
   }
-  return {cue,close:()=>worker?.close()};
+  return {cue,check,close:()=>worker?.close()};
 }
