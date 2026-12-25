@@ -16,11 +16,19 @@ import {
   rmSync, statSync, writeFileSync, renameSync,
 } from 'node:fs';
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
-import {createCanvas, FillType, loadImage, Path2D} from '@napi-rs/canvas';
+import {createRequire} from 'node:module';
 import {json, write, probe, ff, exists, inside, safeId} from './common.mjs';
 import {withLock} from './integrity.mjs';
 
 const execAsync = promisify(execFile);
+const require = createRequire(import.meta.url);
+
+// Geometry validation is synchronous. Keep the native binding off text-only
+// paths, including Studio context for projects with existing review rounds.
+function reviewCanvas() {
+  try { return require('@napi-rs/canvas'); }
+  catch { throw new ReviewError('Review capture needs @napi-rs/canvas. Check the local installation.', 503); }
+}
 
 const PROJECT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/;
 const VERSION_ID_RE = /^v\d+[a-zA-Z0-9._-]*$/;
@@ -164,6 +172,7 @@ export function extractFrameJpg(videoPath, tSec, outPath, info = null) {
 }
 
 function annotationPath(shape, width, height) {
+  const {Path2D, FillType} = reviewCanvas();
   const path = new Path2D();
   shape.points.forEach(([x, y], i) => {
     if (i === 0) path.moveTo(x * width, y * height);
@@ -246,6 +255,7 @@ function paintShapesOnCtx(ctx, shapes, w, h, badge = '') {
 }
 
 export async function renderAnnotatedFrame(rawJpg, shapes, outJpg, badge = '') {
+  const {createCanvas, loadImage} = reviewCanvas();
   const img = await loadImage(rawJpg);
   const c = createCanvas(img.width, img.height);
   const ctx = c.getContext('2d');
@@ -256,6 +266,7 @@ export async function renderAnnotatedFrame(rawJpg, shapes, outJpg, badge = '') {
 }
 
 export async function renderMotionStrip(videoPath, tStart, tEnd, outJpg, count = 5, info = probeVideo(videoPath)) {
+  const {createCanvas, loadImage} = reviewCanvas();
   const first = frameAtTime(info, tStart);
   // The out point is exclusive. A strip ending at a cut must not include
   // the next shot. Repeat frames on selections shorter than five frames.
@@ -1035,6 +1046,8 @@ export class ReviewStore {
       mapping.audio_cues = payload.audio_cues;
     }
 
+    // A missing native library must not leave an empty draft round behind.
+    if (scope === 'frame' || scope === 'range') reviewCanvas();
     const editing = payload.comment_id != null;
     const {rd, rp} = editing || payload.round_id != null
       ? this._readRound(rdir, payload.round_id)

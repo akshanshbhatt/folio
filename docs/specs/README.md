@@ -45,3 +45,7 @@ For future work, follow the [development process](../development/README.md). Lin
 The [Script pilot](https://github.com/akshanshbhatt/folio/pull/13) implements the guarded edit in [proposal 09](09-agent-operations.md). See the [Workshop walkthrough](../studio-operations.md), [CLI tests](../../tests/studio-operations.test.mjs), [agent input checks](../../tests/studio-agent-inputs.test.mjs) and [concurrent saves](../../tests/studio-operation-races.test.mjs).
 
 The read-only portion of 09-A covers [listing videos, targets and revisions](../studio-traversal.md) and [reviewing shared consumers](../studio-consumer-review.md). See the [CLI checks](../../tests/studio-traversal.test.mjs), [permission checks](../../tests/studio-traversal-scope.test.mjs) and [review limits](../../tests/studio-consumer-review.test.mjs). Wider assignment reads and delegated approval remain proposals.
+
+## CLI startup
+
+The maintainer selected 07-A from [the performance proposal](https://github.com/akshanshbhatt/folio/pull/10). Start with the [fresh Script read](../studio.md#read-a-script-from-a-fresh-process). The [startup tests](../../tests/studio-performance-cli.test.mjs) check what the command loads. The [recorded channel](../../tests/channel-brand.test.mjs) and [cut import](../../tests/studio-cuts.test.mjs) tests cover the media commands. Later decisions about workers, playback and desktop packaging remain open.

@@ -94,9 +94,17 @@ test('a recorded channel replays with its bundled font, and replacing the face c
   const firstPoster=readFileSync(join(first,'poster.png'));
   const background=execFileSync('ffmpeg',['-v','error','-i','pipe:0','-vf','format=rgb24,crop=1:1:0:0','-frames:v','1','-f','rawvideo','pipe:1'],{input:firstPoster});
   assert.ok([216,202,235].every((value,i)=>Math.abs(value-background[i])<=6),'rendered poster uses the channel paper color');
-  // A separate Node process has an empty native font registry and picture cache.
-  const replay=cli(['render',episode.id,'--channel',project,'--recordings',join(project,'takes'),
-    '--out',join(dir,'replay-out'),'--cache',join(dir,'replay-cache'),'--quiet']);
+  // 07-A · Exercise each CLI route in a fresh process with the same recorded channel.
+  assert.equal(cli(['list','--channel',project]),'short specimen A specimen');
+  assert.equal(cli(['validate',episode.id,'--channel',project]),'Validated 1 episode(s)');
+  const options=['--channel',project,'--recordings',join(project,'takes'),
+    '--out',join(dir,'replay-out'),'--cache',join(dir,'replay-cache'),'--quiet'];
+  const replay=cli(['render',episode.id,...options]);
+  assert.equal(cli(['batch',...options]),replay);
+  const verified=JSON.parse(cli(['verify',replay]));
+  assert.equal(verified.revision,inspectBundle(replay).revision);
+  assert.equal(verified.fullDecode,true);
+  assert.equal(verified.codec,'h264');
   assert.deepEqual(readFileSync(join(replay,'poster.png')),firstPoster);
   assert.equal(pictureHash(replay), originalPicture);
   assert.deepEqual(readdirSync(join(dir,'replay-cache','shots')).filter(f=>f.endsWith('.mp4')),keys);

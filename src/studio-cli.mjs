@@ -2,10 +2,7 @@ import {parseArgs} from 'node:util';
 import {readFileSync} from 'node:fs';
 import {json} from './common.mjs';
 import {changeStudio, getStudio, initStudio, openStudio, readVideo, studioContext} from './studio.mjs';
-import {registerStudioCut} from './studio-cuts.mjs';
 import {channelChoices} from './scene-renderers.mjs';
-import {startStudioServer} from './studio-server.mjs';
-import {openBrowser} from './review-cli.mjs';
 
 const help = `folio studio init DIR [--title NAME] [--agent NAME] [--voice PROVIDER] [--brief TEXT] [--compute TEXT]
 folio studio demo NEW_DIR [--format hd|short] [--renderers]
@@ -134,13 +131,15 @@ async function execute(argv) {
     return print(compareRevisions(root, videoId, o.target, number(o.from,'from'), o.to == null ? undefined : number(o.to,'to')));
   }
   if (action === 'serve') {
+    const {startStudioServer} = await import('./studio-server.mjs');
+    const opener = o.open ? await import('./review-cli.mjs') : null;
     const {url, server, remote} = await startStudioServer(root, Number(o.port ?? 8766), o);
     if (values.json) print({url,root,...(remote.enabled ? {remote:remote.url} : {})});
     else {
       console.log('Folio Studio ' + url + '\nProject ' + root);
       if (remote.enabled) console.log('Tailscale ' + remote.url + '\nGet a pairing code from Remote access in local Studio.');
     }
-    if (o.open) openBrowser(url);
+    opener?.openBrowser(url);
     await new Promise(done => {
       const stop = () => server.close(() => done());
       process.once('SIGINT', stop);
@@ -201,6 +200,7 @@ async function execute(argv) {
     return print(await deliverStudio(root, videoId, o));
   }
   if (action === 'register') {
+    const {registerStudioCut} = await import('./studio-cuts.mjs');
     const {project_id, version} = await registerStudioCut(root, video, o);
     return print({project_id, version});
   }
