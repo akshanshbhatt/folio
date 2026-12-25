@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {closeSync,linkSync,lstatSync,openSync,readFileSync,realpathSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {dirname,isAbsolute,join,relative,resolve,sep,win32} from 'node:path';
 import {parseArgs} from 'node:util';
-import {safeId} from './common.mjs';
+import {duplicateJsonKey, safeId} from './common.mjs';
 import {validateBinding} from './series.mjs';
 import {executeWorkflow} from './workflow.mjs';
 
@@ -21,19 +21,8 @@ function fields(value, keys, label) {
 function parseJSON(source, label) {
   let value;
   try { value = JSON.parse(source); } catch (error) { throw Error('Invalid JSON in ' + label + ': ' + error.message); }
-  // JSON.parse silently accepts repeated keys. Scan the already-valid JSON so
-  // an earlier binding or owner cannot disappear during review.
-  const stack = [], tokens = /"(?:\\.|[^"\\])*"\s*:|"(?:\\.|[^"\\])*"|[{}\[\]]/g;
-  for (const [token] of source.matchAll(tokens)) {
-    if (token === '{' || token === '[') stack.push(token === '{' ? new Set() : null);
-    else if (token === '}' || token === ']') stack.pop();
-    else if (token.endsWith(':')) {
-      const key = JSON.parse(token.slice(0,-1));
-      const keys = stack.at(-1);
-      need(!keys.has(key), 'Duplicate key in ' + label + ': ' + key);
-      keys.add(key);
-    }
-  }
+  const key = duplicateJsonKey(source);
+  need(key === undefined, 'Duplicate key in ' + label + ': ' + key);
   return value;
 }
 const readJSON = file => parseJSON(readFileSync(file,'utf8'),file);
