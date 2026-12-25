@@ -9,6 +9,10 @@ Link the proposal and name the outcome, affected users and exclusions. Identify 
 - Main alternative and tradeoff
 - Dependencies, data boundaries and rollback
 
+## Failure modes
+
+Link the failure cases from your change by ID. Use `docs/development/failure-modes.md` for the review. What can be lost, repeated, exposed or left incomplete? Which risks still need a decision, who owns them and what limits the impact?
+
 ## Verification
 
 List the example, acceptance IDs and planned documentation. Separate checks already run on the proposal from future product tests. Report diagram previews, links, fixture checks and any limitations.

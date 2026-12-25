@@ -10,6 +10,10 @@ Link the proposal and its exact commit. Record acceptance or explicit maintainer
 - Full suite results, skip reasons and untested environments
 - Human review evidence where needed
 
+## Failure and recovery evidence
+
+Use `docs/development/failure-modes.md`. List the cases exercised and the state left after interruption or retry. Identify new or untested risks, containment and follow-up owner. For a low-risk change, give the relevant check and why it suffices.
+
 ## Compatibility and rollout
 
 Describe impact on existing projects, privacy and permissions, migration, rollback and any changed assumptions. Link the user-facing documentation and any amendment to the proposal.

@@ -24,6 +24,12 @@ Use one specification PR for each independently decidable feature, contract chan
 
 A focused bug fix restoring documented behavior can start with a reproducer and a failing regression test in the fix PR. A typo or broken link needs a preview or link check. Escalate to a specification when the correction changes behavior, ownership or compatibility. Respect explicit requests for read-only work or a different Git workflow.
 
+### Review failure modes throughout the change
+
+Use the [failure review guide](failure-modes.md) for both development work and production features. Start with the effects a user would notice. Include failures in setup, migration, cleanup and rollback. Distinguish safe recovery that a test has demonstrated from an open question. A successful retry alone cannot prove that it avoided a duplicate side effect.
+
+For each material risk, carry the same acceptance ID from the proposal into the test, recovery instructions and PR. If a risk has no fix yet, record its trigger, exposure, containment, owner and next check. Revisit the list when the implementation reveals a new dependency or failure window. A small correction can record the check in the PR itself.
+
 ### 1. Propose the decision
 
 Check the working tree, tracking branch, related proposals and actual owning code. Preserve unrelated changes. Copy the [specification template](spec-template.md) into `docs/specs/NN-short-name.md` for a product proposal. Check both the [index](../specs/README.md) and open proposals before choosing the next available number. A proposal about development itself belongs under `docs/development/` and can use a descriptive name.

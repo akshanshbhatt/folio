@@ -52,6 +52,16 @@ Describe inputs, output shape, versioning, identifiers, units and invariants wit
 
 List permission and data boundaries. State what remains local, what leaves the process and who can authorize it. Cover invalid inputs, concurrency, resource limits, cancellation, partial failure and recovery. Explain how an operator diagnoses a problem without exposing private data.
 
+## Failure modes and recovery
+
+Follow the [failure review guide](../development/failure-modes.md). Trace each material failure from its trigger through the last confirmed effect to recovery. Include the worst plausible consequence and how to recognize it. Add rows where a retry changes the risk. Replace this illustrative row.
+
+| ID and trigger | What must remain true | Detection and recovery | Evidence and remaining risk |
+| --- | --- | --- | --- |
+| NN-C · Reply lost after a save | Only one revision exists | Show unknown outcome. Check the saved operation before retrying. | Restart test planned. Maintainer must decide how long the operation record survives. |
+
+Link each row to its acceptance case. Name who owns any unhandled risk and when to revisit it. A change without a meaningful new failure mode can say why.
+
 ## Acceptance and delivery
 
 Map one stable ID to each observable behavior. Separate human judgment from automated assertions. Name the planned test location and any optional tools.
@@ -60,6 +70,7 @@ Map one stable ID to each observable behavior. Separate human judgment from auto
 | --- | --- | --- | --- |
 | NN-A | Save an edit against the current version | One new revision, prior version readable | Editing walkthrough |
 | NN-B | Repeat with a stale base | Conflict, preserved draft and no write | Conflict recovery |
+| NN-C | Lose the reply after a save and retry | Reopen the same revision with no second write | Interrupted saves |
 
 Order the implementation slices by dependency. For each, name the first guide change, the failing test to write, the smallest useful change and how to replay the example. Specify the rollout, old project behavior, migration and rollback. Record actual results only after running the checks.
 
