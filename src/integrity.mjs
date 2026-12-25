@@ -80,9 +80,11 @@ function checkProject(hashes,projectHashes,revision){
   }
 }
 export function sealBundle(bundle,projectHashes={}){
-  const q=json(join(bundle,'qc.json')),files=paths(bundle);required(bundle,q,files);
+  const files=paths(bundle),check=watchBundleFiles(bundle,files,false);
+  const q=json(join(bundle,'qc.json'));required(bundle,q,files);
   const hashes=Object.fromEntries(files.map(f=>[f,stamp(join(bundle,f))]));
   checkProject(hashes,projectHashes,q.revision);
+  check();
   write(join(bundle,'receipt.json'),{version:1,revision:q.revision,algorithm:'sha256',files:hashes});
 }
 const entry=path=>lstatSync(path,{throwIfNoEntry:false});
@@ -96,9 +98,10 @@ function metadata(file){
 function checkExpected(q,expected){
   for(const [k,v] of Object.entries(expected))if(q[k]!==v)throw Error('Wrong bundle '+k);
 }
-function watchBundleFiles(bundle,files){
+function watchBundleFiles(bundle,files,receipt=true){
   const watched=watchOutputFiles('bundle verification');
-  for(const file of ['receipt.json',...files])watched.add(join(bundle,file));
+  if(receipt)watched.add(join(bundle,'receipt.json'));
+  for(const file of files)watched.add(join(bundle,file));
   return ()=>{
     if(!entry(bundle)?.isDirectory()||paths(bundle).length!==files.length)throw Error('Bundle file inventory changed');
     watched.check();
@@ -169,7 +172,7 @@ function releaseLockFile(path,original,contents) {
 }
 // Use an atomic hard link to a fully written token. A second lock elects one
 // reaper if an owner dies. A different host's active lock is always respected.
-export async function withLock(lock,task,{signal,deadline=Date.now()+30*60*1000}={}) {
+export async function withLock(lock,task,{signal,deadline=Date.now()+30*60*1000,checkpoint}={}) {
   signal?.throwIfAborted();
   mkdirSync(dirname(lock),{recursive:true});
   const owner={host:hostname(),pid:process.pid,id:randomUUID()}, token=lock+'.claim-'+owner.id;
@@ -194,10 +197,13 @@ export async function withLock(lock,task,{signal,deadline=Date.now()+30*60*1000}
       if(typeof previous?.host!=='string'||typeof previous.id!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(previous.id)||
           !Number.isSafeInteger(previous.pid)||previous.pid<=0)throw Error('Invalid writer lock. Inspect it before retrying.');
       if(previous.host===owner.host&&!alive(previous.pid)){
-        await withLock(lock+'.reap-'+previous.id,()=>releaseLockFile(lock,identity,record),{signal,deadline});
+        await withLock(lock+'.reap-'+previous.id,()=>releaseLockFile(lock,identity,record),{signal,deadline,checkpoint});
+        checkpoint?.();
         continue;
       }
       await wait(Math.min(150, deadline-Date.now()),undefined,{signal});
+      // A paused job must not own the lock while it waits to be resumed.
+      checkpoint?.();
     }
     return await task();
   }finally{
@@ -205,7 +211,7 @@ export async function withLock(lock,task,{signal,deadline=Date.now()+30*60*1000}
     finally{releaseLockFile(token,original,contents);}
   }
 }
-export async function publishBundle({folder,input,tmp,expected,checkInputs=()=>{},projectHashes={},onReuse}) {
+export async function publishBundle({folder,input,tmp,expected,checkInputs=()=>{},projectHashes={},onReuse,checkpoint}) {
   if(!revisionId(input))throw Error('Expected a render input digest.');
   const index=join(folder,'.by-input'),byInput=join(index,input+'.json'),latest=join(folder,'latest.json');
   function checkDestinations(){
@@ -258,7 +264,7 @@ export async function publishBundle({folder,input,tmp,expected,checkInputs=()=>{
     write(byInput,pointer);
     write(latest,pointer);
     return result.file;
-  });
+  },{checkpoint});
 }
 function shotFile(path) {
   const info=lstatSync(path,{bigint:true,throwIfNoEntry:false});
@@ -270,6 +276,12 @@ function shotFile(path) {
 // contain no shot key, so repaint once and keep the original for inspection.
 export async function ensureShot(options,encode) {
   const target=options.output,receipt=target+'.sha256.json',key=basename(target,'.mp4');
+  function pin(){
+    const files=watchOutputFiles('shot assembly');
+    files.add(target);
+    files.add(receipt);
+    return files.check;
+  }
   function entries(){
     const folder=lstatSync(dirname(target),{throwIfNoEntry:false});
     if(folder&&!folder.isDirectory())throw Error('Expected a directory for the shot cache.');
@@ -279,19 +291,24 @@ export async function ensureShot(options,encode) {
     const {movie,record}=entries();
     if(!movie?.size||!record?.size||record.size>4096)return false;
     try{
+      const check=pin();
       const source=readFileSync(receipt,'utf8');
       const r=JSON.parse(source);
       if(duplicateJsonKey(source)!==undefined)return false;
-      return r?.version===1&&r.key===key&&r.bytes===Number(movie.size)&&r.sha256===stamp(target).sha256;
+      if(r?.version!==1||r.key!==key||r.bytes!==Number(movie.size)||r.sha256!==stamp(target).sha256)return false;
+      check();
+      return check;
     }catch(error){
       if(error instanceof SyntaxError||error.code==='ENOENT')return false;
       throw error;
     }
   }
-  if(intact())return;
+  const hit=intact();
+  if(hit)return hit;
   shotFile(target+'.lock');
-  await withLock(target+'.lock',async ()=>{
-    if(intact())return;
+  return withLock(target+'.lock',async ()=>{
+    const hit=intact();
+    if(hit)return hit;
     const folder=dirname(target);
     const original=lstatSync(folder,{bigint:true});
     const ownsFolder=()=>{
@@ -314,6 +331,7 @@ export async function ensureShot(options,encode) {
       if(record)linkSync(receipt,receipt+'.damaged-'+id);
       renameSync(fresh,target);
       write(receipt,next);
+      return pin();
     }finally{if(ownsFolder())rmSync(fresh,{force:true});}
-  });
+  },{checkpoint:options.checkpoint});
 }

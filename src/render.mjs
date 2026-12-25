@@ -1,7 +1,8 @@
 import {resolveActions,measuredSentences} from './cues.mjs';
 import {createHash} from 'node:crypto';
-import {lstatSync,mkdirSync,readFileSync,writeFileSync,rmSync,cpSync,mkdtempSync} from 'node:fs';
+import {lstatSync,mkdirSync,readFileSync,realpathSync,writeFileSync,rmSync,cpSync,mkdtempSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {ROOT,digest,treeHash,json,exists,write,run,ff,probe,inside} from './common.mjs';
 import {validate} from './model.mjs';
 import {voiceSession,wav,pcm,phrases} from './speech.mjs';
@@ -12,18 +13,39 @@ import {plugins} from './extensions.mjs';
 import {encodeShot,plateSize} from './video.mjs';
 import {pictureSource,renderPlate} from './scene-renderers.mjs';
 import {ensureShot,publishBundle} from './integrity.mjs';
+import {watchOutputFiles} from './export-files.mjs';
 import {inputFiles} from './input-files.mjs';
 import {stageBrand} from './channel-fonts.mjs';
 
 import {spawnSync} from 'node:child_process';
 const sha256=data=>createHash('sha256').update(data).digest('hex');
 const jsonHash=value=>sha256(JSON.stringify(value,null,2)+'\n');
-function moduleHash(file,inputs) {
+// A versioned entry URL can refresh the component itself. Relative imports
+// and plug-ins keep their original URLs in Node's process-wide module cache.
+const loadedSources=new Map();
+function pinModules(sources){
+  for(const [file,hash] of sources){
+    const path=realpathSync(file);
+    if(loadedSources.has(path)&&loadedSources.get(path)!==hash)
+      throw Error('Drawing module changed after import. Restart the render process: '+file);
+    loadedSources.set(path,hash);
+  }
+}
+async function plannedDraw(component,id){
+  pinModules(component.sources);
+  const url=pathToFileURL(component.file);
+  url.searchParams.set('folio',component.key);
+  const {default:draw}=await import(url);
+  if(typeof draw!=='function')throw Error('Component must export a draw function: '+id);
+  return draw;
+}
+function moduleHash(file,inputs,sources) {
   const seen=new Set();
   function scan(path){
     if(seen.has(path)) return '';
     seen.add(path);
     const contents=inputs.text(path);
+    if(sources)sources.set(path,sha256(contents));
     const imports=[...contents.matchAll(/(?:from\s+|import\s*\(?\s*)['"](\.[^'"]+)['"]/g)];
     return digest(contents,...imports.map(m=>scan(resolve(dirname(path),m[1]))));
   }
@@ -67,7 +89,7 @@ export function verifyMovie(file,expected,checkpoint) {
   if(!Number.isFinite(m.integratedLUFS)||!Number.isFinite(m.truePeakDBTP)||m.truePeakDBTP>maxTruePeak||Math.abs(m.integratedLUFS-targetIntegrated)>allowedLoudnessError)throw new EncodedAudioLevelError(m);
   return {...expected,seconds:Number(video.duration),audioSeconds:Number(audio.duration),codec:video.codec_name,...m,fullDecode:true};
 }
-function masterMovie({movie,picture,narration,levels,title,expected,onProgress,checkpoint}) {
+function masterMovie({movie,picture,narration,levels,title,expected,onProgress,checkpoint,outputs,checkAssembly}) {
   const {frames,fps}=expected;
   let attenuation=0,ceiling=-2;
   const corrections=[];
@@ -79,13 +101,17 @@ function masterMovie({movie,picture,narration,levels,title,expected,onProgress,c
       (attenuation?',volume=-'+attenuation+'dB':'');
     onProgress?.({phase:'encoding',message:corrections.length?'Correcting audio peaks':'Combining picture and sound'});
     checkpoint?.();
+    checkAssembly();
     ff([...picture,'-i',narration,'-map','0:v','-map','1:a','-c:v','copy','-af',filter,'-ar','48000','-c:a','aac','-b:a','160k','-metadata','title='+title,'-movflags','+faststart',movie]);
+    outputs.add(movie);
     onProgress?.({phase:'verifying',message:'Checking the encoded film and audio levels'});
     try {
+      outputs.check();
       const qc=verifyMovie(movie,expected,checkpoint);
       if(corrections.length)qc.audioRemaster=corrections;
       return qc;
     }catch(error) {
+      outputs.check();
       if(!(error instanceof EncodedAudioLevelError)||corrections.length>=2)throw error;
       const {truePeakDBTP,integratedLUFS}=error.levels;
       if(!Number.isFinite(truePeakDBTP)||truePeakDBTP<=maxTruePeak||!Number.isFinite(integratedLUFS)||
@@ -140,35 +166,54 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
   const scratch=lstatSync(tmp,{bigint:true});
   const ownsScratch=()=>{
     const now=lstatSync(tmp,{bigint:true,throwIfNoEntry:false});
-    return now?.isDirectory()&&now.dev===scratch.dev&&now.ino===scratch.ino;
+    return now?.isDirectory()&&now.dev===scratch.dev&&now.ino===scratch.ino&&now.birthtimeNs===scratch.birthtimeNs;
   };
+  const checkScratch=()=>{
+    if(!ownsScratch())throw Error('Render folder changed during preparation.');
+  };
+  // Studio can park the worker at any progress update or checkpoint.
+  const guard=callback=>callback && (value=>{callback(value);checkScratch();});
+  checkpoint=guard(checkpoint);
+  onProgress=guard(onProgress);
   let session;
   try{
-    const moduleKeys=new Map();
+    const modules=new Map(),outputs=watchOutputFiles('render verification');
+    const componentFile=id=>brand.modules.map(dir=>inside(channel,join(dir,id+'.mjs'))).find(exists);
     if(trackDefinitions){inputs.watchJSON(join(channel,'episodes',e.id+'.json'),e);inputs.watchJSON(join(channel,'brand.json'),brand);}
     const paintedBrand=stageBrand(channel,brand,inputs);
     const checkInputs=()=>{
-      if(!ownsScratch())throw Error('Render folder changed during preparation.');
-      runtime.check();inputs.check();session.check();
+      checkScratch();
+      for(const [id,{file}] of modules){
+        if(componentFile(id)!==file)throw Error('Component selection changed during render: '+id);
+      }
+      runtime.check();inputs.check();session.check();outputs.check();
     };
     const pluginFiles=Object.values(brand.plugins||{}).flatMap(reg=>Object.values(reg));
-    const extKey=digest(...pluginFiles.map(f=>moduleHash(inside(channel,f),inputs)));
+    const pluginSources=new Map();
+    const extKey=digest(...pluginFiles.map(f=>moduleHash(inside(channel,f),inputs,pluginSources)));
     const soundtrack=[], subsAll=[], timeline=[], pictures=[], keys=[], archivedTiming=[], takeHashes={};
     const samplesPerFrame=24000/fps; let total=0;
     const shotsReady=completed=>onProgress?.({phase:'shots',unit:'shots',completed,total:e.shots.length,
       message:completed===e.shots.length?'Shots ready':'Preparing shots and narration'});
     // Resolve each input once. Delay component imports and painting until
     // the finished bundle misses, or a later voice needs a new request.
-    const pending=[];
+    const pending=[],shotChecks=[];
     async function acquireShots(){
+      if(!pending.length)return;
+      checkInputs();
+      pinModules(pluginSources);
       for(const {shot,index,renderer,output,frames,cues} of pending){
         checkpoint?.();
-        const draw=renderer ? null : await loadComponent(channel,brand,shot.component);
+        const component=modules.get(shot.component);
+        if(!renderer&&component&&componentFile(shot.component)!==component.file)
+          throw Error('Component selection changed during render: '+shot.component);
+        const draw=renderer ? null : component ? await plannedDraw(component,shot.component)
+          : await loadComponent(channel,brand,shot.component);
         const onFrames=onProgress && ((completed,total)=>onProgress({
           phase:'drawing',unit:'frames',completed,total,
           message:'Drawing shot '+(index+1)+' of '+e.shots.length+' · '+shot.id,
         }));
-        await ensureShot({output,channel,brand:paintedBrand,e,shot,index,draw,width:canvasWidth,height:canvasHeight,
+        const checkShot=await ensureShot({output,channel,brand:paintedBrand,e,shot,index,draw,width:canvasWidth,height:canvasHeight,
           fps,profile,frames,cues,burn,onFrames,checkpoint,plugins:await plugins(channel,brand,shot)},
         async options=>{
           if(renderer){
@@ -176,8 +221,9 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
             options.plate=renderPlate(renderer,options,tmp,plateSize(options));
           }
           try { await encodeShot(options); checkInputs(); }
-          finally { if(options.plate)rmSync(options.plate,{force:true}); }
+          finally { if(options.plate&&ownsScratch())rmSync(options.plate,{force:true}); }
         });
+        shotChecks.push(checkShot);
         shotsReady(index+1);
       }
       pending.length=0;
@@ -197,6 +243,7 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
       delete shot.resolvedActions;
       const voice=await session.cue(e,shot), lead=shot.lead??.12, hold=shot.hold??.45;
       checkpoint?.();
+      checkScratch();
       if(shot.motionAt){
         const {sentence,edge='start',offset=0}=shot.motionAt;
         const span=measuredSentences(shot,voice,phrases(shot.voice))[sentence-1];
@@ -234,11 +281,13 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
       const renderer=pictureSource(shot,channel,inputs);
       const external=['media','web'].includes(shot.component);
       const mediaKey=external?inputs.digestFiles([inside(channel,shot.params.file)]):'';
-      if(!external&&shot.component&&!moduleKeys.has(shot.component)) {
-        const file=brand.modules.map(dir=>inside(channel,join(dir,shot.component+'.mjs'))).find(exists);
-        moduleKeys.set(shot.component,moduleHash(file,inputs));
+      if(!external&&shot.component&&!modules.has(shot.component)) {
+        const file=componentFile(shot.component),sources=new Map();
+        const key=moduleHash(file,inputs,sources);
+        sources.delete(file);
+        modules.set(shot.component,{file,key,sources});
       }
-      const componentKey=renderer ? renderer.key : external?shot.component:moduleKeys.get(shot.component);
+      const componentKey=renderer ? renderer.key : external?shot.component:modules.get(shot.component).key;
       const assetKey=inputs.digestFiles((shot.params?.dependencies||[]).map(f=>inside(channel,f)));
       // The selected source and its settings are in componentKey. An explicit
       // return to Folio can reuse a picture first rendered using the default.
@@ -278,7 +327,7 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
     checkInputs();
     onProgress?.({phase:'checking-cache',message:'Looking for a matching verified render'});
     checkpoint?.();
-    const publication={folder,input:hash,expected,checkInputs,
+    const publication={folder,input:hash,expected,checkInputs,checkpoint,
       projectHashes:revision=>({...packagedHashes,'timeline.json':jsonHash(timelineFor(revision))})};
     const reusable=await publishBundle({...publication,onReuse(){
       for(const {index} of pending)shotsReady(index+1);
@@ -290,13 +339,21 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
     checkpoint?.();
     checkInputs();
     writeFileSync(narration,audio);
+    const assembly=watchOutputFiles('film assembly');
+    assembly.add(narration);
+    const checkAssembly=()=>{
+      assembly.check();
+      for(const check of shotChecks)check();
+    };
     onProgress?.({phase:'assembling',message:'Assembling shots and measuring narration'});
     // All concat paths are generated hex keys; a workspace directory may contain quotes.
     const quote=p=>"'"+p.replaceAll("'","'\\''")+"'";
     const list=join(tmp,'shots.ffconcat');
     write(list,'ffconcat version 1.0\n'+pictures.map(p=>'file '+quote(p)).join('\n')+'\n');
+    assembly.add(list);
     const levels=measure(narration);
     checkpoint?.();
+    checkAssembly();
     if(!Number.isFinite(levels.integratedLUFS)) throw Error('Narration is silent');
     const movie=join(tmp,'film.mp4');
     let picture=['-f','concat','-safe','0','-i',list];
@@ -306,12 +363,15 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
       // review cuts keep the original stream-copy path.
       const filter=`scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,format=yuv444p,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p`;
       ff([...picture,'-an','-filter_threads','2','-vf',filter,'-c:v','libx264','-preset','ultrafast','-crf','15','-threads','4',fitted]);
+      assembly.add(fitted);
       picture=['-i',fitted];
     }
-    const qc=masterMovie({movie,picture,narration,levels,title:e.title,expected:{width,height,fps,frames:total},onProgress,checkpoint});
+    const qc=masterMovie({movie,picture,narration,levels,title:e.title,expected:{width,height,fps,frames:total},onProgress,checkpoint,outputs,checkAssembly});
+    checkAssembly();
     if(exists(fitted))rmSync(fitted);
     rmSync(list);
     onProgress?.({phase:'packaging',message:'Saving the poster, timeline and project files'});
+    outputs.check();
     ff(['-ss',String(Math.min(1,total/fps/2)),'-i',movie,'-frames:v','1',join(tmp,'poster.png')]);
     if(side) {write(join(tmp,'captions.srt'),subtitleText(subsAll));write(join(tmp,'captions.vtt'),subtitleText(subsAll,true));}
     write(join(tmp,'script.md'),'# '+e.title+'\n\n'+e.shots.map(s=>s.voice).join('\n\n')+'\n');

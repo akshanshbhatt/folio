@@ -15,10 +15,10 @@ The proof has 423 H.264 frames at 720 × 1280 and 30 fps, recorded narration and
 
 | Case | Shot | Median |
 | --- | --- | ---: |
-| `empty` | Drawn | 1,254 ms |
-| `both` | Skipped | 248 ms |
-| `shotOnly` | Reused | 896 ms |
-| `bundleOnly` | Skipped | 273 ms |
+| `empty` | Drawn | 1,236 ms |
+| `both` | Skipped | 247 ms |
+| `shotOnly` | Reused | 888 ms |
+| `bundleOnly` | Skipped | 250 ms |
 
 **An unchanged proof can skip the shot cache entirely.** Rerun the same recorded proof with the original output folder and a fresh cache. Folio checks the current inputs, timing, narration and packaged files against the finished bundle. If they match, the command returns the same revision without drawing a frame or rebuilding a missing shot. With only the shot, Folio reuses the picture and assembles a new film.
 
@@ -41,6 +41,10 @@ Keep the original sources available. A render needs the effective narration, cue
 
 If a bundle is damaged, Folio keeps that revision and publishes a verified repair separately. If files change while the job is paused or checking a result, inspect the current sources and active revision before retrying. The assembly code itself contributes to the input digest, so upgrading can require a first assembly even if the original shots are still reusable.
 
+For example, if a second editor adds an override that changes which component wins while a proof waits, stop and confirm the module order in `brand.json`. A changed selection, a replaced shot during assembly or a changed film after decoding must stop publication. Keep the last good cut. Check the source and any moved folders before retrying with a fresh cache. Cancelling while waiting for a publisher leaves the previous pointers in place.
+
+Keep drawing code stable for the duration of a batch. Folio can reload a changed component between renders. Node keeps plug-ins and their relative imports in memory. If Folio detects a change to a loaded helper or plug-in, restart the command in a fresh process before drawing with the new code.
+
 The example uses a bundled recording. A custom voice worker may charge for an uncached line. Folio finishes earlier shots before sending a new request so a broken picture can stop further spending. In that case some drawing can happen before the bundle lookup. Inspect provider history before retrying interrupted work.
 
 ### Reusing older shots
@@ -49,7 +53,7 @@ A decodable red shot can have the same timing and dimensions as the requested bl
 
 ## Read the registration results
 
-The probe registers the prepared film in a fresh review store after the four renders. It checks the active version, movie digest, revision and a nonempty audio signal. In this example the median `registration.callback` was **3.62 ms** until a scheduled callback could run. The median `registration.wall` was **61.15 ms** until registration finished. Worker startup can increase total time while freeing the host to handle other requests.
+The probe registers the prepared film in a fresh review store after the four renders. It checks the active version, movie digest, revision and a nonempty audio signal. In this example the median `registration.callback` was **3.12 ms** until a scheduled callback could run. The median `registration.wall` was **60.62 ms** until registration finished. Worker startup can increase total time while freeing the host to handle other requests.
 
 ~~~mermaid
 flowchart TD

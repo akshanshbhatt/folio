@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs, {existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {syncBuiltinESMExports} from 'node:module';
 import {join, dirname, sep} from 'node:path';
-import {tmpdir} from 'node:os';
-import {ROOT, json, write, treeHash} from '../src/common.mjs';
+import {hostname, tmpdir} from 'node:os';
+import {ROOT, ff, json, write, treeHash} from '../src/common.mjs';
 import {inspectBundle, sealBundle} from '../src/integrity.mjs';
 import {render, verifyMovie} from '../src/render.mjs';
 import {wav} from '../src/speech.mjs';
@@ -36,8 +36,107 @@ function setup(t) {
     return render({channel,e,brand,out,cache,recordings,trackDefinitions:true,quiet:true,subs:'both',
       onProgress:event=>events.push(event), ...settings});
   };
-  return {dir,out,cache,component,tone,audio,timing,events,build,shots:join(cache,'shots')};
+  return {dir,out,cache,channel,brand,component,tone,audio,timing,events,build,shots:join(cache,'shots'),
+    folder:join(out,e.id,'review')};
 }
+
+for(const warm of [false,true])test('07-C · a new component override stops a '+(warm?'hit':'miss')+' before reuse or painting',async t=>{
+  const {brand,channel,build,folder,shots}=setup(t);
+  brand.modules.unshift('overrides');
+  mkdirSync(join(channel,'overrides'));
+  write(join(channel,'brand.json'),brand);
+  if(warm)await build();
+  rmSync(shots,{recursive:true,force:true});
+  const latest=join(folder,'latest.json');
+  write(latest,{revision:'previous'});
+  await assert.rejects(build({onProgress:({phase})=>{
+    if(phase==='checking-cache')write(join(channel,'overrides/lamp.mjs'),'throw Error("Unexpected import")');
+  }}),/component.*changed/i);
+  assert.equal(json(latest).revision,'previous');
+  assert.ok(!existsSync(shots));
+});
+
+test('07-C · editing a component between renders in one process changes the actual picture',async t=>{
+  const {build,component}=setup(t);
+  const first=await build();
+  write(component,'export default c=>{c.fillStyle="red";c.fillRect(80,200,720,500)}');
+  const next=await build();
+  assert.notEqual(next,first);
+  assert.notDeepEqual(readFileSync(join(next,'film.mp4')),readFileSync(join(first,'film.mp4')));
+  assert.equal(await build(),next);
+});
+
+test('07-C · an imported helper cannot paint an older picture under its new key in the same process',async t=>{
+  const {build,component,folder}=setup(t);
+  const helper=join(dirname(component),'helper.mjs');
+  write(helper,'export const x=10');
+  write(component,"import {x} from './helper.mjs'; export default c=>c.fillRect(x,120,90,90)");
+  const first=await build(),before=treeHash(folder);
+  write(helper,'export const x=920');
+  await assert.rejects(build(),/module.*changed.*restart/i);
+  assert.equal(treeHash(folder),before);
+  inspectBundle(first);
+});
+
+for(const stage of ['assembling','encoding','packaging','saving'])test('07-C · a picture replaced during '+stage+' cannot become a verified cut',async t=>{
+  const {build,folder,shots}=setup(t);
+  let changed=false;
+  await assert.rejects(build({onProgress:({phase,message})=>{
+    if(stage==='saving'?!message.includes('saving the render bundle'):phase!==stage)return;
+    changed=true;
+    if(stage==='assembling'){
+      const shot=join(shots,readdirSync(shots).find(file=>file.endsWith('.mp4')));
+      ff(['-f','lavfi','-i','color=red:s=720x1280:r=30:d=1','-c:v','libx264',shot]);
+    }else{
+      const tmp=join(folder,readdirSync(folder).find(name=>name.startsWith('.build-')));
+      if(stage==='encoding'){
+        const list=join(tmp,'shots.ffconcat');
+        writeFileSync(list,readFileSync(list,'utf8')+'# changed while paused\n');
+      }else writeFileSync(join(tmp,'film.mp4'),'changed after decode');
+    }
+  }}),/changed/i);
+  assert.ok(changed);
+  assert.deepEqual(readdirSync(folder),[]);
+});
+
+test('07-D · cancelling while waiting for another publisher cannot advance either pointer',async t=>{
+  const {build,folder}=setup(t);
+  const {inputDigest}=inspectBundle(await build());
+  const latest=join(folder,'latest.json'),index=join(folder,'.by-input',inputDigest+'.json');
+  const lock=join(folder,'.publish.lock');
+  for(const file of [latest,index])write(file,{revision:'previous'});
+  let cancelled=false;
+  await assert.rejects(build({
+    onProgress({unit,completed}){
+      if(unit!=='shots'||completed!==1)return;
+      write(lock,{host:hostname(),pid:process.pid,id:'active'});
+      setImmediate(()=>{cancelled=true;rmSync(lock);});
+    },
+    checkpoint(){
+      assert.ok(!existsSync(lock)||json(lock).id==='active');
+      if(cancelled)throw Error('Cancelled');
+    },
+  }),/cancelled/i);
+  assert.ok(cancelled);
+  for(const file of [latest,index])assert.equal(json(file).revision,'previous');
+  assert.ok(!readdirSync(folder).some(f=>f.startsWith('.publish.lock')));
+});
+
+test('07-D · replacing scratch while paused preserves the new owner’s files',async t=>{
+  const {build,folder,dir}=setup(t);
+  let replacement;
+  await assert.rejects(build({onProgress:({phase})=>{
+    if(phase!=='packaging')return;
+    const tmp=join(folder,readdirSync(folder).find(name=>name.startsWith('.build-')));
+    const moved=join(dir,'moved');
+    fs.renameSync(tmp,moved);
+    fs.cpSync(moved,tmp,{recursive:true});
+    replacement=join(tmp,'script.md');
+    write(replacement,'another job');
+  }}),/folder changed/i);
+  assert.equal(readFileSync(replacement,'utf8'),'another job');
+  assert.ok(!existsSync(join(folder,'latest.json')));
+});
 
 test('07-C · a warm verified film needs no read of a cached picture or its receipt',async t=>{
   const {build,shots}=setup(t);
