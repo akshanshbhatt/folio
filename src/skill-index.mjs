@@ -1,0 +1,141 @@
+import {stages} from './studio.mjs';
+import {isSkillId} from './skill-files.mjs';
+
+// Combine a skill's own guide declarations with its prerequisites, or the
+// declarations of an entire selection when resolving an assignment.
+export function toolOptions(selected, inherited = []) {
+  const choices = new Map();
+  for (const group of [...selected.map(s => Object.entries(s.toolGuides)), ...inherited]) {
+    for (const [capability, guides] of group) {
+      const prior = choices.get(capability);
+      choices.set(capability, prior ? prior.filter(id => guides.includes(id)) : guides.toSorted());
+    }
+  }
+  return new Map([...choices.keys()].sort().map(key => [key,choices.get(key)]));
+}
+
+export function toolBlocker(capability, options, available, guide) {
+  const issue = (code, action, choices = options) =>
+    ({code, action, capability, options:[...choices], ...(guide === undefined ? {} : {guide})});
+  if (!options.length) return issue('TOOL_CONFLICT', 'Select skills with a common guide for '+capability+'.');
+  if (guide !== undefined && !options.includes(guide)) {
+    return issue('TOOL_CONFLICT', 'Choose a compatible guide for '+capability+' from '+options.join(', ')+'.');
+  }
+  const candidates = guide === undefined ? options : [guide];
+  const ready = candidates.filter(id => available.has(id));
+  if (!ready.length) return issue('TOOL_UNAVAILABLE', 'Verify availability of '+candidates.join(' or ')+' for '+capability+'.');
+  if (ready.length > 1) return issue('TOOL_CHOICE_REQUIRED', 'Choose a guide for '+capability+' from '+ready.join(', ')+'.',ready);
+  return null;
+}
+
+function fail(code, message) {
+  throw Object.assign(new Error(message), {code});
+}
+
+// Visit each skill once, keeping the active path for cycle diagnostics. A
+// shared prerequisite contributes its effective choices to every parent.
+function indexTools(skills, ids) {
+  const tools = new Map(), active = new Set();
+  for (const root of ids) {
+    const pending = [root];
+    while (pending.length) {
+      const id = pending.at(-1);
+      if (tools.has(id)) { pending.pop(); continue; }
+      const skill = skills.get(id);
+      if (active.has(id)) {
+        tools.set(id, toolOptions([skill],skill.requires.map(child => tools.get(child))));
+        active.delete(id);
+        pending.pop();
+        continue;
+      }
+      active.add(id);
+      for (const child of skill.requires.toSorted().reverse()) {
+        if (active.has(child)) {
+          const path = [...active,child];
+          fail('REQUIRED_CYCLE', 'Break the required cycle '+path.slice(path.indexOf(child)).join(' -> ')+'.');
+        }
+        pending.push(child);
+      }
+    }
+  }
+  return tools;
+}
+
+export function createSkillIndex({skills,guides}, {available = [], looks} = {}) {
+  const ids = [...skills.keys()].sort(), ready = new Set(available);
+  const parents = new Map(ids.map(id => [id,[]]));
+  const reference = id => isSkillId(id) ? ' '+id : '';
+  function requireSkill(id, source) {
+    if (!skills.has(id)) fail('UNKNOWN_SKILL', 'Unknown skill'+reference(id)+'. Check '+source+'.');
+  }
+  function requireTool(id, source) {
+    if (!guides.has(id)) fail('UNKNOWN_TOOL', 'Unknown tool guide'+reference(id)+'. Check '+source+'.');
+  }
+  function requireStage(id, source) {
+    if (!stages.some(s => s.id === id)) fail('UNKNOWN_STAGE', 'Unknown Studio stage'+reference(id)+'. Check '+source+'.');
+  }
+  for (const id of ids) {
+    const skill = skills.get(id);
+    for (const stage of skill.stages) requireStage(stage,id);
+    for (const key of ['requires','suggests','related']) {
+      for (const link of skill[key]) requireSkill(link,id+'.'+key);
+    }
+    for (const dep of skill.requires) {
+      for (const stage of skill.stages) {
+        if (!skills.get(dep).stages.includes(stage)) {
+          fail('INCOMPATIBLE_STAGE', id+' requires '+dep+' to support '+stage+'. Check the declared stages.');
+        }
+      }
+      parents.get(dep).push(id);
+    }
+    for (const guide of Object.values(skill.toolGuides).flat()) requireTool(guide,id+'.toolGuides');
+  }
+  for (const guide of ready) requireTool(guide,'the host inventory');
+  for (const [look, roots] of Object.entries(looks ?? {})) {
+    for (const id of roots) requireSkill(id,'look '+look);
+  }
+  const tools = indexTools(skills,ids);
+
+  function list({stage,tool,look} = {}) {
+    if (stage !== undefined) requireStage(stage,'the stage filter');
+    if (tool !== undefined) requireTool(tool,'the tool filter');
+    let members;
+    if (look !== undefined) {
+      if (!looks) fail('MISSING_LOOK_CATALOG', 'Supply a host look catalog or omit the look filter.');
+      if (!Object.hasOwn(looks,look)) fail('UNKNOWN_LOOK', 'Choose a look from the host catalog.');
+      members = new Set(looks[look]);
+      for (const id of members) for (const dep of skills.get(id).requires) members.add(dep);
+    }
+    const rows = [];
+    for (const id of ids) {
+      const {version,description,stages} = skills.get(id);
+      if ((members && !members.has(id)) || (stage && !stages.includes(stage))) continue;
+      const choices = tools.get(id);
+      if (tool && ![...choices.values()].some(options => options.includes(tool))) continue;
+      const blockers = [];
+      for (const [capability, options] of choices) {
+        const blocker = toolBlocker(capability,options,ready,options.includes(tool) ? tool : undefined);
+        if (blocker) blockers.push(blocker);
+      }
+      rows.push({id,version,description,stages:[...stages],blockers});
+    }
+    return rows;
+  }
+
+  function show(id) {
+    requireSkill(id,'the selected ID');
+    // Breadth first, with parents already in ASCII order, gives one stable
+    // shortest path per consumer even when a diamond has many routes.
+    const paths = new Map([[id,[id]]]);
+    for (const [node,path] of paths) {
+      for (const parent of parents.get(node)) if (!paths.has(parent)) paths.set(parent,[parent,...path]);
+    }
+    paths.delete(id);
+    const requiredBy = [...paths.keys()].sort().map(id => ({id,path:paths.get(id)}));
+    const {schemaVersion,version,description,digest,stages,inputs,outputs,requires,suggests,related,toolGuides} = skills.get(id);
+    const metadata = structuredClone({schemaVersion,id,version,description,digest,stages,inputs,outputs,
+      requires,suggests,related,toolGuides});
+    return {...metadata,requiredBy};
+  }
+  return {list,show};
+}
