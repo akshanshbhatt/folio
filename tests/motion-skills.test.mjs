@@ -50,8 +50,12 @@ test('both standalone ZIPs include only the shipped files, MIT and OFL notices w
     writeFileSync(join(skill,'references','notes.md'),'private notes');
     writeFileSync(join(skill,'LICENSE'),'not the root license');
   }
+  mkdirSync(join(root,'skills','private-skill'));
+  writeFileSync(join(root,'skills','private-skill','SKILL.md'),'local instructions');
+  writeFileSync(join(root,'skills','registry.json'),'{"schemaVersion":1,"skills":["private-skill"],"guides":[]}');
   const second = pack();
   assert.equal(second.status,0,second.stderr);
+  assert.deepEqual(readdirSync(out).sort(), Object.keys(skills).map(id=>id+'.zip').sort());
   for (const [name,files] of Object.entries(skills)) {
     const path = join(out,name+'.zip');
     assert.deepEqual(readFileSync(path),original.get(name));

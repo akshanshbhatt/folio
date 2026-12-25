@@ -6,6 +6,21 @@ import {execFileSync} from 'node:child_process';
 
 export const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 export const json = file => JSON.parse(readFileSync(file, 'utf8'));
+export function duplicateJsonKey(source) {
+  // JSON.parse silently accepts repeated keys. Scan the already-valid JSON so
+  // an earlier binding or owner cannot disappear during review.
+  const stack = [], tokens = /"(?:\\.|[^"\\])*"\s*:|"(?:\\.|[^"\\])*"|[{}\[\]]/g;
+  for (const [token] of source.matchAll(tokens)) {
+    if (token === '{' || token === '[') stack.push(token === '{' ? new Set() : null);
+    else if (token === '}' || token === ']') stack.pop();
+    else if (token.endsWith(':')) {
+      const key = JSON.parse(token.slice(0,-1));
+      const keys = stack.at(-1);
+      if (keys.has(key)) return key;
+      keys.add(key);
+    }
+  }
+}
 export const digest = (...values) => {
   const hash = createHash('sha256');
   for (const value of values) {

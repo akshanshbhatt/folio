@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "available": ["folio-native"],
+  "looks": {"technical-drawing": ["folio-label-placement"]}
+}
