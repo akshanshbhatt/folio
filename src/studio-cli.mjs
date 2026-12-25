@@ -21,7 +21,7 @@ folio studio edit-video DIR VIDEO --base N [--title NAME] [video settings]
 folio studio performance DIR VIDEO --base N [--standout yes|no] [--tags 'tag one, tag two'] [--note TEXT]
   Use performance.revision from context, or 0 for the first mark. Clear tags or notes with --tags '' or --note ''.
 folio studio context DIR VIDEO [--target script|scene/ID] [--agent NAME] [--channel DIR [--episode ID]]
-folio studio ops --help   Read, preview and apply one reviewed Script text change.
+folio studio ops --help   List videos, stages, scenes, dependencies and revisions. Preview and apply a Script edit.
 folio studio renderer DIR VIDEO --target scene/ID --base N --use folio|remotion|hyperframes|blender [--channel DIR [--episode ID]]
 folio studio compare DIR VIDEO --target KEY --from N [--to N]
 folio studio save DIR VIDEO --target KEY --base N [--if-assignment DIGEST] (--file TEXT_FILE | --outputs JSON_FILE | --workflow PATH --stage ID --role ROLE) [--status draft|requested|working|failed|ready] [--summary TEXT] [--agent NAME]

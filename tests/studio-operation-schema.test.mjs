@@ -25,17 +25,19 @@ function rejects(fn, code = 'INVALID_REQUEST') {
   });
 }
 
-test('09-A · discovery describes only the closed local Script contract', () => {
+test('09-A · discovery describes closed Script and traversal contracts', () => {
   const contract = describeOperations();
   assert.equal(contract.version, 1);
-  assert.deepEqual(contract.operations, ['read','plan','apply']);
-  assert.deepEqual(contract.limits, {packetBytes:131072, textUnits:12000, comments:5});
+  assert.deepEqual(contract.operations, ['read','plan','apply','list']);
+  assert.deepEqual(contract.limits, {packetBytes:131072, textUnits:12000, comments:5, defaultRows:20, maxRows:50});
   function closed(schema) {
+    for (const branch of schema.oneOf ?? []) closed(branch);
+    for (const field of Object.values(schema.properties ?? {})) closed(field);
     if (schema.type === 'array') closed(schema.items);
     if (schema.type !== 'object') return;
     assert.equal(schema.additionalProperties, false);
-    assert.deepEqual(schema.required, Object.keys(schema.properties));
-    for (const field of Object.values(schema.properties)) closed(field);
+    const optional = schema.properties.operation?.const === 'list' ? ['limit','cursor'] : [];
+    assert.deepEqual(schema.required, Object.keys(schema.properties).filter(key => !optional.includes(key)));
   }
   for (const op of contract.operations) {
     assert.equal(contract.requests[op].properties.operation.const, op);
@@ -44,17 +46,83 @@ test('09-A · discovery describes only the closed local Script contract', () => 
       closed(schema);
     }
   }
+  const {limit, cursor} = contract.requests.list.properties;
+  assert.deepEqual([limit.minimum, limit.default, limit.maximum], [1,20,50]);
+  assert.equal(cursor.type, 'string');
   closed(contract.error);
   for (const code of ['INVALID_REQUEST','UNSUPPORTED_VERSION','STALE_TARGET','STALE_INPUT','CONTEXT_LIMIT',
-    'BUSY','ID_REUSED','UNAVAILABLE','CANCELLED','UNKNOWN_RESULT']) {
+    'BUSY','ID_REUSED','UNAVAILABLE','CANCELLED','UNKNOWN_RESULT','STALE_CURSOR']) {
     const error = new OperationError(code);
     assert.ok(error.message);
     const wire = JSON.parse(JSON.stringify(error));
     assert.deepEqual(wire,{version:1, code, field:'request', action:error.message});
     validatePacket('error', wire);
   }
-  for (const field of ['history','script']) assert.equal(new OperationError('UNAVAILABLE',field).field, field);
+  for (const field of ['history','script','cursor','parent','limit','kind','scope']) {
+    assert.equal(new OperationError('UNAVAILABLE',field).field, field);
+  }
   assert.equal(new OperationError('INVALID_REQUEST','private-value').field, 'request');
+});
+
+const project = {kind:'project'}, gears = {kind:'video', id:'gears'};
+const axle = {kind:'target', video:'gears', target:'scene/axle'};
+const cursor = 'a'.repeat(64);
+const listing = (parent, kind, options) => ({version:1, operation:'list', parent, kind, ...options});
+
+test('09-A · one exact parent and relation per list request with optional paging', () => {
+  for (const [parent,kinds] of [[project,['video']], [gears,['target']], [axle,['input','consumer','revision']]]) {
+    for (const kind of ['video','target','input','consumer','revision','recursive']) {
+      const req = listing(parent,kind);
+      if (kinds.includes(kind)) assert.equal(validatePacket('request',req),req);
+      else rejects(() => validatePacket('request',req));
+    }
+  }
+  const req = listing({...axle,target:'script'},'consumer',{limit:50,cursor});
+  validatePacket('request', req);
+  validatePacket('request', listing({...axle,target:'scene/'+'x'.repeat(80)},'input',{limit:1}));
+  for (const target of ['unknown','projects','scene/','scene/projects','scene/scene/axle','scene/../x',
+    'scene/*','scene/AXLE','scene/'+'x'.repeat(81)]) {
+    rejects(() => validatePacket('request',{...req,parent:{...axle,target}}));
+  }
+  rejects(() => validatePacket('request',listing({...project,id:'x'},'video')));
+  rejects(() => validatePacket('request',listing({...gears,id:'../x'},'target')));
+  for (const parent of [{...axle,video:'projects'},{...axle,path:'x'},null]) {
+    rejects(() => validatePacket('request',{...req,parent}));
+  }
+  for (const limit of [0,51,1.5,'1',null,undefined]) rejects(() => validatePacket('request',{...req,limit}));
+  for (const bad of [null,'',cursor.toUpperCase(),cursor+'a',42]) rejects(() => validatePacket('request',{...req,cursor:bad}));
+  const inherited = Object.assign(Object.create({limit:0}),listing(project,'video'));
+  rejects(() => validatePacket('request',inherited));
+  const hidden = Object.defineProperty(listing(project,'video'),'cursor',{value:null});
+  rejects(() => validatePacket('request',hidden));
+  rejects(() => validatePacket('request',{...req,scope:'private-value'}));
+  rejects(() => validatePacket('request',{...req,version:2}), 'UNSUPPORTED_VERSION');
+});
+
+test('09-A · each listing returns only typed metadata, safe labels and allowed next steps', () => {
+  const next = ['inputs','consumers','revisions'];
+  const stage = {kind:'stage',id:'idea',label:'Topic',revision:0,next};
+  const scene = {kind:'scene',id:'scene/axle',label:'scene/axle',revision:1,next};
+  const video = {...gears,label:'gears',revision:1,next:['targets']};
+  const revision = {kind:'revision',id:'v12',label:'v12',revision:12,next:[]};
+  const page = (parent,kind,...items) => ({version:1, parent, kind, parentRevision:1, items, nextCursor:null});
+  validatePacket('list',page(project,'video',video));
+  validatePacket('list',page(gears,'target',stage,scene));
+  validatePacket('list',{...page(axle,'consumer',stage),parentRevision:0,nextCursor:cursor});
+  validatePacket('list',page(axle,'revision',revision));
+  validatePacket('list',page(axle,'input'));
+  for (const item of [video,revision,{...stage,label:'Script'},{...scene,label:'scene/wheel'},{...stage,next:['apply']},
+    {...scene,id:'script'},{...stage,revision:-1},{...stage,text:'private-value'}]) {
+    rejects(() => validatePacket('list',page(axle,'input',item)));
+  }
+  for (const item of [{...revision,revision:1},{...revision,id:'v0',label:'v0',revision:0},{...revision,next}]) {
+    rejects(() => validatePacket('list',page(axle,'revision',item)));
+  }
+  rejects(() => validatePacket('list',page(project,'video',{...video,label:'private-value'})));
+  rejects(() => validatePacket('list',page(gears,'consumer',scene)));
+  for (const patch of [{nextCursor:''},{items:Array(51).fill(scene)},{parentRevision:-1},{title:'private-value'}]) {
+    rejects(() => validatePacket('list',{...page(gears,'target'),...patch}));
+  }
 });
 
 test('09-A · request and result fields are required, typed and closed through nested arrays', () => {

@@ -1,6 +1,6 @@
 # 09 · Let an agent revise one draft safely
 
-**In progress.** The maintainer chose the stale Script pilot first, followed by read-only traversal. These slices use existing local revisions and share the retry contract with proposal 08. They can ship independently of 07 and 08. Wider edits and delegated approval require separate decisions.
+**In progress.** The [stale Script pilot](https://github.com/akshanshbhatt/folio/pull/13) has merged. The active slice is [read-only traversal](../studio-traversal.md) under 09-A. These slices use existing local revisions and share the retry contract with proposal 08. They can ship independently of 07 and 08. Wider edits and delegated approval require separate decisions.
 
 ## Business case
 
@@ -119,7 +119,7 @@ Share the assignment checks and revision writer between the CLI and the existing
 
 For full Script handoffs, pass the reviewed `assignment.digest` with `--if-assignment` and the original base. A base-only save refuses a stale Script but cannot identify changes to an unguarded first assignment or to the brief alone. A manual browser edit checks the base and direct input versions. These distinctions matter when choosing how to assign work.
 
-`describe` lists allowed operations, limits and versioned JSON Schemas for requests, results and errors. Require explicit fields and close objects using [JSON Schema object constraints](https://json-schema.org/understanding-json-schema/reference/object). Reject unknown versions, extra fields, duplicate keys and invalid UTF-8. Breaking changes require a new version. The CLI sends version 1 by default. The proposed traversal request below lists the first ten targets for Gears.
+`describe` lists allowed operations, limits and versioned JSON Schemas for requests, results and errors. Require explicit fields and close objects using [JSON Schema object constraints](https://json-schema.org/understanding-json-schema/reference/object). Reject unknown versions, extra fields, duplicate keys and invalid UTF-8. Breaking changes require a new version. The CLI sends version 1 by default. The traversal request below lists the first ten targets for Gears.
 
 ~~~json
 {
@@ -187,7 +187,7 @@ flowchart TD
   A --> M
 ~~~
 
-In Workshop the scene plan, a single shot and Audio all feed Assembly. Follow the arrows one hop at a time to review the effect of a script change. Other consumers such as Thumbnail are outside this example.
+In Workshop the scene plan, a single shot and Audio all feed Assembly. Follow the arrows one hop at a time to review the effect of a script change. Other consumers such as Thumbnail are outside this example. The [JavaScript walkthrough](../studio-consumer-review.md) reports the branches still to check.
 
 ## Failure modes and recovery
 
@@ -197,6 +197,8 @@ Report a stable code, safe field and next action. Return version numbers only fo
 | --- | --- |
 | 09-A · Invalid request or version | `INVALID_REQUEST` or `UNSUPPORTED_VERSION`. Caller corrects against `describe`. No write. |
 | 09-A · Continuation invalidated | `STALE_CURSOR`. Discard accumulated pages for this query and restart. Never continue by guessing an offset. |
+| 09-A · Damaged or misplaced revision | `UNAVAILABLE`. Check the local video, target and version against retained records before proceeding. |
+| 09-A · Incomplete review | Stop at the row or hop budget. Report pending targets. Start again with a larger budget if needed. |
 | 09-B · Hidden or oversized context | `UNAVAILABLE` or `CONTEXT_LIMIT`. Owner reviews manually. |
 | 09-C, 09-D · Concurrent edit | `STALE_TARGET` or `STALE_INPUT`. No append. Editor retains wording and rereads. |
 | 09-E · Busy lock or lost reply | After a three-second lock timeout (`BUSY`) or an uncertain result (`UNKNOWN_RESULT`), host retries the same local plan once the lock clears. Never repeat provider work. |
@@ -219,10 +221,12 @@ Write the guide example first for each slice, then add a failing case in `tests/
 | 09-F | Alter approved text, reuse an ID with different intent or revoke access before retry. Refuse each without disclosing prior work. | Permissions |
 | 09-G | Interrupt either side of publication and discard the index. Recover zero or one draft from authoritative files. | Recovery |
 
-The first implementation combines scoped Script reads, preview and guarded apply. Next implement the read-only portion of 09-A. Revisit wider assignments and opt-in Studio integration after those pilots. Replay each slice, compare CLI and Studio results and run the full suite. Document the legacy CLI limitation. Accept older revisions without inventing receipts. Reconcile pending requests before disabling new operations to roll back.
+The first implementation combines scoped Script reads, preview and guarded apply. The next slice covers [one-page queries](../../tests/studio-traversal.test.mjs), [access and consistency](../../tests/studio-traversal-scope.test.mjs) and [shared consumers](../../tests/studio-consumer-review.test.mjs). It lists historical revision numbers only. Revisit wider assignments and opt-in Studio integration after those pilots. Replay each slice, compare CLI and Studio results and run the full suite. Document the legacy CLI limitation. Accept older revisions without inventing receipts. Reconcile pending requests before disabling new operations to roll back.
 
 ## Decision record
 
 The maintainer selected [the Script pilot](https://github.com/akshanshbhatt/folio/pull/13) and then one-hop traversal. The Workshop replay refused an obsolete preview and kept Script v1 tied to Story v1. Applying the reviewed replacement twice produced one draft at v2. The scoped read was 339 bytes versus 3,688 for formatted full context in that fixture. These sizes include differences in JSON formatting.
+
+In the [traversal replay](../studio-traversal.md), the first Script consumer page was 351 bytes including its newline. Assembly appeared once in the partial review with three reasons. The project tree hash stayed unchanged. The CLI rebuilds and compares visible metadata on each request. Page size bounds the response, while scan cost still grows with the listing and its history.
 
 The maintainer should review disclosure, inconsistent listings and scan cost before authorizing larger workspaces or delegated clients. The operator must check retained history after a power loss or manual folder changes. Keep manual approval for each plan. No provider access or new write permission follows from discovery.

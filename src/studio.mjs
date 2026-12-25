@@ -12,19 +12,8 @@ import {localPath, realFile, replaceJson} from './project-file.mjs';
 import {ReviewConflict, ReviewError, ReviewStore} from './review-engine.mjs';
 import {checkScriptPlan, scriptDigest, storyAvailable, verifyScriptPlan} from './studio-script.mjs';
 import {OperationError} from './studio-operation-schema.mjs';
-
-export const stages = [
-  ['idea', 'Topic', [], 'What question will draw the audience in? What will they learn?'],
-  ['story', 'Story', ['idea'], 'Outline the opening, turning points and payoff. Link evidence for factual claims.'],
-  ['script', 'Script', ['story'], 'Write the narration, dialogue and timing cues.'],
-  ['visuals', 'Visual ideas', ['script'], 'Sketch the framing. Describe what moves and why.'],
-  ['scenes', 'Scenes', ['visuals'], 'Plan the shot order. Add individual scenes to record their direction and recipes.'],
-  ['audio', 'Audio', ['script'], 'Plan the voice, music, effects, transcript and cue timing.'],
-  ['assembly', 'Assembly', ['scenes', 'audio'], 'Stitch the shots and sound. Check sync, transitions and captions.'],
-  ['review', 'Final review', ['assembly'], 'Record editorial decisions here. Use Review Desk for frame-specific requests.'],
-  ['thumbnail', 'Thumbnail', ['visuals'], 'Describe the key image, title treatment and alternatives.'],
-  ['release', 'Release', ['review', 'thumbnail'], 'Review the delivery checklist and prepare the publishing copy.'],
-].map(([id, label, needs, guide]) => ({id, label, needs, guide}));
+import {stages} from './studio-stages.mjs';
+export {stages};
 export const formats = {unset: null, hd: [1920, 1080], uhd: [3840, 2160], short: [1080, 1920], custom: null};
 export const statuses = ['draft', 'requested', 'working', 'failed', 'ready'];
 const need = (ok, message) => { if (!ok) throw new ReviewError(message); };
@@ -183,12 +172,23 @@ function readRevision(folder, version) {
 export function revision(root, videoId, target, version) {
   return readRevision(targetFolder(videoFolder(root, videoId), target), version);
 }
-function allTargets(dir) {
-  const keys = stages.map(s => s.id);
+export function studioTargets(dir, visible = () => true) {
+  const keys = stages.map(s => s.id).filter(visible);
   for (const entry of readdirSync(local(dir, 'scenes'), {withFileTypes:true}).sort((a,b) => a.name.localeCompare(b.name))) {
-    if (entry.isDirectory() && safeId(entry.name)) keys.push('scene/' + id(entry.name));
+    if (entry.isDirectory() && safeId(entry.name) && visible('scene/' + entry.name)) keys.push('scene/' + id(entry.name));
   }
   return keys;
+}
+// A listing needs the revision numbers, never the text or discussion. Check
+// the actual directory and file slots before advertising a saved version.
+export function studioVersions(dir, target) {
+  const folder = targetFolder(dir, target);
+  const numbers = versions(folder);
+  for (const [index, version] of numbers.entries()) {
+    need(version === index + 1, 'Check the retained revision history.');
+    accessSync(local(folder, revisionFile(version), false), constants.R_OK);
+  }
+  return numbers;
 }
 function records(dir, keys) {
   return Object.fromEntries(keys.map(target => {
@@ -201,13 +201,17 @@ function records(dir, keys) {
     }];
   }));
 }
-function inputsFor(target, items) {
+export function studioDependencies(target, targets) {
   const needs = target.startsWith('scene/') ? ['visuals'] : [...stages.find(s => s.id === target).needs];
-  if (target === 'assembly') needs.push(...Object.keys(items).filter(key => key.startsWith('scene/')));
+  if (target === 'assembly') needs.push(...targets.filter(key => key.startsWith('scene/')));
+  return needs;
+}
+function inputsFor(target, items) {
+  const needs = studioDependencies(target, target === 'assembly' ? Object.keys(items) : []);
   return Object.fromEntries(needs.map(key => [key, items[key]?.current?.version || 0]));
 }
 export function studioItems(dir) {
-  return itemsFor(dir, allTargets(dir));
+  return itemsFor(dir, studioTargets(dir));
 }
 function itemsFor(dir, keys) {
   const items = records(dir, keys);
@@ -240,10 +244,14 @@ export function studioCutIndex(root, video) {
   const data = json(file);
   return data.project_id === video ? data : null;
 }
+export function studioVideoIds(root) {
+  return readdirSync(local(root, 'videos'), {withFileTypes:true})
+    .filter(e => e.isDirectory() && safeId(e.name)).map(e => e.name);
+}
+
 export function getStudio(folder) {
   const {root, project} = openStudio(folder);
-  const videos = readdirSync(join(root, 'videos'), {withFileTypes:true}).filter(e => e.isDirectory() && safeId(e.name))
-    .map(e => readVideo(root, e.name)).sort((a, b) => a.title.localeCompare(b.title));
+  const videos = studioVideoIds(root).map(id => readVideo(root, id)).sort((a, b) => a.title.localeCompare(b.title));
   const cuts = {}, performance = {};
   for (const v of videos) {
     const data = studioCutIndex(root,v.id);
@@ -316,11 +324,15 @@ function saveRevision(dir, project, video, op, {items = studioItems(dir), operat
 // Local operator pilot. Bind approvals to the actual project and video
 // directories, never to a model-supplied path or a display name.
 function scriptBinding(dir) {
+  return studioBinding(dirname(dirname(dir)), dir);
+}
+
+export function studioBinding(root, dir) {
   function identity(path) {
     const {dev, ino, birthtimeNs} = lstatSync(path, {bigint:true});
     return digest(String(dev), String(ino), String(birthtimeNs));
   }
-  return {projectId:identity(dirname(dirname(dir))), videoId:identity(dir),
+  return {projectId:identity(root), videoId:dir ? identity(dir) : null,
     actorId:digest('local', process.getuid?.() ?? userInfo().username)};
 }
 

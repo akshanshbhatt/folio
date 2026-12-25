@@ -293,6 +293,8 @@ Each revision is a new JSON file. For example, the following script record depen
 
 The optional output fields are `config` and, for visual ideas, `board`. The board stores normalized pen strokes. An input of zero means that work had no saved revision yet. Studio writes new files exclusively, serializes project edits and rejects a mismatched base. Project settings, schedules and discussions are mutable. Files are ordinary local files, so preserve the originals outside Studio too.
 
+To find what needs another look before changing a Script, [follow inputs and consumers](studio-traversal.md). The local CLI can list videos, stages, scenes and revision numbers without returning draft text.
+
 For a text edit to an existing Script, try the [guarded script walkthrough](studio-operations.md). It checks the Story twice, preserves configuration and gives you a receipt you can recover after a lost reply.
 
 **Prepare handoff** gives a contributor a prompt with a command to retrieve the project brief, video settings, all current records, comments, review references, target, inputs and base version. The contributor needs local file access. Only share that full context with someone authorized to see the video. Keep credentials out of prompts and records.
