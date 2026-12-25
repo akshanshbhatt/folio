@@ -117,7 +117,13 @@ To start with remote access enabled for this run, use `folio studio serve DIR --
 
 ## Working in Studio
 
-Choose a title in **Videos** to open its production stages. For a registered cut, the preview opens **Final review**. Studio samples frames from the cut in your browser and keeps the project folder unchanged. Switch between grid and list views with the controls next to **New video**.
+Choose a title in **Videos** to open its production stages. For a registered cut, the preview opens **Final review**. On the host, Studio samples nearby preview frames in your browser. Over Tailscale, cards show the cut version and duration so browsing the gallery uses no video bandwidth. Switch between grid and list views with the controls next to **New video**.
+
+**Videos** starts with the earliest planned release. Choose either direction for release date, production due date or title. Dates with the same value are ordered by title. Videos without the selected date always appear last.
+
+To find the next Short to release, choose **Shorts** and **Upcoming**. This includes today in your browser’s time zone. Choose **With a cut** instead to see Shorts available for review, or **Unscheduled** to find those without a release date. Search by title or folder ID to narrow the results further. **Clear filters** restores the full list in your chosen order. The calendar and render queue keep their own order.
+
+Studio remembers the sort order, filters and layout for each project in this browser. Search text stays in the current tab. These choices leave project files and other editors’ views unchanged.
 
 ### Keyboard controls
 

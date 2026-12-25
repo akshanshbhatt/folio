@@ -133,6 +133,20 @@ body:has(#liveChanges:not([hidden])) #toast { top:16px; bottom:auto }
 #quickStart { width:min(100%,438px); background:#1b1c20; border:1px solid #3a3c44; border-radius:11px; padding:5px; display:flex; align-items:center; gap:6px; box-shadow:0 6px 22px #05050529 }
 #quickStart:focus-within { border-color:#98804b }
 #working { background:none; flex:1; padding:8px 0 8px 12px; border:none; font-size:15px; box-shadow:none; outline:none }
+.video-tools {
+  display:grid; grid-template-columns:minmax(0,1fr) 150px 150px 210px; gap:10px;
+  align-items:center; margin-top:20px;
+}
+.video-tools :is(select,input) { height:40px; padding-block:6px; background:var(--surface) }
+.video-tools select:hover { background:var(--layer) }
+.video-search { position:relative }
+.video-search .icon { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:var(--muted); pointer-events:none }
+#videoSearch { padding-left:37px }
+#videoFormat:has(:checked:not([value=""])),#videoFilter:has(:checked:not([value=""])) { color:var(--amber) }
+.video-results { grid-column:1/-1; display:flex; align-items:center; gap:14px; color:var(--secondary); font-size:13px }
+#clearFilters { color:var(--amber); background:none; border:0; padding:4px 0; min-height:32px }
+#clearFilters:hover { text-decoration:underline; text-underline-offset:3px }
+.video-tools + .cards.grid { margin-top:18px }
 .cards { margin-top:26px }
 .cards.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr)); gap:34px 24px }
 .card { min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto; align-content:start; align-items:start; gap:13px; position:relative }
@@ -652,6 +666,8 @@ dialog code { margin-top:5px }
   .calendar small,.day { padding:7px }
   .event { padding:6px; font-size:12px }
   .list .card { grid-template-columns:minmax(100px,21%) minmax(0,1fr) auto; gap:15px }
+  .video-tools { grid-template-columns:repeat(2,minmax(0,1fr)) minmax(210px,1.2fr) }
+  .video-search { grid-column:1/-1 }
   #spec span,#agents span { display:none }
   #spec,#agents { padding:8px 9px }
 }
@@ -689,6 +705,10 @@ dialog code { margin-top:5px }
   .frame { width:80% }
   .tabs { gap:22px; flex-wrap:wrap; row-gap:0; min-height:48px; margin-top:16px }
   .tabs>button { gap:6px }
+  .video-tools { margin-top:15px; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+  .video-tools :is(select,input) { font-size:16px; height:44px }
+  .video-tools select { padding-inline:7px }
+  #videoSort { grid-column:1/-1 }
   #tools { gap:10px }
   #new { font-size:13px; padding:10px 12px; gap:6px }
   .list .poster { aspect-ratio:4/3 }

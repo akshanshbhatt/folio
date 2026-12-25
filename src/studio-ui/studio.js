@@ -280,9 +280,9 @@ function tile(v, showNotes) {
   const type = v.format === 'unset' ? 'Format undecided' : formats[v.format];
   return `<article class="card">
     <a class="poster" href="${view}" aria-label="${cut ? 'Preview' : 'Open'} ${esc(v.id)}">
-      <div class="slate">${icon('videos')}<span>${esc(v.id)}</span></div>
-      ${cut?.video_rel ? `<canvas aria-hidden="true" data-src="${media(v.id,cut)}" hidden></canvas>
-        <span class="cut-label">${esc(cut.version)}</span><time>${duration(cut.duration_sec)}</time>` : ''}
+      <div class="slate">${icon(cut ? 'review' : 'videos')}<span>${cut ? 'Review cut' : esc(v.id)}</span></div>
+      ${cut?.video_rel && !remoteGallery ? `<canvas aria-hidden="true" data-src="${media(v.id,cut)}" hidden></canvas>` : ''}
+      ${cut?.video_rel ? `<span class="cut-label">${esc(cut.version)}</span><time>${duration(cut.duration_sec)}</time>` : ''}
     </a>
     <div class="caption">
       <h2><a href="${href(v.id)}">${title}</a></h2>
@@ -295,7 +295,9 @@ function tile(v, showNotes) {
   </article>`;
 }
 // Compose a still for widescreen cuts and a strip of three frames for Shorts.
-// Decode only nearby tiles. No derived files are added to the video folder.
+// Sample only on the host. On Tailscale even a still can require several
+// seeks per card and compete with the cut the editor actually opens.
+const decoding = new Map();
 function preview(canvas) {
   const clip = document.createElement('video');
   clip.muted = true;
@@ -303,10 +305,12 @@ function preview(canvas) {
   clip.preload = 'metadata';
   const pen = canvas.getContext('2d');
   const release = () => {
+    decoding.delete(canvas);
     clip.onseeked = clip.onloadedmetadata = clip.onerror = null;
     clip.removeAttribute('src');
     clip.load();
   };
+  decoding.set(canvas,release);
   clip.onerror = release;
   clip.onloadedmetadata = () => {
     if (!canvas.isConnected || !clip.videoHeight || !Number.isFinite(clip.duration)) return release();
@@ -328,16 +332,125 @@ function preview(canvas) {
   clip.src = canvas.dataset.src;
 }
 const posters = new IntersectionObserver(entries => {
-  for (const entry of entries) if (entry.isIntersecting) {
-    posters.unobserve(entry.target);
-    preview(entry.target.querySelector('canvas'));
+  for (const {target,isIntersecting} of entries) {
+    const canvas = target.querySelector('canvas');
+    if (!isIntersecting || !target.isConnected || target.closest('[hidden]')) {
+      decoding.get(canvas)?.();
+    } else if (canvas.hidden && !decoding.has(canvas)) {
+      preview(canvas);
+    }
   }
 }, {rootMargin:'180px'});
-let layout = 'grid', workingTitle = '';
-function library(onlyStandouts = false) {
+function stopPosters() {
   posters.disconnect();
-  const {videos,header} = onlyStandouts ? standouts.selection() : {videos:home.videos, header:''};
-  $('gallery').innerHTML = header + `<div class="cards ${layout}">${videos.map(v => tile(v,onlyStandouts)).join('')}</div>`;
+  for (const release of decoding.values()) release();
+}
+
+const videoSorts = {
+  release:'Release date · Earliest', '-release':'Release date · Latest',
+  finish:'Due date · Earliest', '-finish':'Due date · Latest', title:'Title · A–Z', '-title':'Title · Z–A',
+};
+const videoFormats = {'':'All formats',wide:'Widescreen',short:'Shorts',hd:'1080p',uhd:'4K',custom:'Custom',unset:'Undecided'};
+const videoFilters = {'':'All videos',upcoming:'Upcoming',past:'Past dates',undated:'Unscheduled',cut:'With a cut',uncut:'No cut yet'};
+const collator = new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+let workingTitle = '', remoteGallery, browsing;
+function gallerySettings() {
+  const key = 'folio.videos:' + home.root;
+  const data = {sort:'release',format:'',filter:'',layout:'grid',query:''};
+  try {
+    const saved = JSON.parse(localStorage.getItem(key)) || {};
+    for (const [name,choices] of Object.entries({sort:videoSorts,format:videoFormats,filter:videoFilters})) {
+      if (typeof saved[name] === 'string' && Object.hasOwn(choices,saved[name])) data[name] = saved[name];
+    }
+    if (saved.layout === 'list') data.layout = 'list';
+    data.query = sessionStorage.getItem(key) || '';
+  } catch { /* Storage can be disabled. Keep this page usable. */ }
+  function save() {
+    const {query,...preferences} = data;
+    try { localStorage.setItem(key,JSON.stringify(preferences)); }
+    catch { /* Keep the current view in memory. */ }
+  }
+  function search(query) {
+    data.query = query;
+    // Keep search text confined to this tab, including trips to the editor.
+    try { sessionStorage.setItem(key,query); }
+    catch { /* Keep the current view in memory. */ }
+  }
+  return {data,save,search};
+}
+function videoOrder(sort) {
+  const desc = sort.startsWith('-'), key = desc ? sort.slice(1) : sort;
+  return (a,b) => {
+    // ISO calendar dates sort lexically. Leave empty dates last in both directions.
+    if (!!a[key] !== !!b[key]) return a[key] ? -1 : 1;
+    const order = key === 'title' ? collator.compare(a.title,b.title) : (a[key] || '').localeCompare(b[key] || '');
+    return (desc ? -order : order) || collator.compare(a.title,b.title) || a.id.localeCompare(b.id);
+  };
+}
+function videoTools() {
+  const {query,sort,format,filter} = browsing.data;
+  return `<div class="video-tools" role="group" aria-label="Find and sort videos">
+    <div class="video-search">${icon('search')}<input type="search" id="videoSearch" aria-label="Filter videos by title or ID"
+      placeholder="Search by title or ID" value="${esc(query)}" autocomplete="off"></div>
+    <select id="videoFormat" aria-label="Filter videos by format">${options(videoFormats,format)}</select>
+    <select id="videoFilter" aria-label="Filter videos by release or cut">${options(videoFilters,filter)}</select>
+    <select id="videoSort" aria-label="Sort videos by">${options(videoSorts,sort)}</select>
+    <div class="video-results"><span id="videoMatches" role="status"></span>
+      <button type="button" id="clearFilters">Clear filters</button></div>
+  </div>`;
+}
+function bindVideoTools(cards, videos) {
+  const state = browsing.data;
+  // Keep existing nodes (including decoded posters) and the search caret.
+  const nodes = new Map(videos.map((v,i) => [v,cards.children[i]]));
+  const rows = [...videos];
+  function sort() {
+    rows.sort(videoOrder(state.sort));
+    cards.replaceChildren(...rows.map(v => nodes.get(v)));
+  }
+  function applyFilters() {
+    const {format,filter,query} = state;
+    const today = dateKey(new Date());
+    const words = query.toLowerCase().trim().split(/\s+/);
+    let count = 0;
+    for (const v of rows) {
+      const matchesFormat = format === 'wide' ? ['hd','uhd'].includes(v.format) : !format || v.format === format;
+      const schedule = !v.release ? 'undated' : v.release < today ? 'past' : 'upcoming';
+      const cut = home.cuts[v.id] ? 'cut' : 'uncut';
+      const text = (v.title + ' ' + v.id).toLowerCase();
+      const show = matchesFormat && (!filter || filter === schedule || filter === cut) && words.every(word => text.includes(word));
+      if (nodes.get(v).hidden === show) nodes.get(v).hidden = !show;
+      if (show) count++;
+    }
+    $('videoMatches').textContent = count ? count + ' of ' + rows.length + ' videos' : 'No matching videos';
+    $('videoMatches').parentElement.hidden = !format && !filter && !query;
+  }
+  $('videoSort').onchange = e => {
+    state.sort = e.target.value;
+    sort(); browsing.save();
+  };
+  $('videoSearch').oninput = () => {
+    browsing.search($('videoSearch').value);
+    applyFilters();
+  };
+  function updateFilters() {
+    state.format = $('videoFormat').value;
+    state.filter = $('videoFilter').value;
+    applyFilters(); browsing.save();
+  }
+  $('videoFormat').onchange = $('videoFilter').onchange = updateFilters;
+  $('clearFilters').onclick = () => {
+    $('videoSearch').value = $('videoFormat').value = $('videoFilter').value = '';
+    browsing.search('');
+    updateFilters();
+    $('videoSearch').focus();
+  };
+  sort(); applyFilters();
+}
+function library(onlyStandouts = false) {
+  stopPosters();
+  const {videos,header} = onlyStandouts ? standouts.selection() : {videos:home.videos, header:videoTools()};
+  $('gallery').innerHTML = header + `<div class="cards">${videos.map(v => tile(v,onlyStandouts)).join('')}</div>`;
   if (onlyStandouts) standouts.bindFilters($('gallery'), () => library(true));
   if (!videos.length) {
     $('tools').querySelector('.switch')?.remove();
@@ -345,14 +458,18 @@ function library(onlyStandouts = false) {
   }
   const cards = $('gallery').querySelector('.cards');
   cards.querySelectorAll('.performance').forEach((group,i) => bindPerformance(group, videos[i]));
+  if (!onlyStandouts) bindVideoTools(cards,videos);
   for (const canvas of $('gallery').querySelectorAll('canvas')) posters.observe(canvas.parentElement);
   function setLayout(view) {
-    layout = view;
-    cards.className = 'cards ' + layout;
-    for (const id of ['list','grid']) $(id).setAttribute('aria-pressed',layout===id);
+    cards.className = 'cards ' + view;
+    for (const id of ['list','grid']) $(id).setAttribute('aria-pressed',view===id);
+    if (browsing.data.layout !== view) {
+      browsing.data.layout = view;
+      browsing.save();
+    }
   }
   for (const id of ['list','grid']) $(id).onclick = () => setLayout(id);
-  setLayout(layout);
+  setLayout(browsing.data.layout);
 }
 function emptyLibrary() {
   $('gallery').innerHTML = `<section class="empty">
@@ -367,7 +484,9 @@ function emptyLibrary() {
   submit($('quickStart'), () => editVideo({}, $('working').value));
   $('working').oninput = () => { workingTitle = $('working').value; };
 }
-function projectPage() {
+function projectPage(remote) {
+  remoteGallery = remote?.local === false;
+  browsing ??= gallerySettings();
   const {project:p, videos} = home;
   document.title = p.title + ' · Folio Studio';
   $('app').innerHTML = `<div class="project">
@@ -391,7 +510,7 @@ function projectPage() {
   });
   const tabs = standouts ? ['videos','standouts','calendar'] : ['videos','calendar'];
   function show(tab) {
-    posters.disconnect();
+    stopPosters();
     const schedule = tab === 'calendar';
     for (const id of tabs) $(id).setAttribute('aria-pressed',id===tab);
     history.replaceState(null, '', location.pathname + location.search + (tab === 'videos' ? '' : '#'+tab));
@@ -413,8 +532,8 @@ function projectPage() {
 
 function focusEditor() {
   if (video) return $('editor').elements.text.focus();
-  const destination = document.querySelector('#working, #gallery .card h2 a, #browseVideos, #today');
-  (destination || $('videos')).focus();
+  const destination = document.querySelector('#working, #gallery .card:not([hidden]) h2 a, #browseVideos, #today');
+  (destination || $('videoSearch') || $('videos')).focus();
 }
 // Keep the switcher limited to navigation and opening actions. Saves and
 // other changes still need a separate, explicit confirmation.
@@ -1097,7 +1216,7 @@ async function load(ifCurrent, compareCount, background = false) {
   $('crumbs').hidden = !video;
   $('crumbs').innerHTML = '<a href="/studio/">'+esc(home.project.title)+'</a>' + (video ? icon('next')+'<span>'+esc(ctx.video.title)+'</span>' : '');
   if (video) videoPage(sceneTools, compareCount);
-  else projectPage();
+  else projectPage(projectState.remote);
   disposeAgents = agentTools?.mountAgents({ctx, home, target, dialog, modal, submit, change, esc, href, notice,
     clean, poll:agentState, refresh:() => load(current, null, true)});
   const params = {jobs:'1', queue:'1'};
