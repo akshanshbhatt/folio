@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {ROOT,digest,write} from '../src/common.mjs';
 import {voiceSession,wav} from '../src/speech.mjs';
+import {traceProduction} from '../src/studio-trace.mjs';
 
 const token = /--approve-voice ([0-9a-f]{64})/;
 const spec = {name:'test',speed:1,lang:'en'};
@@ -29,13 +30,20 @@ function fixture(t) {
     "if(process.argv[3]!=='unchanged arg')process.exit(2);",
     "record('start');",
     "for await(const line of createInterface({input:process.stdin})){",
-    " const {output}=JSON.parse(line), mode=readFileSync(root+'mode','utf8');",
+    " const request=JSON.parse(line), mode=readFileSync(root+'mode','utf8');",
+    " if(Object.keys(request).some(k=>!['text','voice','speed','lang','output'].includes(k)))process.exit(3);",
+    " const {output}=request;",
     " if(mode==='refuse'){console.error('private stderr');console.log(JSON.stringify({ok:false,outcome:'not_sent',error:'private details'}));continue;}",
     " record('admitted');",
     " if(mode==='flood'){process.stdout.write('x'.repeat(128*1024));continue;}",
     " if(mode==='two'){process.stdout.write('{}\\n{}\\n');continue;}",
     " if(mode==='contradiction'){copyFileSync(root+'take.wav',output);console.log(JSON.stringify({ok:true,outcome:'unknown'}));continue;}",
     " if(mode==='drop')process.exit(1);",
+    " if(mode==='split'){",
+    "   copyFileSync(root+'take.wav',output);",
+    "   const reply=JSON.stringify({ok:true});process.stdout.write(reply.slice(0,1));",
+    "   await new Promise(r=>setTimeout(r,15));console.log(reply.slice(1));continue;",
+    " }",
     " if(mode==='hang'){console.error('private stderr');await new Promise(r=>process.stdin.on('end',r));break;}",
     " if(mode==='timeout'){console.log(JSON.stringify({ok:false,outcome:'unknown',error:'private details'}));continue;}",
     " if(mode==='replace')writeFileSync(root+'voice/'+readFileSync(root+'key','utf8'),'replacement');",
@@ -72,6 +80,85 @@ function fixture(t) {
   const events=()=>existsSync(log)?readFileSync(log,'utf8').trim().split('\n'):[];
   return {dir,settings,cache,workerConfig,config,file,take,mode,events,run,review};
 }
+
+async function observeVoice(f,run) {
+  const dir=join(f.dir,'traces'),root=join(f.dir,'project');
+  mkdirSync(dir,{recursive:true});
+  mkdirSync(root,{recursive:true});
+  const {trace,error}=await traceProduction({operation:'render',root,dir},run);
+  assert.equal(trace.saved,true);
+  const source=readFileSync(join(dir,'folio-'+trace.id+'.json'),'utf8');
+  assert.doesNotMatch(source,/private|unchanged arg|worker\.json|take\.wav|approve-voice/i);
+  assert.ok(!source.includes(f.dir));
+  return {error,...JSON.parse(source)};
+}
+
+test('07-E · voice timing separates a warm worker from reuse without publishing private text',async t=>{
+  const f=fixture(t),script={...episode,shots:[{...shot,voice:'A private passage. A private follow-up.'}]};
+  write(f.mode,'split');
+  const approval=await f.review(undefined,{},script);
+  const first=await observeVoice(f,()=>f.run(approval,{},script));
+  assert.ifError(first.error);
+  assert.equal(first.attempts.dispatched,2);
+  assert.equal(first.attempts.potentiallyBillable,2);
+  assert.equal(first.attempts.unknown,0);
+  const requests=first.executions.filter(e=>e.kind==='voice-custom');
+  assert.equal(requests.length,2);
+  assert.ok(Number.isFinite(requests[0].phaseMs.launch));
+  assert.equal(requests[1].phaseMs.launch,null);
+  for(const e of requests){
+    assert.equal(e.outcome,'success');
+    assert.equal(e.phaseMs.handshake,null);
+    for(const ms of [e.phaseMs.queue,e.phaseMs.validation,e.phaseMs.save,e.uploadMs,e.firstResponseMs,e.completionMs])
+      assert.ok(Number.isFinite(ms)&&ms>=0);
+    assert.ok(e.firstResponseMs<=e.completionMs);
+  }
+  const second=await observeVoice(f,()=>f.run(undefined,{},script));
+  assert.ifError(second.error);
+  assert.equal(second.attempts.dispatched,0);
+  assert.deepEqual(second.executions.filter(e=>e.kind==='voice-custom').map(e=>e.outcome),['cached','cached']);
+  assert.deepEqual(f.events(),['start','admitted','admitted']);
+});
+
+test('07-E · a refusal and a lost voice reply have different attempt counts and never retry',async t=>{
+  const f=fixture(t);
+  write(f.mode,'refuse');
+  const approval=await f.review();
+  const refusal=await observeVoice(f,()=>f.run(approval));
+  assert.match(refusal.error.message,/not sent/i);
+  assert.equal(refusal.attempts.notSent,1);
+  assert.equal(refusal.attempts.potentiallyBillable,0);
+  assert.equal(refusal.attempts.unknown,0);
+  const next=await f.review(approval);
+  write(f.mode,'drop');
+  const lost=await observeVoice(f,()=>f.run(next));
+  assert.match(lost.error.message,/unknown/i);
+  assert.equal(lost.attempts.unknown,1);
+  assert.equal(lost.attempts.potentiallyBillable,1);
+  const request=lost.executions.find(e=>e.kind==='voice-custom');
+  assert.equal(request.outcome,'unknown');
+  assert.equal(request.firstResponseMs,null);
+  assert.equal(request.completionMs,null);
+  const stopped=await observeVoice(f,()=>f.run(next));
+  assert.match(stopped.error.message,/unknown.*history/i);
+  assert.equal(stopped.attempts.dispatched,0);
+  assert.equal(stopped.executions[0].outcome,'approval');
+  assert.deepEqual(f.events(),['start','start','admitted']);
+});
+
+test('07-E · a supplied recording reports validation without a worker dispatch',async t=>{
+  const f=fixture(t),recordings=join(f.dir,'takes');
+  mkdirSync(join(recordings,episode.id),{recursive:true});
+  cpSync(f.take,join(recordings,episode.id,shot.id+'.wav'));
+  const report=await observeVoice(f,()=>f.run(undefined,{recordings,workerConfig:undefined}));
+  assert.ifError(report.error);
+  assert.equal(report.attempts.dispatched,0);
+  assert.equal(report.executions[0].kind,'recording');
+  assert.equal(report.executions[0].outcome,'success');
+  assert.ok(Number.isFinite(report.executions[0].phaseMs.validation));
+  assert.equal(report.executions[0].phaseMs.launch,null);
+  assert.deepEqual(f.events(),[]);
+});
 
 test('10-G · review each missing passage once and bind the decision to the cache, selection and command',async t=>{
   const {dir,cache,config,workerConfig,file,events,review,run}=fixture(t);
@@ -271,7 +358,13 @@ test('10-J · missing executable leaves a recoverable attempt without a process 
   const f=fixture(t);
   write(f.workerConfig,{version:'1',command:[join(f.dir,'private-missing')]});
   const approval=await f.review();
-  await assert.rejects(f.run(approval),/unknown.*history/i);
+  const report=await observeVoice(f,()=>f.run(approval));
+  assert.match(report.error.message,/unknown.*history/i);
+  assert.equal(report.attempts.dispatched,0);
+  assert.equal(report.attempts.potentiallyBillable,0);
+  const launch=report.executions.find(e=>e.kind==='voice-custom');
+  assert.ok(Number.isFinite(launch.phaseMs.launch));
+  assert.equal(launch.uploadMs,null);
   assert.notEqual(await f.review(approval),approval);
   assert.deepEqual(f.events(),[]);
 });
@@ -317,16 +410,20 @@ test('10-G/J · Studio review and unknown attempts leave the active version alon
   const tone=Buffer.alloc(48000);
   for(let i=0;i<24000;i++)tone.writeInt16LE(Math.round(4000*Math.sin(i*.1)),2*i);
   writeFileSync(f.take,wav(tone));
+  const dir=join(f.dir,'traces'),traces=[];
+  mkdirSync(dir);
   function render(version,approval,expected) {
     const result=spawnSync(process.execPath,[
       ...process.versions.bun?['--no-env-file','--no-install']:[],
       join(ROOT,'src/cli.mjs'),'studio','render',root,video,'--channel',channel,'--version',version,
-      '--voice-worker',f.workerConfig,...approval?['--approve-voice',approval]:[],'--json',
+      '--voice-worker',f.workerConfig,...approval?['--approve-voice',approval]:[],'--trace-dir',dir,'--json',
     ],{cwd:f.dir,env:{PATH:process.env.PATH,HOME:f.dir},encoding:'utf8',timeout:30000});
     assert.ifError(result.error);
     assert.equal(result.status,expected?1:0,result.stderr);
-    if(!expected)return JSON.parse(result.stdout);
-    const {error}=JSON.parse(result.stderr);
+    const reply=JSON.parse(expected?result.stderr:result.stdout);
+    traces.push(json(join(dir,'folio-'+reply.trace.id+'.json')));
+    if(!expected)return reply;
+    const {error}=reply;
     assert.match(error,expected);
     return error.match(token)?.[1];
   }
@@ -343,4 +440,8 @@ test('10-G/J · Studio review and unknown attempts leave the active version alon
   assert.equal(studioContext(root,video).review.active,'v1');
   assert.deepEqual(readFileSync(cut.file),movie);
   assert.deepEqual(f.events(),['start','admitted','start','admitted']);
+  assert.deepEqual(traces.map(row=>row.attempts.dispatched),[0,1,0,1,0]);
+  assert.deepEqual(traces.map(row=>row.attempts.unknown),[0,0,0,1,0]);
+  assert.ok(!JSON.stringify(traces).includes(approval));
+  assert.doesNotMatch(JSON.stringify(traces),/private|unchanged arg|worker\.json|take\.wav|approve-voice/i);
 });

@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {discoverProvider, ProviderError, runProvider} from '../src/studio-providers.mjs';
+import {executionTrace} from '../src/execution-trace.mjs';
 
 // No real account, agent or network access. Use real child processes to check
 // the wire protocol, authentication boundary, timeouts and resource cleanup.
@@ -63,6 +64,11 @@ for await (const line of createInterface({input:process.stdin})) {
  case 'turn/start':
    result({turn});
    event('item/completed',{threadId:'other',item:{type:'agentMessage',text:'ignored'}});
+   if(scenario==='partial'){
+     event('item/agentMessage/delta',{threadId,delta:'incomplete private response'});
+     process.stdin.destroy();
+     break;
+   }
    if(scenario==='tools')event('item/started',{threadId,item:{type:'commandExecution'}});
    event('item/completed',{threadId,item:{type:'agentMessage',text:scenario==='bad-result'?'credential':'{"edit":"one"}'}});
    event('turn/completed',{threadId,turn:scenario==='failed'?{...turn,status:'failed'}:turn});
@@ -102,6 +108,49 @@ function fixture(t, scenario = '') {
   });
   return {options,log,request};
 }
+
+async function traceTurn(t,agent,scenario='') {
+  const {options,request,log}=fixture(t,scenario);
+  const issues=new Set();
+  const trace=executionTrace('parent',performance.now(),issues,()=>performance.now());
+  await trace.run(async()=>{
+    if (scenario) {
+      await assert.rejects(runProvider(request(agent),options),ProviderError);
+      return;
+    }
+    const result=await runProvider(request(agent),options);
+    assert.equal(result.edit,agent==='codex'?'one':'two');
+  });
+  const record=trace.finish();
+  assert.deepEqual([...issues],[]);
+  assert.equal(record.executions.length,1);
+  assert.equal(record.executions[0].kind,agent);
+  assert.equal(record.attempts.dispatched,log().filter(c=>['turn/start','session/prompt'].includes(c.method)).length);
+  assert.doesNotMatch(JSON.stringify(record),/private|opening|temporary-id|local-id|atlas|credential|base64|example.invalid/);
+  return record;
+}
+
+test('07-E · real local transports time one turn per prompt and exclude handshake replies',async t=>{
+  for (const agent of ['codex','antigravity']) {
+    const record=await traceTurn(t,agent);
+    const [turn]=record.executions;
+    assert.equal(turn.outcome,'success');
+    assert.deepEqual(record.attempts,{dispatched:1,potentiallyBillable:1,notSent:0,unknown:0});
+    for (const ms of [turn.phaseMs.launch,turn.phaseMs.handshake,turn.phaseMs.validation,
+      turn.uploadMs,turn.firstResponseMs,turn.completionMs]) assert.ok(Number.isFinite(ms) && ms>=0);
+    assert.ok(turn.firstResponseMs<=turn.completionMs);
+  }
+});
+
+test('07-E · a rejected account sends no prompt and a lost turn is never automatically repeated',async t=>{
+  const denied=await traceTurn(t,'codex','key');
+  assert.equal(denied.attempts.dispatched,0);
+  assert.equal(denied.executions[0].firstResponseMs,null);
+  const lost=await traceTurn(t,'codex','partial');
+  assert.deepEqual(lost.attempts,{dispatched:1,potentiallyBillable:1,notSent:0,unknown:1});
+  assert.ok(Number.isFinite(lost.executions[0].firstResponseMs));
+  assert.equal(lost.executions[0].completionMs,null);
+});
 
 test('Codex discovers a paged model list with explicit speeds and no account details', async t => {
   const {options,log}=fixture(t);

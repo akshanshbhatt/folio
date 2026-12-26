@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {mkdtempSync, realpathSync, rmSync, renameSync, statSync, writeFileSync, readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {setTimeout as wait} from 'node:timers/promises';
-import {ff,write} from '../src/common.mjs';
+import {ff,json,write} from '../src/common.mjs';
 import {initStudio,changeStudio,studioContext} from '../src/studio.mjs';
 import {startStudioServer} from '../src/studio-server.mjs';
 import {registerStudioCut} from '../src/studio-cuts.mjs';
@@ -14,6 +14,7 @@ import {assignments} from '../src/studio-agent-tasks.mjs';
 import {renderRevision} from '../src/studio-revision.mjs';
 import {ReviewStore} from '../src/review-engine.mjs';
 import {launchLocalBrowser} from '../src/webplate.mjs';
+import {executionTrace} from '../src/execution-trace.mjs';
 
 const profile = (agent='codex') => ({agent,model:agent+'-test',reasoning:'medium',speed:'default'});
 const discover = async agent=>({agent,available:true,message:'Connected',defaultModel:agent+'-test',
@@ -24,7 +25,7 @@ async function until(fn) {
   for(let i=0;i<500;i++) {const value=fn(); if(value)return value; await wait(25);}
   assert.fail('Timed out waiting for handoff');
 }
-async function fixture(t,overrides={}) {
+async function fixture(t,overrides={},serverOptions={}) {
   const temp = realpathSync(mkdtempSync(join(tmpdir(),'folio-agent-test-')));
   const root = join(temp,'project'),dir = join(temp,'host'),video='film';
   t.after(()=>rmSync(temp,{force:true,recursive:true}));
@@ -44,7 +45,7 @@ async function fixture(t,overrides={}) {
     if(request.schema.properties.text) return {text:'Updated',summary:'New direction'};
     return plan(Object.keys(request.schema.properties.replies.properties)[0]);
   },...overrides};
-  const {server,url,token,store}=await startStudioServer(root,0,{agents:opts});
+  const {server,url,token,store}=await startStudioServer(root,0,{...serverOptions,agents:opts});
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const book=agentBook(root,dir);
   const state=()=>book.view(video,true);
@@ -93,6 +94,56 @@ test('automatic routing will not split a single instruction across multiple scen
   assert.equal(assignments(profiles,'scenes',notes)[0].profile.agent,'antigravity');
 });
 
+test('07-E · a handoff and its retry trace separate queue waits without replaying a cancelled job',async t=>{
+  const temp=realpathSync(mkdtempSync(join(tmpdir(),'folio-handoff-')));
+  t.after(()=>rmSync(temp,{recursive:true,force:true}));
+  const {root}=initStudio(join(temp,'project'));
+  const video='film', dir=join(temp,'private');
+  await changeStudio(root,{action:'add',data:{id:video,title:'Film'}});
+  const events=[], calls=[], records=[], first=Promise.withResolvers();
+  const trace={
+    queued(id,retry=false) { events.push([id,retry?'retry':'queued']); },
+    forget(id) { events.push([id,'forgotten']); },
+    async run(id,run) {
+      events.push([id,'claim']);
+      const timing=executionTrace('parent',performance.now(),new Set(),()=>performance.now());
+      const outcome=await timing.run(run);
+      records.push(timing.finish());
+      events.push([id,outcome]);
+      return outcome;
+    },
+  };
+  const service=agentService(root,()=>{},{dir,discover,trace,run:async request=>{
+    calls.push(request);
+    if (calls.length===1) return first.promise;
+    return {text:'Revised draft',summary:'Refined the opening.'};
+  }});
+  t.after(()=>service.close());
+  const change=op=>service.change({video,base:service.view(video).revision,...op});
+  await change({action:'agent-discover',agent:'codex'});
+  for (const target of ['script','release']) await change({action:'agent-save',profile:profile(),target,enabled:false,route:'auto'});
+  const draft=target=>change({action:'agent-draft',target,instruction:'Private direction'});
+  const [active]=(await draft('script')).jobs;
+  await until(()=>calls.length===1);
+  const [waiting]=(await draft('release')).jobs;
+  await change({action:'agent-cancel',id:waiting.id});
+  first.resolve({text:'',summary:''});
+  await until(()=>service.view(video).jobs.find(j=>j.id===active.id).status==='failed');
+  await change({action:'agent-retry',id:active.id});
+  await until(()=>service.view(video).jobs.find(j=>j.id===active.id).status==='returned');
+  assert.equal(calls.length,2);
+  assert.deepEqual(events,[
+    [active.id,'queued'],[active.id,'claim'],[waiting.id,'queued'],[waiting.id,'forgotten'],
+    [active.id,'failure'],[active.id,'retry'],[active.id,'claim'],[active.id,'success'],
+  ]);
+  assert.equal(studioContext(root,video).items.script.current.outputs.text,'Revised draft');
+  const [failed,saved]=records.map(record=>record.executions.find(e=>e.kind==='review'));
+  assert.equal(failed.outcome,'failure');
+  assert.equal(failed.phaseMs.save,null);
+  assert.equal(saved.outcome,'success');
+  assert.ok(Number.isFinite(saved.phaseMs.validation) && Number.isFinite(saved.phaseMs.save));
+});
+
 test('Submit sends only assigned notes and frames to two providers and assembles one review copy',async t=>{
   const {set,add,submit,job,store,video,requests,root,post}=await fixture(t);
   await set('scene/intro','antigravity');
@@ -118,12 +169,14 @@ test('Submit sends only assigned notes and frames to two providers and assembles
   assert.deepEqual(rounds[0].comments.map(n=>n.replies[0].author),['Antigravity · antigravity-test','Codex · codex-test']);
 });
 
-test('offline rounds remain untouched until explicit Send. A failed render retries the saved edit only',async t=>{
+test('07-E · offline rounds remain untouched until explicit Send. A failed render retries the saved edit only',async t=>{
   let renders=0;
+  const traces=mkdtempSync(join(tmpdir(),'folio-handoff-traces-'));
+  t.after(()=>rmSync(traces,{recursive:true,force:true}));
   const {add,submit,post,set,job,store,requests}=await fixture(t,{render:async options=>{
     if(++renders===1)throw Error('private path');
     return renderRevision(options);
-  }});
+  }},{'trace-dir':traces});
   await add();await submit();await set();
   assert.equal(job(),undefined);
   await post({action:'agent-send',round:'round-001'});
@@ -134,6 +187,21 @@ test('offline rounds remain untouched until explicit Send. A failed render retri
   await until(()=>job().status==='returned');
   assert.equal(requests.length,1);
   assert.equal(renders,2);
+  const records=readdirSync(traces).map(name=>json(join(traces,name))).sort((a,b)=>a.retry-b.retry);
+  assert.deepEqual(records.map(r=>[r.retry,r.outcome]),[[false,'failure'],[true,'success']]);
+  // The injected editor bypasses the provider transport. A zero count
+  // cannot prove that it made no submissions. The retry uses a saved plan.
+  assert.ok(records[0].issues.includes('provider-coverage'));
+  assert.equal(records[1].status,'complete');
+  assert.ok(records.every(r=>Number.isFinite(r.queueDelayMs)));
+  assert.doesNotMatch(JSON.stringify(records),/private path|Hold the end|Original script/);
+  const [failed,saved]=records.map(record=>record.executions.find(e=>e.kind==='review'));
+  assert.equal(failed.outcome,'failure');
+  assert.ok(Number.isFinite(failed.phaseMs.render));
+  assert.equal(saved.outcome,'success');
+  assert.ok(Number.isFinite(saved.phaseMs.save));
+  assert.equal(records[1].attempts.dispatched,0);
+  assert.ok(records[1].executions.some(e=>e.kind==='codex' && e.outcome==='cached'));
   await post({action:'agent-retry',id:job().id},undefined,400);
 });
 

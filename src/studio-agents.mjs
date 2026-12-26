@@ -9,6 +9,7 @@ import {agentBook} from './studio-agent-book.mjs';
 import {discoverProvider, ProviderError, runProvider} from './studio-providers.mjs';
 import {assignments, draftKey, draftStage, reviseCut} from './studio-agent-tasks.mjs';
 import {renderRevision} from './studio-revision.mjs';
+import {beginExecution, observeProvider} from './execution-trace.mjs';
 
 const need = (ok,message) => { if (!ok) throw new ReviewError(message); };
 const pending = job => job.status === 'queued' || job.status === 'running';
@@ -53,7 +54,7 @@ function routeReview(job,ctx,state) {
   job.target = job.assignments.map(a=>a.target).join(', ');
 }
 
-export function agentService(root,changed,{dir,discover=discoverProvider,run=runProvider,render=renderRevision}={}) {
+export function agentService(root,changed,{dir,discover=discoverProvider,run=runProvider,render=renderRevision,trace}={}) {
   const book = agentBook(root,dir);
   const connections = new Map(), controllers = new Map(), waiting = new Set();
   let pumping = false, closed = false;
@@ -91,11 +92,14 @@ export function agentService(root,changed,{dir,discover=discoverProvider,run=run
       state.revision++;
       for (const job of state.jobs.filter(pending)) {
         if ((job.automatic && !enabled) || job.assignments.some(g=>!isDeepStrictEqual(state.profiles[g.target],g.profile))) {
-          stopping.push(cancel(job));
+          stopping.push([job.id,cancel(job)]);
         }
       }
     });
-    for (const controller of stopping) controller?.abort();
+    for (const [id,controller] of stopping) {
+      if (controller) controller.abort();
+      else trace?.forget(id);
+    }
   }
   function cancel(job) {
     need(!job.step.startsWith('Registering ') && job.step!=='Saving draft','The result is already being saved.');
@@ -108,7 +112,7 @@ export function agentService(root,changed,{dir,discover=discoverProvider,run=run
     if (automatic && !book.read(video).enabled) return;
     const draft = op.action==='agent-draft';
     const ctx = studioContext(root,video,draft ? op.target : null);
-    await book.update(video,state=>{
+    const queued = await book.update(video,state=>{
       if (automatic && !state.enabled) return;
       if (!automatic) checkBase(state,op.base);
       const time = now();
@@ -133,7 +137,9 @@ export function agentService(root,changed,{dir,discover=discoverProvider,run=run
       need(!state.jobs.some(j=>pending(j) && (draft ? !j.round && j.target===op.target : j.round===op.round)),
         'This handoff is already queued.');
       state.jobs.unshift(job);
+      if (job.status==='queued') return job.id;
     });
+    if (queued) trace?.queued(queued);
     wake(video);
   }
   async function control(op) {
@@ -157,7 +163,9 @@ export function agentService(root,changed,{dir,discover=discoverProvider,run=run
       }
       Object.assign(job,{automatic:false,status:'queued',step:'Waiting',message:'',updated:now()});
     });
-    stopping?.abort();
+    if (stopping) stopping.abort();
+    else if (op.action==='agent-cancel') trace?.forget(op.id);
+    else trace?.queued(op.id,true);
     wake(video);
   }
   async function change(op) {
@@ -180,21 +188,35 @@ export function agentService(root,changed,{dir,discover=discoverProvider,run=run
       Object.assign(saved,patch,{updated:now()});
     });
     const progress = (step,patch) => update({step,...patch});
+    const timing = beginExecution('review');
+    let outcome = 'failure';
     const ask = async (profile,prompt,schema,images) => {
       await progress('Waiting for '+(profile.agent==='codex' ? 'Codex' : 'Antigravity'));
       signal.throwIfAborted();
-      return run({profile,prompt,schema,images,signal});
+      timing?.phase(null);
+      const check = observeProvider();
+      try { return await run({profile,prompt,schema,images,signal}); }
+      finally { check?.(); }
     };
     try {
-      const request = {root,video,job,ask,progress,signal,render};
+      timing?.phase('prepare');
+      const request = {root,video,job,ask,progress,signal,render,timing};
       const version = await (job.round ? reviseCut(request) : draftStage(request));
       await update({status:'returned',step:job.round ? 'Awaiting review' : 'Draft saved',version,results:{},instruction:null,prepared:null});
+      outcome = 'success';
     } catch (e) {
+      timing?.phase(null);
+      if (signal.aborted) outcome = 'cancelled';
       if (!signal.aborted || closed) {
         await update({status:'failed',message:signal.aborted ?
           'Studio stopped. Check the last result before retrying.' : messageFor(e)});
       }
-    } finally { controllers.delete(job.id); changed(); }
+    } finally {
+      timing?.finish(outcome);
+      controllers.delete(job.id);
+      changed();
+    }
+    return outcome;
   }
   async function pump() {
     pumping = true;
@@ -211,7 +233,8 @@ export function agentService(root,changed,{dir,discover=discoverProvider,run=run
             return next;
           });
           if (!job) continue;
-          await execute(video,job);
+          if (trace) await trace.run(job.id,()=>execute(video,job));
+          else await execute(video,job);
           if (book.read(video).jobs.some(j=>j.status==='queued')) waiting.add(video);
         } catch { console.error('Studio could not update the private agent job record. Check host permissions.'); }
       }

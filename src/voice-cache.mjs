@@ -4,6 +4,7 @@ import {closeSync,fsyncSync,linkSync,lstatSync,mkdtempSync,openSync,readFileSync
 import {join} from 'node:path';
 import {digest,duplicateJsonKey} from './common.mjs';
 import {withLock} from './integrity.mjs';
+import {beginExecution} from './execution-trace.mjs';
 
 const stat=path=>lstatSync(path,{bigint:true,throwIfNoEntry:false});
 const identity=s=>s && [s.dev,s.ino].join(':');
@@ -79,98 +80,128 @@ export function voiceCache({cache,custom,approveVoice,decode,beforeRequest,check
   let approved;
   async function review(episode,selection) {
     if(!custom||approved)return;
-    const pending=new Map(),shots=new Set(),seen=new Set();
-    let uncertain=false,refused=false;
-    for(const {id,keys} of selection)for(const key of keys){
-      if(seen.has(key))continue;
-      seen.add(key);
-      checkpoint?.();
-      guard();
-      const item=entry(key);
-      if(!stat(item.lock)&&inspect(item).take)continue;
-      const {record,revision}=await withLock(item.lock,()=>{
-        if(!inspect(item).record)save(item,'review');
-        return inspect(item);
-      },{checkpoint});
-      if(record.state==='ready')continue;
-      uncertain ||= record.state==='unknown';
-      refused ||= record.state==='not_sent';
-      pending.set(key,revision);
-      shots.add(id);
-    }
-    if(pending.size){
-      const token=digest('voice-review-v1',origin,identity(folder),cwd,working,episode,selection,[...pending]);
-      if(token!==approveVoice){
-        const warning=uncertain?unknown:refused?refusal:'Check provider history and cost before approving.';
-        throw Error(warning+' Review '+pending.size+' missing voice request'+(pending.size===1?'':'s')+' for '+episode+
-          ' ('+[...shots].join(', ')+'). To authorize this selection, repeat with --approve-voice '+token);
+    const execution=beginExecution('voice-review');
+    let outcome='failure';
+    try {
+      execution?.phase('validation');
+      const pending=new Map(),shots=new Set(),seen=new Set();
+      let uncertain=false,refused=false;
+      for(const {id,keys} of selection)for(const key of keys){
+        if(seen.has(key))continue;
+        seen.add(key);
+        checkpoint?.();
+        guard();
+        const item=entry(key);
+        if(!stat(item.lock)&&inspect(item).take)continue;
+        execution?.phase('queue');
+        const {record,revision}=await withLock(item.lock,()=>{
+          execution?.phase('validation');
+          if(!inspect(item).record){
+            execution?.phase('save');
+            save(item,'review');
+            execution?.phase('validation');
+          }
+          return inspect(item);
+        },{checkpoint});
+        if(record.state==='ready')continue;
+        uncertain ||= record.state==='unknown';
+        refused ||= record.state==='not_sent';
+        pending.set(key,revision);
+        shots.add(id);
       }
-    }
-    approved=pending;
+      if(pending.size){
+        const token=digest('voice-review-v1',origin,identity(folder),cwd,working,episode,selection,[...pending]);
+        if(token!==approveVoice){
+          const warning=uncertain?unknown:refused?refusal:'Check provider history and cost before approving.';
+          outcome='approval';
+          throw Error(warning+' Review '+pending.size+' missing voice request'+(pending.size===1?'':'s')+' for '+episode+
+            ' ('+[...shots].join(', ')+'). To authorize this selection, repeat with --approve-voice '+token);
+        }
+      }
+      approved=pending;
+      outcome='success';
+    }finally{execution?.finish(outcome);}
   }
 
   async function get(key,request) {
-    const item=entry(key);
-    let hit;
-    try{hit=inspect(item).take;}catch(error){if(custom||!(error instanceof DamagedTake))throw error;}
-    if(hit)return hit;
-    await beforeRequest?.();
-    guard();
-    return withLock(item.lock,async()=>{
+    const execution=beginExecution(custom?'voice-custom':'voice-local');
+    let outcome='failure';
+    try {
+      execution?.phase('validation');
+      const item=entry(key);
+      let hit;
+      try{hit=inspect(item).take;}catch(error){if(custom||!(error instanceof DamagedTake))throw error;}
+      if(hit){outcome='cached';return hit;}
+      execution?.phase('prepare');
+      await beforeRequest?.();
       guard();
-      check();
-      let current;
-      try{current=inspect(item);}
-      catch(error){
-        if(custom||!(error instanceof DamagedTake))throw error;
-        // Preserve old or corrupt local outputs. An untrusted link or
-        // directory is never a writable cache entry, even for Kokoro.
-        for(const path of [item.file,item.receipt]){
-          const s=stat(path);
-          if(s&&!s.isFile())throw error;
-        }
-        for(const path of [item.file,item.receipt]){
-          if(stat(path))renameSync(path,path+'.'+randomUUID()+'.rejected');
-        }
-        current={};
-      }
-      if(current.take)return current.take;
-      if(custom&&(!current.record||approved?.get(key)!==current.revision))throw changed();
-      const scratch=mkdtempSync(join(cache,'.request-')),owned=identity(stat(scratch));
-      const output=join(scratch,'take.wav');
-      try {
-        if(custom)save(item,'unknown');
-        const lock=version(stat(item.lock)),receipt=version(stat(item.receipt));
-        const ensureOwner=()=>{
-          guard();
-          if(identity(stat(scratch))!==owned||version(stat(item.lock))!==lock||
-             version(stat(item.receipt))!==receipt)throw changed();
-        };
-        let notSent=false;
-        try {
-          const result=await send({...request,output});
-          ensureOwner();
-          const original=stat(output);
-          if(custom&&result.ok===false&&result.outcome==='not_sent'&&!original&&!stat(item.file)){
-            save(item,'not_sent');
-            notSent=true;
-            throw Error(refusal);
+      execution?.phase('queue');
+      return await withLock(item.lock,async()=>{
+        execution?.phase('validation');
+        guard();
+        check();
+        let current;
+        try{current=inspect(item);}
+        catch(error){
+          if(custom||!(error instanceof DamagedTake))throw error;
+          // Preserve old or corrupt local outputs. An untrusted link or
+          // directory is never a writable cache entry, even for Kokoro.
+          for(const path of [item.file,item.receipt]){
+            const s=stat(path);
+            if(s&&!s.isFile())throw error;
           }
-          if(result.ok!==true||!original?.isFile()||original.nlink!==1n)throw damaged();
-          const data=readFileSync(output),take=decode(data);
-          if(version(stat(output))!==version(original))throw changed();
-          publish(item.file,data,false);
-          ensureOwner();
-          save(item,'ready',data);
-          if(identity(stat(scratch))===owned&&version(stat(output))===version(original))unlinkSync(output);
-          return take;
-        }catch(error){throw custom&&!notSent?Error(unknown):error;}
-      }finally{
-        if(identity(stat(scratch))===owned){
-          try{rmdirSync(scratch);}catch(error){if(error.code!=='ENOTEMPTY')throw error;}
+          for(const path of [item.file,item.receipt]){
+            if(stat(path))renameSync(path,path+'.'+randomUUID()+'.rejected');
+          }
+          current={};
         }
-      }
-    },{checkpoint});
+        if(current.take){outcome='cached';return current.take;}
+        if(custom&&(!current.record||approved?.get(key)!==current.revision))throw changed();
+        const scratch=mkdtempSync(join(cache,'.request-')),owned=identity(stat(scratch));
+        const output=join(scratch,'take.wav');
+        try {
+          if(custom){
+            execution?.phase('save');
+            save(item,'unknown');
+            outcome='unknown';
+          }
+          execution?.phase('prepare');
+          const lock=version(stat(item.lock)),receipt=version(stat(item.receipt));
+          const ensureOwner=()=>{
+            guard();
+            if(identity(stat(scratch))!==owned||version(stat(item.lock))!==lock||
+               version(stat(item.receipt))!==receipt)throw changed();
+          };
+          let notSent=false;
+          try {
+            const result=await send({...request,output},execution);
+            ensureOwner();
+            const original=stat(output);
+            if(custom&&result.ok===false&&result.outcome==='not_sent'&&!original&&!stat(item.file)){
+              execution?.phase('save');
+              save(item,'not_sent');
+              notSent=true;
+              outcome='not_sent';
+              throw Error(refusal);
+            }
+            if(result.ok!==true||!original?.isFile()||original.nlink!==1n)throw damaged();
+            const data=readFileSync(output),take=decode(data);
+            if(version(stat(output))!==version(original))throw changed();
+            execution?.phase('save');
+            publish(item.file,data,false);
+            ensureOwner();
+            save(item,'ready',data);
+            if(identity(stat(scratch))===owned&&version(stat(output))===version(original))unlinkSync(output);
+            outcome='success';
+            return take;
+          }catch(error){throw custom&&!notSent?Error(unknown):error;}
+        }finally{
+          if(identity(stat(scratch))===owned){
+            try{rmdirSync(scratch);}catch(error){if(error.code!=='ENOTEMPTY')throw error;}
+          }
+        }
+      },{checkpoint});
+    }finally{execution?.finish(outcome);}
   }
   return {review,get};
 }
