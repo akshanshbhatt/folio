@@ -2,6 +2,8 @@
 
 A creator should be able to give two people the same drawing assignment, let them choose different tools and still recognize the series. These proposals describe how Folio could do that. They are design records. Use the [current product guides](../README.md) for features available today.
 
+Read the [performance measurements and desktop options](07-performance.md) before changing the runtime. They cover CLI startup, search, Studio navigation, native rendering and playback.
+
 ## Review and implementation order
 
 The numbers link to the original review threads. Read each proposal independently. The sequence below is a suggested implementation order, starting with the smallest reusable contract. Review can happen in any order. The maintainer chooses the active proposal.
