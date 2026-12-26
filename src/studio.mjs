@@ -524,9 +524,8 @@ export function studioContext(folder, videoId, target, agent) {
   const previous = items[target]?.current;
   const store = lstatSync(storeDir, {throwIfNoEntry:false}) ? studioReviewStore(storeDir, video.id, dir) : null;
   let review = null, sceneRenderers = {};
-  if (store?.listProjects(video.id).length) {
-    const state = store.getState(video.id);
-    need(state.project.project_id === video.id, 'Review project belongs to another video.');
+  const state = store?.getStudioReview(video.id);
+  if (state) {
     review = {active: state.project.active_version, versions: state.project.versions, bundled:localBundle(dir,state.manifest),
       watcher: state.watcher, rounds: state.rounds.map(r => ({
         id:r.round_id, version:r.version, status:r.status, path:'review/rounds/' + r.round_id + '/REVIEW.md',

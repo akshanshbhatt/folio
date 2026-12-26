@@ -520,6 +520,11 @@ function directoryIdentity(path) {
   return [dev,ino,birthtimeNs];
 }
 
+// Publishing a version replaces project.json inside the same review folder.
+function reviewIdentity(dir) {
+  return [directoryIdentity(dir), directoryIdentity(join(dir, 'project.json'))];
+}
+
 // Watch every local manifest input, including paths that appear during
 // preparation. Only scene sources need fingerprints in the saved version.
 function localInputs(projectRoot, manifest) {
@@ -886,38 +891,48 @@ export class ReviewStore {
     return this.registerVersion(nativeCut(bundleDir, options));
   }
 
+  #listedProject(projects, pid, {pinFolder = false} = {}) {
+    // Select before checking access or opening files in any project folder.
+    if (typeof pid !== 'string' || !Object.hasOwn(projects, pid)) return null;
+    const entry = projects[pid];
+    if (typeof entry?.project_root !== 'string' || !entry.project_root ||
+      (entry.project_id !== undefined && entry.project_id !== pid)) return null;
+    if (this.allowProject && !this.allowProject(pid, entry.project_root)) return null;
+    const dir = join(entry.project_root, 'review');
+    const projPath = join(dir, 'project.json');
+    if (!exists(projPath)) return null;
+    try {
+      const identity = pinFolder ? reviewIdentity(dir) : null;
+      const project = json(projPath);
+      if (project.project_id !== undefined && project.project_id !== pid) return null;
+      const inbox = this._readInbox(dir);
+      if (inbox.project_id !== undefined && inbox.project_id !== pid) return null;
+      const rounds = Array.isArray(inbox.pending_rounds) ? inbox.pending_rounds : [];
+      return {
+        project, dir, identity, rounds,
+        summary: {
+          project_id: pid,
+          title: project.title || entry.title || pid,
+          project_root: entry.project_root,
+          latest_version: project.active_version,
+          version_count: (project.versions || []).filter(v => !v.stream_for).length,
+          pending_rounds: rounds.length,
+          updated_at: project.updated_at || entry.updated_at,
+        },
+      };
+    } catch {
+      // A broken listing must not hide other registered projects.
+      return null;
+    }
+  }
+
   #projectRows(projectId, includeRounds) {
     const projects = this._loadRegistry().projects || {};
-    // Select before checking access or opening files in any project folder.
-    if (projectId !== null && (typeof projectId !== 'string' || !Object.hasOwn(projects, projectId))) return [];
     const ids = projectId === null ? Object.keys(projects) : [projectId];
     const items = [];
     for (const pid of ids) {
-      const entry = projects[pid];
-      if (typeof entry?.project_root !== 'string' || !entry.project_root ||
-        (entry.project_id !== undefined && entry.project_id !== pid)) continue;
-      if (this.allowProject && !this.allowProject(pid,entry.project_root)) continue;
-      const projPath = join(entry.project_root, 'review', 'project.json');
-      if (!exists(projPath)) continue;
-      try {
-        const proj = json(projPath);
-        if (proj.project_id !== undefined && proj.project_id !== pid) continue;
-        const inbox = this._readInbox(join(entry.project_root, 'review'));
-        if (inbox.project_id !== undefined && inbox.project_id !== pid) continue;
-        const rounds = Array.isArray(inbox.pending_rounds) ? inbox.pending_rounds : [];
-        items.push({
-          project_id: pid,
-          title: proj.title || entry.title || pid,
-          project_root: entry.project_root,
-          latest_version: proj.active_version,
-          version_count: (proj.versions || []).filter(v => !v.stream_for).length,
-          pending_rounds: rounds.length,
-          ...(includeRounds && {rounds}),
-          updated_at: proj.updated_at || entry.updated_at,
-        });
-      } catch {
-        // Ignore broken entries
-      }
+      const row = this.#listedProject(projects, pid);
+      if (row) items.push(includeRounds ? {...row.summary, rounds:row.rounds} : row.summary);
     }
     return items.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
   }
@@ -1065,18 +1080,15 @@ export class ReviewStore {
     return inbox;
   }
 
-  getState(projectId, version = null) {
-    const root = this._projectRoot(projectId);
-    const rdir = join(root, 'review');
-    const proj = json(join(rdir, 'project.json'));
-    const ver = version || proj.active_version;
-    this._checkVersion(proj, ver);
-    const vdir = join(rdir, 'versions', ver);
-    if (!exists(join(vdir, 'manifest.json'))) throw new ReviewNotFound(`Unknown version ${ver} for ${projectId}`);
+  #readCut(projectId, rdir, project, version) {
+    this._checkVersion(project, version);
+    const vdir = join(rdir, 'versions', version);
+    const file = join(vdir, 'manifest.json');
+    if (!exists(file)) throw new ReviewNotFound(`Unknown version ${version} for ${projectId}`);
+    return {manifest:json(file), vdir};
+  }
 
-    const manifest = json(join(vdir, 'manifest.json'));
-    const waveform = exists(join(vdir, 'waveform.json')) ? json(join(vdir, 'waveform.json')) : {peaks: [], duration_sec: 0};
-
+  #readRounds(rdir) {
     const rounds = [];
     const roundsDir = join(rdir, 'rounds');
     if (exists(roundsDir)) {
@@ -1085,12 +1097,42 @@ export class ReviewStore {
         if (exists(rp)) rounds.push(json(rp));
       }
     }
+    return rounds;
+  }
+
+  // Studio needs the active cut and discussion. Reuse the records that
+  // established eligibility, leaving playback data to the desk.
+  getStudioReview(projectId) {
+    const row = this.#listedProject(this._loadRegistry().projects || {}, projectId, {pinFolder:true});
+    if (!row) return null;
+    const {dir, project, identity} = row;
+    need(project.project_id === projectId, 'Review project belongs to another video.');
+    const checkFolder = () => {
+      try {
+        if (isDeepStrictEqual(reviewIdentity(dir), identity)) return;
+      } catch { /* A move or restore can temporarily remove the folder. */ }
+      throw new ReviewConflict('The review folder changed or a new cut registered. Read context again.');
+    };
+    checkFolder();
+    const {manifest} = this.#readCut(projectId, dir, project, project.active_version);
+    const rounds = this.#readRounds(dir);
+    checkFolder();
+    return {project, manifest, rounds, watcher:this.watcherStatus(projectId)};
+  }
+
+  getState(projectId, version = null) {
+    const root = this._projectRoot(projectId);
+    const rdir = join(root, 'review');
+    const proj = json(join(rdir, 'project.json'));
+    const ver = version || proj.active_version;
+    const {manifest, vdir} = this.#readCut(projectId, rdir, proj, ver);
+    const waveform = exists(join(vdir, 'waveform.json')) ? json(join(vdir, 'waveform.json')) : {peaks: [], duration_sec: 0};
     return {
       project: proj,
       version: ver,
       manifest,
       waveform,
-      rounds,
+      rounds: this.#readRounds(rdir),
       inbox: this._readInbox(rdir),
       watcher: this.watcherStatus(projectId),
       project_root_abs: root,

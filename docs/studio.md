@@ -670,11 +670,17 @@ node src/cli.mjs review inbox \
 
 On a fresh demo, look for `review.active` set to `v1` and an empty `pending` array. In **Final review**, open Review Desk, save a note and select **Submit review**. Repeat the inbox command. The round appears as `submitted`. Reading it leaves it available for the worker.
 
+Run the context command again before starting the worker. The Script base stays at 1, the active cut stays at `v1` and `review.rounds[0].status` now reads `submitted`. Check the note under `review.rounds[0].notes`. A new request reads the registry, project record and inbox once each. It keeps no cached copy between requests.
+
+Studio can read the assignment and notes without loading the cut’s audio waveform. Review Desk still loads it for playback. If the desk reports a damaged waveform, keep the cut and rounds intact and restore the matching waveform from a backup. A successful context read alone cannot verify playback.
+
 Studio context, worker polls and the [inbox and watch commands](interactive-review.md#hand-off-a-round-and-check-the-revision) for one video still read the shared registry. They skip other videos’ review folders. Each poll reads the selected inbox afresh. Omit `--project` from the inbox command to see all pending rounds.
 
 An empty inbox alone cannot confirm that a video is registered. If the expected cut or round is missing, check the folder and video ID with `node src/cli.mjs review list --store "$STORE"`. A missing or unreadable project can be absent from the list. A damaged queue can look empty. Check the saved round in **Final review** before submitting again.
 
 If Studio reports that a review belongs to another folder, stop the worker and check the Studio root and video ID. A moved project can still have a registry pointing to its old location. Open the original project or restore the matching registry and video folders together. Confirm the active cut and round before restarting the worker.
+
+If a new cut registers or the review folder changes during a context read, discard the result. Wait for registration or the move to finish and repeat the read. Check the active version before acting on the notes. Repeating the read does not register another cut.
 
 ### Run a trusted editor
 
