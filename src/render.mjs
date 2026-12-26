@@ -150,8 +150,15 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
   const [x,y]=e.format==='short'?[9,16]:[16,9];
   const scale=2*Math.ceil(Math.min(width/x,height/y)/2);
   const canvasWidth=x*scale, canvasHeight=y*scale;
+  const needsFit=canvasWidth!==width||canvasHeight!==height;
+  // Limit decode distance on the final UHD picture. Fitted masters get
+  // their keyframes on the fit pass, never on the intermediate shots.
+  const uhd=profile==='master' && Math.max(width,height)===3840 && Math.min(width,height)===2160;
+  const keyframeInterval=uhd?fps/2:null;
+  const shotInterval=needsFit?null:keyframeInterval;
   // Proofs carry a visible label. Keep ordinary non-Studio shot keys stable.
   const pictureContext=(e.proofOf||e.studio?.schema===1)?[Boolean(e.proofOf)]:[];
+  if(shotInterval)pictureContext.push({keyframeInterval:shotInterval});
   // A stage plug-in receives the whole episode (including title and question).
   // Its picture can change even if the individual shot stayed the same.
   if(brand.plugins?.stage?.[brand.stage])pictureContext.push(e);
@@ -222,7 +229,8 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
           message:'Drawing shot '+(index+1)+' of '+e.shots.length+' · '+shot.id,
         }));
         const checkShot=await ensureShot({output,channel,brand:paintedBrand,e,shot,index,draw,width:canvasWidth,height:canvasHeight,
-          fps,profile,frames,cues,burn,onFrames,checkpoint,plugins:await plugins(channel,brand,shot)},
+          fps,profile,frames,cues,burn,onFrames,checkpoint,keyframeInterval:shotInterval,
+          plugins:await plugins(channel,brand,shot)},
         async options=>{
           if(renderer){
             onProgress?.({phase:'drawing',message:'Rendering '+shot.id+' with '+renderer.name});
@@ -370,11 +378,12 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
     const movie=join(tmp,'film.mp4');
     let picture=['-f','concat','-safe','0','-i',list];
     const fitted=join(tmp,'fitted.mp4');
-    if(canvasWidth!==width||canvasHeight!==height){
+    if(needsFit){
       // Fit once, before any AAC correction passes. Ordinary masters and
       // review cuts keep the original stream-copy path.
       const filter=`scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,format=yuv444p,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p`;
-      ff([...picture,'-an','-filter_threads','2','-vf',filter,'-c:v','libx264','-preset','ultrafast','-crf','15','-threads','4',fitted]);
+      const keyframes=keyframeInterval?['-g',String(keyframeInterval)]:[];
+      ff([...picture,'-an','-filter_threads','2','-vf',filter,'-c:v','libx264','-preset','ultrafast','-crf','15','-threads','4',...keyframes,fitted]);
       assembly.add(fitted);
       picture=['-i',fitted];
     }

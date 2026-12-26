@@ -81,6 +81,7 @@ export async function encodeShot(o) {
     source='[v]';
   }
   args.push('-filter_complex_threads','2','-filter_complex',filters.join(';'),'-map',source,'-frames:v',String(frames),'-an');
+  if(o.keyframeInterval) args.push('-g',String(o.keyframeInterval));
   args.push('-c:v','libx264','-preset',o.profile==='master'?'ultrafast':'veryfast','-crf',o.profile==='master'?'15':'18','-threads','4','-pix_fmt','yuv420p','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709',tmp);
   // Specify the RGB→YUV matrix explicitly, independently from the stream metadata.
   const pos=args.indexOf('-filter_complex')+1;
