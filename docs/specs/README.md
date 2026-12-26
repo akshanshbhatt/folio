@@ -54,6 +54,13 @@ The first checks for [proposal 10](https://github.com/akshanshbhatt/folio/pull/1
 
 For 10-B through 10-D, [continue a listing](../studio-traversal.md#check-a-cursor-across-runtimes) and [recover a lost Script receipt](../studio-operations.md#check-a-lost-reply-across-runtimes) across runtimes. The [numeric checks](../../tests/studio-operation-pins.test.mjs) protect version numbers. The [comparison](../../tests/fixtures/runtime-operations.mjs) exercises competing saves, cancellation and recovery on both sides of publication.
 
+## Production workers
+
+For 10-E and 10-F in [proposal 10](https://github.com/akshanshbhatt/folio/pull/19), [check an interrupted save](../studio.md#check-an-interrupted-save) and [compare both runtimes](../../CONTRIBUTING.md#check-interrupted-studio-jobs). The [recovery flow](../architecture.md#how-an-interrupted-job-settles) covers the queue, active cut and delivery folder.
+
+- [Job controls](../../tests/studio-jobs.test.mjs), [browser recovery](../../tests/studio-jobs-browser.test.mjs), [queue consistency](../../tests/studio-queue-recovery.test.mjs) and [interrupted publication](../../tests/studio-interruption.test.mjs) cover disconnects and dispatcher loss.
+- [Worker deadlines](../../tests/studio-worker-timeout.test.mjs), [FFmpeg pipes](../../tests/render-pipes.test.mjs) and [external renderers](../../tests/scene-renderer-timeout.test.mjs) exercise [stalled drawing](../registration-performance.md#if-drawing-stops) and [scene recovery](../renderers.md#recover-from-a-stalled-scene-render).
+
 ## Cut registration and render reuse
 
 The [registration change](https://github.com/akshanshbhatt/folio/pull/16) covers the first part of 07-C and registration safeguards in 07-D. [Try a concurrent edit](../studio.md#keep-editing-while-a-cut-is-checked) and [measure reuse](../registration-performance.md) with the public wheel proof. See the checks for [media preparation](../../tests/review-preparation.test.mjs), [late results](../../tests/studio-registration.test.mjs), [cache integrity](../../tests/integrity.test.mjs) and [timing output](../../tests/measure-registration.test.mjs).

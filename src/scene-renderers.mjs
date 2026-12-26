@@ -1,8 +1,10 @@
 // A scene may have several implementations. Only the selected one executes.
 // Paths refer to files in the trusted channel, never to programs on the host.
-import {readFileSync, realpathSync, rmSync} from 'node:fs';
+import {spawn} from 'node:child_process';
+import {linkSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
-import {ROOT, digest, exists, json, run, safeId, write} from './common.mjs';
+import {ROOT, digest, exists, json, safeId, write} from './common.mjs';
+import {watchOutputFiles} from './export-files.mjs';
 import {localPath, realFile} from './project-file.mjs';
 import {remotionVersions,validCompositionId} from '../adapters/remotion.mjs';
 
@@ -78,11 +80,60 @@ export function pictureSource(shot, channel, inputs) {
   return {name, entry, key, versions};
 }
 
-export function renderPlate(source, options, tmp, size) {
+// The adapter may launch a browser, renderer and encoder. Drain both pipes
+// without retaining tool logs or returning them in the public job history.
+function runAdapter(name, profile, request, {timeoutMs = 3_600_000, maxOutputBytes = 32*1024*1024} = {}) {
+  const input = JSON.stringify(request);
+  const detached = process.platform !== 'win32';
+  const env = profile === 'review' ? {...process.env, FOLIO_REMOTION_TEST:'1'} : process.env;
+  return new Promise((resolve,reject) => {
+    const deadline = performance.now()+timeoutMs;
+    const child = spawn(process.execPath,[adapter,name],{detached,env,stdio:'pipe'});
+    let bytes = 0, failure, closed = false;
+    let timer = setTimeout(() => stop('timed out'),timeoutMs);
+    function stop(reason) {
+      if (failure || closed) return;
+      failure = Error(name+' scene renderer '+reason+'. Check the local tool and scene before retrying.');
+      clearTimeout(timer);
+      // A failed adapter may already have exited while its tool is still
+      // running. Signal only the group created for this invocation.
+      if (child.pid) {
+        try {
+          if (detached) process.kill(-child.pid,'SIGKILL');
+          else child.kill('SIGKILL');
+        } catch (error) {
+          if (error.code !== 'ESRCH') failure = Error(name+' renderer cleanup uncertain. Check local processes.');
+        }
+      }
+      timer = setTimeout(() => {
+        child.unref();
+        reject(Error(name+' renderer did not stop. Check local processes and temporary files.'));
+      },2000);
+      for (const stream of child.stdio) stream?.destroy();
+    }
+    child.on('error',() => stop('failed to start'));
+    child.once('exit',code => { if (code !== 0) stop('failed'); });
+    child.once('close',code => {
+      if (code !== 0) stop('failed');
+      else if (performance.now() >= deadline) stop('timed out');
+      closed = true;
+      clearTimeout(timer);
+      if (failure) reject(failure);
+      else resolve();
+    });
+    for (const stream of child.stdio) stream?.on('error',() => stop('failed to communicate'));
+    for (const pipe of [child.stdout,child.stderr]) pipe?.on('data',chunk => {
+      bytes += chunk.length;
+      if (bytes > maxOutputBytes) stop('exceeded its output limit');
+    });
+    child.stdin?.end(input);
+  });
+}
+
+export async function renderPlate(source, options, tmp, size, limits) {
   const {name, entry} = source;
   const {channel, shot, fps, frames, profile, checkpoint} = options;
-  const cues = join(tmp, 'plate-cues.json'), video = join(tmp, 'plate.mp4');
-  const inputs = {cues, [name === 'blender' ? 'scene' : 'composition']:join(channel, entry.file)};
+  const inputs = {[name === 'blender' ? 'scene' : 'composition']:join(channel, entry.file)};
   const settings = {shot:shot.id, assets:{}};
   if (name === 'remotion') {
     Object.assign(settings, {compositionId:entry.compositionId, ...size});
@@ -92,17 +143,35 @@ export function renderPlate(source, options, tmp, size) {
     inputs['asset'+idx] = join(channel, path);
     settings.assets['asset'+idx] = dest;
   }
-  write(cues, {fps, shots:[{id:shot.id, frames, objects:shot.objects, actions:shot.resolvedActions,
-    motionStart:shot.motionStart ?? 0, motion:shot.motion ?? 2}]});
+  checkpoint?.();
+  const scratch = mkdtempSync(join(tmp,'.scene-'));
+  const original = lstatSync(scratch,{bigint:true});
+  const owns = () => {
+    const now = lstatSync(scratch,{bigint:true,throwIfNoEntry:false});
+    return now?.isDirectory() && now.dev === original.dev && now.ino === original.ino && now.birthtimeNs === original.birthtimeNs;
+  };
+  let cleanup = true;
   try {
-    checkpoint?.();
-    run(process.execPath, [adapter, name], {
-      stdio:['pipe','pipe','pipe'], input:JSON.stringify({inputs,settings,outputs:{video}}),
-      env:profile === 'review' ? {...process.env, FOLIO_REMOTION_TEST:'1'} : process.env,
-    });
-    checkpoint?.();
-    return video;
+    inputs.cues = join(scratch,'plate-cues.json');
+    write(inputs.cues,{fps,shots:[{id:shot.id,frames,objects:shot.objects,actions:shot.resolvedActions,
+      motionStart:shot.motionStart ?? 0,motion:shot.motion ?? 2}]});
+    const video = join(scratch,'plate.mp4');
+    await runAdapter(name,profile,{inputs,settings,outputs:{video}},limits);
+    // A pause may outlive this exact file. Check even on cancellation
+    // before deleting anything that might now belong to another writer.
+    const checked = watchOutputFiles('scene rendering');
+    cleanup = false;
+    checked.add(video);
+    try { checkpoint?.(); }
+    finally {
+      if (!owns()) throw Error('Scene folder changed during render.');
+      checked.check();
+      cleanup = true;
+    }
+    const plate = join(tmp,'plate.mp4');
+    linkSync(video,plate);
+    return plate;
   } finally {
-    rmSync(cues, {force:true});
+    if (cleanup && owns()) rmSync(scratch,{recursive:true,force:true});
   }
 }

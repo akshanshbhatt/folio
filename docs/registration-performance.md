@@ -51,6 +51,18 @@ The example uses a bundled recording. A custom voice worker may charge for an un
 
 A decodable red shot can have the same timing and dimensions as the requested blue shot. When a picture is needed for assembly, Folio checks the shot key, byte count and SHA-256 digest in a version 1 `.sha256.json` receipt. A missing, malformed, unkeyed or mismatched receipt requires a fresh encode. Allow room for both copies. Folio retains previous files with a `.damaged-` suffix and a unique ID. Inspect them before removal. Use a fresh cache if you cannot establish ownership. Keep the original sources and verified output bundles intact.
 
+### If a media command hangs
+
+For example, if the last step on v2 is **Checking the finished video and audio**, allow time for a full decode. Synchronous FFmpeg and ffprobe commands have a one-hour limit per invocation. A timeout stops the command. Check the source and available resources, then [inspect the attempt](studio.md#check-an-interrupted-save) before retrying. External [scene renderers](renderers.md) run separately.
+
+### If drawing stops
+
+For example, **Drawing shot 1 of 1** can stay at zero if FFmpeg stops reading the first frame. Choose **Cancel** in Studio and wait for the job to finish stopping. Check the active cut, available disk space and the local FFmpeg installation before starting again. Keep any earlier verified shot and its receipt.
+
+While drawing a shot, Folio checks for cancellation even while waiting for a video frame, a blocked write or FFmpeg to exit. A wait over two minutes of active time or more than 1 MiB of error output from one of these processes stops the shot. Time spent paused at a Studio checkpoint does not count. A failed decoder can invalidate even a complete last frame. Folio discards the unfinished candidate and leaves the previous shot alone.
+
+These limits apply to the shot encoder and directed video decoder. On macOS and Linux, cancellation and timeouts also stop helpers in their process groups. If an editor moves a temporary shot while a job is paused, Folio leaves any replacement in place. After a host crash or cleanup error, check for surviving processes and verify ownership before removing temporary files.
+
 ## Read the registration results
 
 The probe registers the prepared film in a fresh review store after the four renders. It checks the active version, movie digest, revision and a nonempty audio signal. In this example the median `registration.callback` was **3.12 ms** until a scheduled callback could run. The median `registration.wall` was **60.62 ms** until registration finished. Worker startup can increase total time while freeing the host to handle other requests.

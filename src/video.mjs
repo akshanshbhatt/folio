@@ -1,9 +1,7 @@
-import {spawn} from 'node:child_process';
-import {join} from 'node:path';
-import {once} from 'node:events';
-import {rmSync,renameSync} from 'node:fs';
+import {ffmpegPipe} from './ffmpeg-pipe.mjs';
+import {closeSync,fstatSync,lstatSync,openSync,rmSync,renameSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import {exists,inside,probe,run} from './common.mjs';
+import {exists,inside,probe} from './common.mjs';
 import {directedPlate} from './mediaplate.mjs';
 import {webPlate} from './webplate.mjs';
 import {progress} from './motion.mjs';
@@ -52,9 +50,9 @@ export async function encodeShot(o) {
   let media;
   if(o.plate) {
     const size=plateSize(o);
-    media=await directedPlate({file:o.plate,video:{duration:frames/fps}}, {}, size.width,size.height,fps,frames);
+    media=await directedPlate({file:o.plate,video:{duration:frames/fps}}, {}, size.width,size.height,fps,frames,o);
   } else if(shot.component==='media'&&needsDirection) {
-    media=await directedPlate(imageMedia(o.channel,shot.params),shot.params,Math.round(box.w*scale),Math.round(box.h*scale),fps,frames);
+    media=await directedPlate(imageMedia(o.channel,shot.params),shot.params,Math.round(box.w*scale),Math.round(box.h*scale),fps,frames,o);
   }
   const sequence=samples(frames,fps,media?.moving?{...shot,continuous:true}:shot,o.cues,o.burn);
   let web,webImage,lastProgress;
@@ -87,7 +85,15 @@ export async function encodeShot(o) {
   // Specify the RGB→YUV matrix explicitly, independently from the stream metadata.
   const pos=args.indexOf('-filter_complex')+1;
   if(fastOverlay){args[pos]+=';'+source+colour+'[out]';args[args.indexOf('-map')+1]='[out]';}
-  let child,done;
+  // A pause can outlive the file or its containing folder. Keep a descriptor
+  // for our temporary file so a replacement cannot be published or removed.
+  let encoder,fd;
+  function ownsTemporaryFile(){
+    if(fd===undefined)return false;
+    const original=fstatSync(fd,{bigint:true});
+    const current=lstatSync(tmp,{bigint:true,throwIfNoEntry:false});
+    return current?.isFile() && current.dev===original.dev && current.ino===original.ino;
+  }
   try{
     // Holds reuse one drawing. Count only frames actually painted and handed
     // to the encoder, and bound the rate of progress writes on long shots.
@@ -108,33 +114,31 @@ export async function encodeShot(o) {
       const frame=paint(t,sub).data();
       // A looping still overlay can outlive an empty primary stream. Only
       // start its encoder once we have a complete first frame to write.
-      if(!child){
-        child=spawn('ffmpeg',args,{stdio:['pipe','ignore','pipe']});let error='';
-        child.stderr.on('data',b=>error=(error+b.toString()).slice(-2400));
-        child.stdin.on('error',()=>{});
-        done=once(child,'close').then(([code])=>{if(code!==0)throw Error('FFmpeg shot '+shot.id+': '+error);});
-        done.catch(()=>{});
+      if(!encoder){
+        fd=openSync(tmp,'wx');
+        encoder=ffmpegPipe(args,'encoder',o);
       }
-      if(!child.stdin.write(frame)) await Promise.race([once(child.stdin,'drain'),done.then(()=>{throw Error('FFmpeg ended early');})]);
+      await encoder.write(frame);
       if(o.onFrames && (++drawn===sequence.length || Date.now()-reportedAt>=350)){
         o.onFrames(drawn,sequence.length);
         reportedAt=Date.now();
       }
     }
-    child.stdin.end();await done;
+    await encoder.finish();
+    await media?.finish?.();
     o.checkpoint?.();
+    if(!ownsTemporaryFile())throw Error('Temporary shot changed during encoding.');
     const stream=probe(tmp).streams[0];
     if(Number(stream.nb_frames)!==frames) throw Error(shot.id+': expected '+frames+' frames, got '+stream.nb_frames);
+    if(!ownsTemporaryFile())throw Error('Temporary shot changed during verification.');
     renameSync(tmp,o.output);
   }finally{
-    // A cancelled paint can leave FFmpeg waiting for the next frame. Give it
-    // EOF and wait for its file to close before removing the partial output.
-    if(child){
-      if(!child.stdin.writableEnded)child.stdin.end();
-      await done.catch(()=>{});
+    try{
+      await Promise.all([encoder?.stop(),media?.close()]);
+      if(ownsTemporaryFile())rmSync(tmp,{force:true});
+    }finally{
+      if(fd!==undefined)closeSync(fd);
+      if(web)await web.close();
     }
-    rmSync(tmp,{force:true});
-    media?.close();
-    if(web)await web.close();
   }
 }

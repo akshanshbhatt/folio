@@ -171,6 +171,29 @@ test('browser jobs recover from render and delivery failures, reconnect, protect
   assert.ok(receipt.warnings.length);
   await page.locator('#jobHistory summary').click();
   assert.match(await page.locator('#jobHistory').textContent(),/Failed/);
+  // The last save may have landed. Do not offer a retry or present an
+  // unconfirmed destination as a verified result, including after reload.
+  const archive = join(root,'.folio/studio-jobs',video+'.json');
+  const [delivery, ,renderJob] = history();
+  const unknown = ({result,...job}) => ({...job,status:'unknown',error:'Inspect the final save.'});
+  write(archive,[unknown(delivery),unknown(renderJob)]);
+  await stage('release');
+  assert.match(await page.locator('#jobStatus').textContent(),/Outcome unknown/);
+  assert.match(await page.locator('#jobError').textContent(),/Inspect the final save/);
+  assert.equal(await button('Copy delivery path').count(),0);
+  assert.equal(await button('Retry delivery').count(),0);
+  assert.equal(await button('Start delivery').isDisabled(),true);
+  await suffix.fill('SECOND');
+  await suffix.press('Enter');
+  assert.equal(await button('Start delivery').isDisabled(),true);
+  await suffix.fill('third');
+  assert.equal(await button('Start delivery').isEnabled(),true);
+  await stage('assembly');
+  assert.match(await page.locator('#jobStatus').textContent(),/Outcome unknown/);
+  assert.equal(await page.locator('#jobStatus a').count(),0);
+  assert.equal(await button('Retry render').count(),0);
+  assert.equal(await button('Start render').isDisabled(),true);
+  assert.deepEqual(history().map(job => job.status),['unknown','unknown']);
   await page.setViewportSize({width:360,height:800});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
   assert.deepEqual(errors,[]);

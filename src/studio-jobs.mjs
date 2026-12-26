@@ -7,9 +7,9 @@ import {hostname} from 'node:os';
 import {join} from 'node:path';
 import {digest,safeId} from './common.mjs';
 import {ReviewConflict,ReviewError} from './review-engine.mjs';
-import {productionInputs,studioContext,videoFolder} from './studio.mjs';
-import {archived,checkLegacy,checkPriority,lockedQueue,projectQueue,publicJob} from './studio-queue.mjs';
-export {controlJob,jobHistory,projectQueue} from './studio-queue.mjs';
+import {productionInputs,studioBinding,studioContext,videoFolder} from './studio.mjs';
+import {archived,checkLegacy,checkPriority,deliveryName,jobBinding,lockedQueue,jobSnapshot,publicJob,queueLimit} from './studio-queue.mjs';
+export {controlJob,jobHistory,jobSnapshot,projectQueue} from './studio-queue.mjs';
 
 const need = (ok,message) => { if (!ok) throw new ReviewError(message); };
 const stat = file => lstatSync(file,{throwIfNoEntry:false});
@@ -33,10 +33,11 @@ export function jobSource({channel, episode, recordings} = {}) {
   return source;
 }
 
-export function nextVersion(review,video,queue) {
+export function nextVersion(review,video,queue,history = []) {
   let n = 0;
   const pending = queue.filter(j => j.video === video && j.kind === 'render');
-  for (const cut of [...(review?.versions ?? []), ...pending]) {
+  const uncertain = history.filter(j => j.kind === 'render' && j.video === video && j.status === 'unknown');
+  for (const cut of [...(review?.versions ?? []), ...pending, ...uncertain]) {
     const value = parseInt(cut.version.slice(1),10);
     if (Number.isSafeInteger(value + 1)) n = Math.max(n, value);
   }
@@ -46,20 +47,23 @@ export function nextVersion(review,video,queue) {
 // Reservations can change while the page is open. Only a change in actual
 // saved inputs, source selection or active cut invalidates that page.
 export function savedInputs(root,ctx,source) {
-  return digest(root,source,ctx.video,ctx.review?.rounds ?? [],Object.values(ctx.items).map(row => row.current));
+  return digest(root,studioBinding(root,ctx.directory),source,ctx.video,ctx.review?.rounds ?? [],Object.values(ctx.items).map(row => row.current));
 }
 
-export function jobSettings(root,ctx,source,queue = projectQueue(root)) {
+export function jobSettings(root,ctx,source,{queue,history} = jobSnapshot(root,ctx.video.id)) {
   const {video,review} = ctx;
   const active = review?.active ?? null;
-  const version = nextVersion(review,video.id,queue);
+  const version = nextVersion(review,video.id,queue,history);
   const directory = review?.build?.profile === 'master' && !review.build.stale && /^v\d+[\w.-]*$/.test(active)
     ? root+'-'+video.id+'-'+active : null;
   let label = source.channel ? 'Channel '+source.channel+(source.episode ? ' · '+source.episode : '')
     : review?.bundled ? 'Active Folio bundle '+active : null;
   if (label && source.recordings) label += ' · Recordings '+source.recordings;
-  const base = digest(savedInputs(root,ctx,source),active,review?.build ?? null);
-  return {base,source:label,inputs:source,version,directory,queue:queue.map(publicJob)};
+  // A client that lost its reply must see any uncertain saves before a
+  // fresh start. Normal reservations still do not invalidate the form.
+  const unknown = history.filter(job => job.status === 'unknown').map(job => job.id).sort();
+  const base = digest(savedInputs(root,ctx,source),active,review?.build ?? null,unknown);
+  return {base,source:label,inputs:source,version,directory,queue:queue.map(publicJob),history};
 }
 
 function validate(op) {
@@ -77,28 +81,43 @@ function validate(op) {
   }
 }
 
+// A version can contain a suffix itself, and a video ID can contain a
+// version component. Check the actual destination against only the video
+// histories whose names could produce it.
+function checkDelivery(root,queue,job) {
+  const name = deliveryName(job).toLowerCase();
+  const same = row => row.kind === 'deliver' && deliveryName(row).toLowerCase() === name;
+  if (queue.some(same)) throw new ReviewConflict('That delivery is already in the project queue.');
+  for (const match of name.matchAll(/-v\d/g)) {
+    const video = name.slice(0,match.index);
+    if (safeId(video) && archived(root,video).some(row => row.status === 'unknown' && same(row))) {
+      throw new ReviewConflict('Delivery outcome unknown. Inspect the original folder and use a fresh suffix for a separate copy.');
+    }
+  }
+}
+
 function admit(root,source,op,send) {
   validate(op);
   videoFolder(root,op.video);
   return lockedQueue(root,queue => {
     checkLegacy(root);
+    if (queue.length >= queueLimit) throw new ReviewConflict('Project queue is full. Wait for a slot or cancel a waiting job.');
     const ctx = studioContext(root,op.video);
-    const settings = jobSettings(root,ctx,source,queue);
+    const previous = archived(root,op.video);
+    const settings = jobSettings(root,ctx,source,{queue,history:previous});
     if (settings.base !== op.base) throw new ReviewConflict('The saved inputs or cut changed. Reload the video before starting a job.');
     const render = op.kind === 'render';
     const suffix = op.suffix ?? '';
-    const live = queue.filter(job => job.video === op.video);
     const expected = {active:ctx.review?.active ?? null,signature:productionInputs(ctx).signature};
-    if (live.some(job => job.kind === op.kind && (render ? job.profile === op.profile :
-      job.version === expected.active && job.suffix.toLowerCase() === suffix.toLowerCase()))) {
+    if (render && queue.some(job => job.video === op.video && job.kind === 'render' && job.profile === op.profile)) {
       throw new ReviewConflict('That job is already in the project queue.');
     }
     const job = {id:randomUUID(),video:op.video,title:ctx.video.title,kind:op.kind,status:'queued',priority:op.priority ?? 'normal',
       createdAt:new Date().toISOString(),progress:{phase:'queued',message:'Waiting in the project queue'}};
     job.updatedAt = job.createdAt;
-    const previous = archived(root,op.video);
     if (op.retry !== undefined) {
       const failed = previous.find(row => row.id === op.retry);
+      if (failed?.status === 'unknown') throw new ReviewConflict('Outcome unknown. Check the final save before starting a separate job.');
       need(failed && ['failed','cancelled'].includes(failed.status) && failed.kind === job.kind && failed.profile === op.profile,
         'Choose a failed or cancelled attempt for this video and operation.');
       if (previous.find(row => row.kind === op.kind && row.profile === op.profile) !== failed ||
@@ -119,12 +138,14 @@ function admit(root,source,op,send) {
       need(settings.directory, 'Render a current Studio master before delivery.');
       job.version = expected.active;
       job.suffix = suffix;
-      options = {version:job.version,dir:settings.directory+(suffix ? '-'+suffix : ''),expected};
+      checkDelivery(root,queue,job);
+      options = {version:job.version,dir:root+'-'+deliveryName(job),expected};
     }
-    const pid = send({root,job,options,source,base:settings.base,snapshot:savedInputs(root,ctx,source)});
+    const bound = {...job,binding:jobBinding(root,op.video)};
+    const pid = send({root,job:bound,options,source,base:settings.base,snapshot:savedInputs(root,ctx,source)});
     // Keep the cut we expect separate from the trusted source in the dispatcher.
     const predecessor = render ? {version:expected.active} : undefined;
-    queue.push({...job,host:hostname(),pid,predecessor});
+    queue.push({...bound,host:hostname(),pid,predecessor});
     return job;
   });
 }

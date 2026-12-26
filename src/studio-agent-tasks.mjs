@@ -6,7 +6,7 @@ import {ReviewError, ReviewStore} from './review-engine.mjs';
 import {changeStudio, studioContext} from './studio.mjs';
 import {storyAvailable, storyVisible} from './studio-script.mjs';
 import {limits} from './studio-operation-schema.mjs';
-import {nextVersion, projectQueue} from './studio-jobs.mjs';
+import {nextVersion, jobSnapshot} from './studio-jobs.mjs';
 import {runReviewWorker} from './studio-worker.mjs';
 import {prepareRevisionLabels, revisionInstructions, revisionSchema, validateRevision} from './studio-revision.mjs';
 
@@ -187,7 +187,8 @@ export async function reviseCut({root,video,job,ask,progress,signal,render}) {
         await progress('Resolving conflicting edits',{results:{}});
         throw error;
       }
-      const version = nextVersion(context.review,video,projectQueue(root));
+      const {queue,history} = jobSnapshot(root,video);
+      const version = nextVersion(context.review,video,queue,history);
       await progress('Rendering '+version);
       signal.throwIfAborted();
       const output = await render({dir:context.directory,activeVersion:job.cut,version,outstanding,result:combined,signal});
