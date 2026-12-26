@@ -10,7 +10,16 @@ export function resolve(name, context, next) {
 }
 
 if (isMainThread) {
-  if (modules.registerHooks) modules.registerHooks({resolve});
+  if (process.versions.bun) {
+    Bun.plugin({
+      name:'folio-cli-guard',
+      setup(build) {
+        build.onResolve({filter:/.*/}, ({path}) => {
+          if (blocked.has(path)) throw Error('Unexpected CLI import: ' + path);
+        });
+      },
+    });
+  } else if (modules.registerHooks) modules.registerHooks({resolve});
   else {
     // Early Node 22 has only asynchronous ESM hooks. Check synchronous
     // CommonJS loads of the native library separately before the child exits.

@@ -5,7 +5,8 @@ import {mkdtempSync, readdirSync, renameSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
-import {ROOT, run, treeHash, write} from '../src/common.mjs';
+import {run, treeHash, write} from '../src/common.mjs';
+import {cliEntry} from './fixtures/runtime-identity.mjs';
 import {withLock} from '../src/integrity.mjs';
 import {changeStudio, initStudio, revision} from '../src/studio.mjs';
 
@@ -39,7 +40,7 @@ async function workshop(t) {
   const save = (target, base, text) => changeStudio(root, {action:'save', video:'gears', target, base, outputs:{text}});
   await save('story', 0, 'Show the axle.');
   await save('script', 0, 'Show the axle.');
-  const cli = [join(ROOT, 'src/cli.mjs'), 'studio', 'ops', root];
+  const cli = [...cliEntry, 'studio', 'ops', root];
   const options = {cwd:dir, timeout:12000, killSignal:'SIGKILL', encoding:'utf8'};
   const read = join(dir, 'read.json');
   write(read, run(process.execPath, [...cli, 'read', 'gears', 'script'], options));

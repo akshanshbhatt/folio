@@ -50,6 +50,8 @@ The read-only portion of 09-A covers [listing videos, targets and revisions](../
 
 The [CLI change](https://github.com/akshanshbhatt/folio/pull/15) implements 07-A from [the performance proposal](https://github.com/akshanshbhatt/folio/pull/10). Start with the [fresh Script read](../studio.md#read-a-script-from-a-fresh-process). The [startup tests](../../tests/studio-performance-cli.test.mjs) check what the command loads. The [recorded channel](../../tests/channel-brand.test.mjs) and [cut import](../../tests/studio-cuts.test.mjs) tests cover the media commands.
 
+The first checks for [proposal 10](https://github.com/akshanshbhatt/folio/pull/19) cover runtime identity and startup isolation (10-A and 10-I). [Run the pilot](../../CONTRIBUTING.md#check-a-runtime-before-comparing-speed) and see the [failure cases](../../tests/runtime-harness.test.mjs). Node remains the default.
+
 ## Cut registration and render reuse
 
 The [registration change](https://github.com/akshanshbhatt/folio/pull/16) covers the first part of 07-C and registration safeguards in 07-D. [Try a concurrent edit](../studio.md#keep-editing-while-a-cut-is-checked) and [measure reuse](../registration-performance.md) with the public wheel proof. See the checks for [media preparation](../../tests/review-preparation.test.mjs), [late results](../../tests/studio-registration.test.mjs), [cache integrity](../../tests/integrity.test.mjs) and [timing output](../../tests/measure-registration.test.mjs).
