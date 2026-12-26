@@ -164,7 +164,7 @@ test('07-A · a shot changed while loading the renderer cannot start a proof', a
   assert.equal(treeHash(channel), before);
 });
 
-for (const action of ['register','serve']) test(`07-A · a replacement project cannot inherit studio ${action}`, async t => {
+for (const action of ['register','serve','render','deliver']) test(`07-A · a replacement project cannot inherit studio ${action}`, async t => {
   const root = await workshop(t);
   const kept = root + '-original';
   const file = root + '.mp4';
@@ -174,7 +174,11 @@ for (const action of ['register','serve']) test(`07-A · a replacement project c
     import {renameSync} from 'node:fs';
     import {studioCli} from './src/studio-cli.mjs';
     const [root, kept, file, action] = process.argv.slice(1);
-    const args = action === 'register' ? ['gears','--version','v1','--file',file] : ['--port','0'];
+    const args = {
+      register:['gears','--version','v1','--file',file], serve:['--port','0'],
+      render:['gears','--version','v1','--trace-dir',kept],
+      deliver:['gears','--version','v1','--dir',kept+'-export','--trace-dir',kept],
+    }[action];
     if (action === 'serve') console.log = () => process.exit(0);
     const result = studioCli([action,root,...args,'--json']);
     renameSync(root,kept);

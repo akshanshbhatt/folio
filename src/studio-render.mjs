@@ -163,6 +163,15 @@ export function studioJobContext(root, videoId, expected) {
   return ctx;
 }
 
+// Publication is final. Diagnostics cannot turn a saved cut or handoff
+// into a reported failure, or hold up the result waiting for an observer.
+export function reportFilmMetrics(observer,frames,files) {
+  if (!observer) return;
+  try {
+    Promise.resolve(observer({frames,bytes:files['film.mp4']?.bytes})).catch(()=>{});
+  } catch { /* The trace records missing measurements separately. */ }
+}
+
 export async function renderStudio(root, videoId, options) {
   const {version, profile = 'review', onProgress, checkpoint, beforeCommit} = options;
   need(typeof version === 'string' && /^v\d+[\w.-]*$/.test(version), 'Supply a new --version such as v2.');
@@ -213,7 +222,8 @@ export async function renderStudio(root, videoId, options) {
   const qc = inspectBundle(bundle, {profile, subtitleMode:subs});
   const verified = watchOutputFiles('render'), receipt = join(bundle,'receipt.json');
   verified.add(receipt);
-  for (const name of Object.keys(json(receipt).files)) verified.add(join(bundle, localPath(name,'Bundle file')));
+  const {files} = json(receipt);
+  for (const name of Object.keys(files)) verified.add(join(bundle, localPath(name,'Bundle file')));
   checkTranscripts(join(bundle,'project/takes'), e, checkpoint);
   const file = join(bundle,'film.mp4');
   onProgress?.({phase:'verifying', message:'Checking the finished video and audio'});
@@ -238,6 +248,7 @@ export async function renderStudio(root, videoId, options) {
       return withLock(join(root,'.folio/studio.lock'), publish);
     },
   });
+  reportFilmMetrics(options.onMetrics,qc.frames,files);
   return {video:videoId, version, profile, revision:qc.revision, bundle, file, inputs:build.inputs, warnings,
     width:qc.width, height:qc.height, fps:qc.fps, seconds:qc.seconds, captions:json(join(bundle,'timeline.json')).captions.length};
 }
