@@ -520,6 +520,11 @@ function directoryIdentity(path) {
   return [dev,ino,birthtimeNs];
 }
 
+// Publishing a version replaces project.json inside the same review folder.
+function reviewIdentity(dir) {
+  return [directoryIdentity(dir), directoryIdentity(join(dir, 'project.json'))];
+}
+
 // Watch every local manifest input, including paths that appear during
 // preparation. Only scene sources need fingerprints in the saved version.
 function localInputs(projectRoot, manifest) {
@@ -897,7 +902,7 @@ export class ReviewStore {
     const projPath = join(dir, 'project.json');
     if (!exists(projPath)) return null;
     try {
-      const identity = pinFolder ? directoryIdentity(dir) : null;
+      const identity = pinFolder ? reviewIdentity(dir) : null;
       const project = json(projPath);
       if (project.project_id !== undefined && project.project_id !== pid) return null;
       const inbox = this._readInbox(dir);
@@ -1104,9 +1109,9 @@ export class ReviewStore {
     need(project.project_id === projectId, 'Review project belongs to another video.');
     const checkFolder = () => {
       try {
-        if (isDeepStrictEqual(directoryIdentity(dir), identity)) return;
+        if (isDeepStrictEqual(reviewIdentity(dir), identity)) return;
       } catch { /* A move or restore can temporarily remove the folder. */ }
-      throw new ReviewConflict('The review folder changed. Check the video and read context again.');
+      throw new ReviewConflict('The review folder changed or a new cut registered. Read context again.');
     };
     checkFolder();
     const {manifest} = this.#readCut(projectId, dir, project, project.active_version);

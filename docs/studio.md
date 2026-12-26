@@ -680,7 +680,7 @@ An empty inbox alone cannot confirm that a video is registered. If the expected 
 
 If Studio reports that a review belongs to another folder, stop the worker and check the Studio root and video ID. A moved project can still have a registry pointing to its old location. Open the original project or restore the matching registry and video folders together. Confirm the active cut and round before restarting the worker.
 
-If the review folder changes during a context read, discard the result. Wait for the move or restore to finish, check the folder and run the read again.
+If a new cut registers or the review folder changes during a context read, discard the result. Wait for registration or the move to finish and repeat the read. Check the active version before acting on the notes. Repeating the read does not register another cut.
 
 ### Run a trusted editor
 

@@ -100,6 +100,22 @@ test('07-A · replacing the review folder during lookup cannot mix two cuts', as
   assert.equal(context().review.rounds[0].notes[0].text, 'Other cut');
 });
 
+test('07-A · registration in the same folder invalidates an in-flight context read', async t => {
+  const {dir, store, context} = await registeredWheel(t);
+  const read = ReviewStore.prototype._readInbox;
+  t.mock.method(ReviewStore.prototype, '_readInbox', function(path) {
+    const inbox = read.call(this, path);
+    const root = join(dir, '..');
+    fs.copyFileSync(join(root, 'cuts/first.mp4'), join(root, 'cuts/next.mp4'));
+    store.registerVersion({project:'wheel', version:'v2', root, video:'cuts/next.mp4'});
+    return inbox;
+  }, {times:1});
+  assert.throws(context, /review.*changed/i);
+  const {review} = context();
+  assert.equal(review.active, 'v2');
+  assert.deepEqual(review.versions.map(row => row.version), ['v1', 'v2']);
+});
+
 test('07-A · a Script read skips other cuts, including before the first registration', async t => {
   const {root, store, folder, review} = workspace(t);
   for (const id of ['gears', 'wheel']) {
