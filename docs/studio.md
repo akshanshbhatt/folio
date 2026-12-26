@@ -263,13 +263,35 @@ Studio reserves each cut number when you submit the job. Reordering keeps that n
 | **Paused** after starting | The job holds the active slot. **Resume** continues the same attempt. **Cancel** ends it and frees the slot once the worker stops. |
 | **Finalizing** | The final save has begun. Controls are disabled so cut registration or delivery can finish. |
 
-Each video can have one unfinished render per profile. Multiple deliveries of one active master need distinct suffixes. Changing only the capitalization still counts as a duplicate. Choosing another priority does not bypass these limits.
+Each video can have one unfinished render per profile. Multiple deliveries of one active master need distinct suffixes. Changing only the capitalization still counts as a duplicate. The project can hold up to 128 unfinished browser jobs, including paused jobs. If the queue is full, wait for a slot or cancel an unwanted job. Existing jobs keep their places. Choosing another priority does not bypass these limits.
+
+If a worker goes two hours without a checkpoint or result, the dispatcher stops it. Time parked at a pause does not count. Individual media commands have shorter limits. If a trusted component hangs while drawing v2, check that v1 is still active and fix the component before retrying. Check for a surviving external tool or scratch files if the machine or dispatcher stopped abruptly.
 
 ### Reconnect to a project
 
 You can change stages, close the tab or stop the Studio server. A separate local process keeps the submitted work, including queued and paused jobs, while it stays alive. Reopen the same project to monitor or control it. Restarting the server with new source flags affects future submissions. To stop work, use **Cancel** and wait for **Cancelled**.
 
-If the connection drops, Studio tries to reconnect. Check **Project queue** and **Recent jobs** before submitting again. If the local process exits unexpectedly or the machine restarts, the queue files alone cannot resume the work. Inspect the active cut and destination folder in case the last save finished before the status was recorded. Retry any unfinished work explicitly.
+If the connection drops, Studio tries to reconnect. Check **Project queue** and **Recent jobs** before submitting again. Once a job has a recorded result it leaves the queue, even if Studio stopped between saving that result and removing the queue entry. Restarting Studio never replays work from disk. Keep the project in place until the queue is empty. Copying a project back to the same path cannot transfer a pending job to the copy. If a folder moves, inspect both locations and reopen the original before submitting any work.
+
+### Check an interrupted save
+
+Suppose **Master render v2** disappears from the queue after the computer restarts. Reopen the original project and check **Assembly**. For a delivery, open **Release** and check the suffix too.
+
+- **Completed** means Studio recorded the result. Open the existing cut or delivery. Starting again could create a second copy.
+- **Failed** before the final save means the worker stopped without publishing the job. Check the error and the saved inputs before [retrying](#recover-from-changes-or-failure). A verified render bundle may still be reusable.
+- **Outcome unknown** means the final save started and Studio cannot confirm how it ended. There is no **Retry** for this attempt. Keep the job record, the original files and any partial folders. An empty queue alone tells you nothing about publication.
+
+For an unknown render, check the active version and the list of cuts in Review Desk. In project `study`, open `videos/axle` and look for `review/versions/v2/manifest.json`. Follow its `video_rel` from the video directory to the registered movie. Set `BUNDLE` to the folder containing that movie and `receipt.json`. From the Folio checkout, verify the bundle and decode the movie.
+
+~~~sh
+node src/cli.mjs verify "$BUNDLE"
+~~~
+
+Look for `fullDecode` set to `true`, compare the revision and movie hash with the manifest and play the film with sound. A verified bundle alone does not establish registration.
+
+For a delivery with suffix `client-2`, inspect `study-axle-v2-client-2/delivery.json` beside the project. Compare its version, revision and receipt with the registered master and verify the listed file hashes. A folder name alone cannot prove success.
+
+If the files agree, use the existing output. If evidence conflicts, stop and have the project owner check it. Only start a separate job after inspection, with a new cut number or a fresh delivery suffix. Reload an older page before starting another job. Studio keeps unknown attempts alongside the 12 most recent jobs so their cut numbers and delivery paths stay reserved. Studio also recognizes older **Failed** records that still carry the final save flag. For other interruptions recorded by an older version, apply the same checks before retrying.
 
 ### Recover from changes or failure
 

@@ -8,7 +8,7 @@ import {localPath, realFile} from './project-file.mjs';
 import {changeStudio, getStudio, openStudio, revision, studioContext, studioCutIndex, videoFolder} from './studio.mjs';
 import {registerStudioCut} from './studio-cuts.mjs';
 import {agentService} from './studio-agents.mjs';
-import {controlJob, jobHistory, jobService, jobSettings, jobSource, nextVersion, projectQueue} from './studio-jobs.mjs';
+import {controlJob, jobHistory, jobSnapshot, jobService, jobSettings, jobSource, nextVersion, projectQueue} from './studio-jobs.mjs';
 
 // The two listeners share a single project and job service. External inputs
 // are still selected by the host CLI, never by a browser request.
@@ -29,10 +29,10 @@ export async function startStudioServer(folder, port = 8766, options = {}) {
       const video = query.get('video'), target = query.get('target');
       if (query.has('jobs')) {
         if (!query.has('queue')) return jobHistory(root,video);
-        const queue = projectQueue(root);
-        if (!video) return {queue};
-        const version = nextVersion(studioCutIndex(root,video),video,queue);
-        return {...jobHistory(root,video),queue,version};
+        if (!video) return {queue:projectQueue(root)};
+        const {queue,history} = jobSnapshot(root,video);
+        const version = nextVersion(studioCutIndex(root,video),video,queue,history);
+        return {history,queue,version};
       }
       if (!video) return {...getStudio(root),queue:projectQueue(root)};
       if (query.has('version')) return revision(root, video, target, Number(query.get('version')));
@@ -43,7 +43,7 @@ export async function startStudioServer(folder, port = 8766, options = {}) {
         try { ctx.sceneRenderers = channelChoices(source.channel,source.episode ?? video); }
         catch { ctx.sceneRenderers = {}; }
       }
-      ctx.jobs = {...jobSettings(root,ctx,source), ...jobHistory(root,video)};
+      ctx.jobs = jobSettings(root,ctx,source);
       ctx.agents = this.agents.view(video,local);
       return ctx;
     },

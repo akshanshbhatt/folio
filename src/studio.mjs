@@ -80,7 +80,7 @@ export function initStudio(folder, options = {}) {
   return {root: realpathSync(root), project};
 }
 // An ambiguous or lossy read must never be used to approve a replacement.
-function studioRecord(file, checkPins = false) {
+export function studioRecord(file, checkPins = false) {
   const bytes = readFileSync(file);
   try {
     const source = new TextDecoder('utf-8', {fatal:true}).decode(bytes);

@@ -88,7 +88,31 @@ Under the project queue lock, the server compares the ordered IDs of waiting job
 
 Each render retains its reserved version and source when moved. The last successful render for a video becomes active. Delivery stays tied to its selected master. A worker checks inputs again before starting, observes controls at checkpoints and protects the final save against interruption.
 
-The dispatcher holds requests in memory and can continue after the server closes. Studio keeps the last 12 finished browser attempts per video in `.folio/studio-jobs/VIDEO.json`. After a dispatcher or machine failure, the operator checks the outputs and explicitly retries unfinished work. Studio never replays the queue files as commands. Direct CLI jobs and the optional review worker run independently.
+The dispatcher holds authorized requests in memory and can continue after the server closes. It checks the attempt and the original directories on claim, at checkpoints and on completion. Studio never replays the queue files as commands. A project accepts up to 128 unfinished browser jobs. Direct CLI jobs and the optional review worker run independently.
+
+### How an interrupted job settles
+
+Suppose Studio registers v2 and the dispatcher exits. The active version tells you which cut Studio selected. The job history tells you whether the dispatcher recorded the result. The two writes can finish independently.
+
+~~~mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 16
+    padding: 6
+---
+flowchart TD
+    A[Dispatcher stopped] --> B{Saved result?}
+    B -->|Yes| C[Keep result]
+    B -->|No| D{Final save started?}
+    D -->|No| E[Failed]
+    D -->|Yes| F[Outcome unknown]
+    F --> G[Inspect files]
+~~~
+
+The dispatcher records permission for the final save under the queue lock before waking the worker. It archives the result in `.folio/studio-jobs/VIDEO.json` before removing the queue entry. Readers check the queue first and then the history. A matching result wins even if the queue entry survives. The next writer repairs that entry and restores any matching successor’s input version. If the two records disagree, Studio refuses the operation and leaves both records for inspection.
+
+An interruption during the save leaves the outcome unknown whether v2 exists or not. Studio keeps these attempts beyond the usual 12 most recent records per video, reserves their cut numbers and delivery paths, and rejects retries. A stale form must reload. Follow the [interrupted save guide](studio.md#check-an-interrupted-save) before starting a separate job. The owner check uses a local host name and process ID. A renamed host, reused process ID or inaccessible machine can leave a job apparently running. Confirm ownership on the original host before taking any action.
 
 [Local delivery](studio.md#delivery-checks) stages the current Studio master and supporting files, verifies copied bytes, rechecks freshness and moves the finished package into a new folder outside the project. The browser restricts this to a sibling folder with an optional suffix. The CLI can choose another destination. The package records metadata, file hashes and warnings about unresolved review requests or incomplete release checks. Approval and publication remain separate human decisions. [Studio roadmap](studio-roadmap.md)
 

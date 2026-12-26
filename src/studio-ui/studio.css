@@ -593,7 +593,7 @@ dialog code { margin-top:5px }
 #studioJobs:has(h3) #jobStatus { border-top:1px solid var(--line); margin-top:16px; padding-top:13px }
 #jobStatus .row span { color:var(--muted); font:12px var(--mono) }
 #jobStatus[data-status=succeeded] b { color:var(--ok) }
-#jobStatus[data-status=failed] b { color:var(--warn) }
+#jobStatus[data-status=unknown] b, #jobStatus[data-status=failed] b { color:var(--warn) }
 #jobStatus[data-status=cancelled] b { color:var(--secondary) }
 #jobStatus a { display:inline-flex; align-items:center; gap:5px; margin-top:10px }
 #jobStatus ul { color:var(--secondary); margin:0; padding-left:18px }
