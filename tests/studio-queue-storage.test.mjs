@@ -140,3 +140,48 @@ test('07-D · a failed pause is explicit and preserves the last confirmed state'
   assert.equal(treeHash(root),before);
   assert.equal((await controlJob(root,op)).status,'pausing');
 });
+
+test('07-D · a second close failure cannot mask a full disk',async t=>{
+  const {file,root}=await fixture(t);
+  const before=treeHash(root);
+  const close=fs.closeSync;
+  const fault=t.mock.method(fs,'closeSync',fd=>{
+    close(fd);
+    throw Object.assign(Error('Secondary failure'),{code:'EIO'});
+  });
+  try { await partialWrite(file+'.','ENOSPC',async()=>write(file,[])); }
+  finally { fault.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(fault.mock.callCount(),1);
+  assert.equal(treeHash(root),before);
+});
+
+for(const mode of ['transient','persistent','replaced']){
+  test('07-D · '+mode+' lock release failure never repeats a saved operation',async t=>{
+    const {root,dir,file}=await fixture(t);
+    const lock=join(dir,'.start.lock');
+    let attempts=0, edits=0;
+    const unlink=fs.unlinkSync;
+    const fault=t.mock.method(fs,'unlinkSync',path=>{
+      if(path===lock && (++attempts===1 || mode==='persistent')){
+        if(mode==='replaced'){
+          fs.renameSync(lock,lock+'.old');
+          fs.copyFileSync(lock+'.old',lock);
+        }
+        throw Object.assign(Error('No space for cleanup'),{code:'ENOSPC'});
+      }
+      unlink(path);
+    });
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(lockedQueue(root,queue=>{
+        edits++;
+        queue[0].status='pausing';
+      }),{statusCode:507});
+    } finally { fault.mock.restore(); syncBuiltinESMExports(); }
+    assert.equal(edits,1);
+    assert.equal(json(file)[0].status,'pausing');
+    assert.equal(attempts,mode==='replaced'?1:2);
+    assert.equal(fs.existsSync(lock),mode!=='transient');
+    if(mode==='transient') await lockedQueue(root,queue=>assert.equal(queue[0].status,'pausing'));
+  });
+}

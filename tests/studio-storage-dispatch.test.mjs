@@ -54,8 +54,12 @@ for (const [when,code] of [['checkpoint','ENOSPC'],['worker','EDQUOT'],['saving'
       video:'axle',kind:'render',status:'queued',createdAt:new Date().toISOString(),host:hostname(),pid:child.pid}));
     const queue=join(root,'.folio/studio-jobs/.queue.json');
     write(queue,jobs);
+    const notices=[];
+    child.on('message',message=>notices.push(message));
     for (const job of jobs) child.send({root,job});
-    child.disconnect();
+    // Closing the host must not prevent safe cleanup after a failure.
+    const connected=when==='checkpoint'||when==='worker';
+    if (!connected) child.disconnect();
     const deadline=setTimeout(()=>child.kill('SIGKILL'),15000);
     const [exit]=await exited.finally(()=>clearTimeout(deadline));
     const storage=code!=='EINVAL';
@@ -66,6 +70,7 @@ for (const [when,code] of [['checkpoint','ENOSPC'],['worker','EDQUOT'],['saving'
     if(!storage)events.push('next started','next cleaned');
     assert.deepEqual(readFileSync(trace,'utf8').trim().split('\n'),events);
     assert.equal(exit,storage?1:0);
+    assert.deepEqual(notices,connected?[{storageFailure:code}]:[]);
     assert.deepEqual(projectQueue(root),[]);
     const history=jobHistory(root,'axle').history;
     assert.equal(history.length,2);

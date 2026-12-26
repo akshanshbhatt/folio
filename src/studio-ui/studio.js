@@ -119,6 +119,13 @@ async function request(params = {}, body, signal, envelope = false) {
     method:'POST', headers:{'Content-Type':'application/json','X-Folio-Token':token}, body:JSON.stringify(body),
   } : {cache:'no-store', signal});
   if (response.status === 401) live?.expired();
+  // The status alone is enough to stop queue writes, even if the body
+  // was cut off before the host's recovery instructions arrived.
+  if (response.status === 507) {
+    const details = await response.json().catch(() => null);
+    const message = typeof details?.error === 'string' && details.error;
+    throw Object.assign(Error(message || 'Check Studio on the host.'), {status:507});
+  }
   const result = await response.json();
   if (response.status === 403 && result.code === 'STALE_TOKEN') live?.stale();
   if (!response.ok) throw Object.assign(Error(result.error || 'Could not open project.'), {status:response.status});

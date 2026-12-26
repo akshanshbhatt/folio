@@ -33,7 +33,7 @@ test('07-D · a 507 on start or control requires an explicit recheck without rep
   const page=await browser.newPage();
   page.setDefaultTimeout(8000);
   const posts=[];
-  const errors=['Cannot confirm the queue update. Check free space.','Check Studio on the host.','Check Studio on the host.'];
+  const errors=['Cannot confirm the queue update. Check free space.','Check Studio on the host.'];
   // Reject every write at the HTTP boundary. No worker can start.
   await page.route(url=>url.pathname==='/api/studio',route=>{
     if (route.request().method()!=='POST') return route.continue();
@@ -77,10 +77,13 @@ test('07-D · a 507 on start or control requires an explicit recheck without rep
   await home.route(url=>url.pathname==='/api/studio',route=>{
     if (route.request().method()!=='POST') return route.continue();
     posts.push(route.request().postDataJSON().action);
-    return route.fulfill({status:507,json:{error:errors[2]}});
+    // The headers can arrive even if the JSON body was interrupted.
+    return route.fulfill({status:507,contentType:'application/json',body:'{"error":"PRIVATE'});
   });
   await hold.click();
   await home.locator('#queueError').waitFor();
+  assert.equal(await home.locator('#queueError').textContent(),'Check Studio on the host.');
+  assert.ok(await hold.isDisabled());
   await home.route('**/api/studio/revision',async route=>{
     const response=await route.fetch();
     await route.fulfill({response,json:{...await response.json(),revision:'other:1'}});

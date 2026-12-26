@@ -87,4 +87,15 @@ test('07-D · a full disk after dispatcher handoff refuses admission until one e
   assert.deepEqual(remaining.map(job => job.id),[held.id]);
   assert.equal(history.find(job => job.id === id).status,'cancelled');
   assert.ok(!history.some(job => job.id === refused.id));
+
+  // A worker can spend time unwinding after an out-of-space checkpoint.
+  // During this interval the old dispatcher is still connected but draining.
+  assert.ok(dispatcher.connected);
+  dispatcher.emit('message',{storageFailure:'EDQUOT'});
+  const prior=readFileSync(queue);
+  const delayed=await post(request);
+  assert.equal(delayed.status,507);
+  assert.match((await delayed.json()).error,/space|storage|disk|quota/i);
+  assert.equal(sent.mock.callCount(),2);
+  assert.deepEqual(readFileSync(queue),prior);
 });

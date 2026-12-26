@@ -169,7 +169,16 @@ function sameLockFile(path,original,contents) {
 }
 function releaseLockFile(path,original,contents) {
   if(!sameLockFile(path,original,contents))return;
-  try{unlinkSync(path);}catch(error){if(error.code!=='ENOENT')throw error;}
+  try{unlinkSync(path);}catch(error){
+    if(error.code==='ENOENT')return;
+    // Leaving our live PID on a lock can strand the next writer. Retry
+    // cleanup once, never the task, and still report the storage failure.
+    if(error.code==='ENOSPC'||error.code==='EDQUOT'){
+      try{if(sameLockFile(path,original,contents))unlinkSync(path);}
+      catch{ /* Preserve the original failure. */ }
+    }
+    throw error;
+  }
 }
 // Use an atomic hard link to a fully written token. A second lock elects one
 // reaper if an owner dies. A different host's active lock is always respected.

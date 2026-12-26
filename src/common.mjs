@@ -49,7 +49,12 @@ export function writeExclusive(path, contents, destination) {
     try {
       original = fstatSync(fd,{bigint:true});
       writeFileSync(fd,contents);
-    } finally { closeSync(fd); }
+    } catch (error) {
+      // The dispatcher needs the original storage code to stop later work.
+      try { closeSync(fd); } catch { /* The write already failed. */ }
+      throw error;
+    }
+    closeSync(fd);
     const written = owned();
     if (!written) throw Error('Temporary file changed before publication.');
     if (destination !== undefined) renameSync(path,destination);

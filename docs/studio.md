@@ -338,7 +338,7 @@ If the files agree, use the existing output. If evidence conflicts, stop and hav
 
 Suppose you start a Review render for `rolling-wheel` and Studio reports that it cannot confirm the queue update. Stop submitting work. Check free space and the project owner's storage quota. A remote browser may only say **Check Studio on the host**. Leave the queue, history, receipts and output folders in place.
 
-The warning stays visible and queue controls stay disabled in the open page. A background update cannot clear it. After freeing space, select **Refresh job settings** or reopen the project after saving your draft. Check **Project queue** and **Recent jobs**. From the project host you can also [read the saved attempts](#follow-one-job-across-a-reconnect) without starting a worker.
+The warning stays visible and queue controls stay disabled in the open page, even if only the storage error status arrived. A background update cannot clear it. After freeing space, select **Refresh job settings** or reopen the project after saving your draft. Check **Project queue** and **Recent jobs**. From the project host you can also [read the saved attempts](#follow-one-job-across-a-reconnect) without starting a worker.
 
 ~~~sh
 node src/cli.mjs studio jobs \
@@ -349,9 +349,9 @@ node src/cli.mjs studio jobs \
 - If the result is complete, use the existing output. If the outcome is unknown, [inspect the cut or delivery](#check-an-interrupted-save) before doing anything else.
 - If no matching attempt was admitted, check the destination and submit once when ready. A storage error never authorizes an automatic retry.
 
-If a worker reports a full disk or quota error, its dispatcher stops before starting the next job. Check every waiting attempt from that dispatcher. Unfinished jobs appear as interrupted once the dispatcher exits. Other Studio processes can still have work in progress.
+If a worker reports a full disk or quota error, its dispatcher stops before starting the next job. Once the host receives that warning it refuses new submissions to the stopping dispatcher. Check every waiting attempt from that dispatcher. Unfinished jobs appear as interrupted once the dispatcher exits. Other Studio processes can still have work in progress.
 
-Studio discards its own incomplete queue writes when it can verify ownership. A stopped process, an inaccessible folder or a second storage error may leave a temporary file behind. Keep it for inspection until the owner can confirm no writer is using it.
+Studio discards its own incomplete queue writes when it can verify ownership. If a full disk prevents releasing a lock, Studio rechecks ownership before one more cleanup attempt. It never repeats the operation. A stopped process or persistent storage error can leave a temporary file or lock behind. If writes stay blocked after freeing space, check running jobs and restart the affected Studio host when safe. Leave lock files in place for automatic recovery.
 
 ### Recover from changes or failure
 

@@ -9,7 +9,11 @@ let root, pumping = false, storageFailure = false;
 const interrupted = 'The local job stopped unexpectedly. Check the active cut or delivery folder before retrying.';
 
 function checkStorage(error) {
-  if (error?.code === 'ENOSPC' || error?.code === 'EDQUOT') storageFailure = true;
+  if (storageFailure || (error?.code !== 'ENOSPC' && error?.code !== 'EDQUOT')) return;
+  storageFailure = true;
+  // The host can outlive this worker. Stop admissions while it unwinds.
+  // If the host has gone away, cleanup and completion still have to run.
+  if (process.connected) process.send({storageFailure:error.code},()=>{});
 }
 
 // The worker may be inside synchronous media code. It waits here only at
