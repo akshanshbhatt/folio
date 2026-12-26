@@ -43,6 +43,12 @@ strong { font-weight: 600; }
 .brand-text { display: flex; flex-direction: column; gap: 2px; font-size: 11px; line-height: 1.2; color: var(--muted); }
 .brand-text img { margin-left: -1px; }
 #studioLink { margin-left: 6px; text-decoration: none; color: var(--text); }
+#reviewRecovery:not([hidden]) {
+  position: sticky; top: 0; z-index: 10; flex: none; display: flex; align-items: center;
+  justify-content: center; gap: 12px; padding: 6px 16px; background: var(--panel-2);
+  border-bottom: 1px solid var(--amber);
+}
+#reviewRecovery a { flex: none; color: var(--amber); font-weight: 600; padding: 10px 0; }
 
 .selectors { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .sel-group { min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
@@ -100,14 +106,16 @@ strong { font-weight: 600; }
 .btn.reopen { background: #ec674917; border-color: #ec674955; color: var(--accent); }
 .btn[aria-expanded="true"] { background: var(--hover); border-color: var(--amber); color: var(--amber); }
 #shortcutsBtn { min-width: 28px; }
-#shortcuts {
+#shortcuts, #olderDraft {
   width: min(428px, calc(100vw - 32px)); max-height: 90dvh; box-sizing: border-box;
   background: var(--panel); color: var(--text); padding: 18px;
   border: 1px solid var(--edge); border-radius: 10px;
 }
-#shortcuts::backdrop { background: #050609ab; }
-#shortcuts form { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-#shortcuts h2 { margin: 0; font-size: 18px; }
+#shortcuts::backdrop, #olderDraft::backdrop { background: #050609ab; }
+#shortcuts form, #olderDraft form { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+#shortcuts h2, #olderDraft h2 { margin: 0; font-size: 18px; }
+#olderTarget { overflow-wrap: anywhere; }
+#recoverOlder { color: var(--amber); }
 #shortcuts dl { display: grid; grid-template-columns: minmax(70px, 30%) 1fr; gap: 10px 14px; font-size: 13px; }
 #shortcuts dt { color: var(--amber); font-weight: 550; }
 #shortcuts dd { margin: 0; }
@@ -387,7 +395,9 @@ strong { font-weight: 600; }
   .timeline-head { justify-content: center; gap: 0; }
 }
 @media (max-width: 840px), (max-height: 545px) {
-  html, body { overflow: auto; height: auto; min-height: 100dvh; }
+  html, body { height: auto; min-height: 100dvh; }
+  html { overflow: auto; }
+  body { overflow: visible; }
   .workspace { display: flex; flex-direction: column; flex: 1 0 auto; }
   .stage { padding: 8px; border: 0; overflow: visible; }
   .player-shell { flex: none; height: clamp(210px, 50dvh, 72vw); }

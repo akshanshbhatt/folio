@@ -1,23 +1,60 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {createCanvas, loadImage} from '@napi-rs/canvas';
 import {ROOT, json} from '../src/common.mjs';
 import {inspectSeries} from '../src/series.mjs';
 
-test('README links and shared documentation images resolve in a local checkout', () => {
-  for (const page of ['README.md', 'docs/README.md', 'docs/architecture.md',
-    'docs/production.md', 'docs/renderer-comparison.md', 'docs/renderers.md', 'docs/studio.md',
-    'docs/interactive-review.md', 'docs/agent-handoff.md', 'docs/studio-roadmap.md', 'CONTRIBUTING.md', 'NOTICE.md']) {
+const traversalPages = ['docs/studio-traversal.md', 'docs/studio-consumer-review.md'];
+const proposalPages = ['docs/development', 'docs/specs', '.github'].flatMap(dir =>
+  readdirSync(join(ROOT, dir), {recursive: true}).filter(file => file.endsWith('.md')).map(file => join(dir, file)));
+
+test('guide, proposal and template links and shared images resolve in a local checkout', () => {
+  for (const page of ['README.md', 'docs/README.md', 'docs/architecture.md', 'CHANGELOG.md', ...traversalPages,
+    'docs/production.md', 'docs/renderer-comparison.md', 'docs/renderers.md', 'docs/studio.md', 'docs/studio-operations.md',
+    'docs/interactive-review.md', 'docs/agent-handoff.md', 'docs/studio-roadmap.md', 'CONTRIBUTING.md', 'NOTICE.md',
+    'AGENTS.md', 'docs/skills.md', 'skills/folio-label-placement/SKILL.md',
+    ...json(join(ROOT, 'skills/registry.json')).guides.map(g => 'skills/guides/'+g.id+'/GUIDE.md'), ...proposalPages]) {
     const source = readFileSync(join(ROOT, page), 'utf8');
     for (const [, target] of source.matchAll(/(?:\]\(|src(?:set)?=")([^")\s#]+)/g)) {
       if (/^https?:/.test(target)) continue;
       assert.ok(existsSync(join(ROOT, dirname(page), target)), `${page} links to missing ${target}`);
     }
-    if (page.endsWith('README.md')) {
+    if (page === 'README.md' || page === 'docs/README.md') {
       assert.match(source, /srcset="[^"]*brand\/folio-ivory\.svg"/);
       assert.match(source, /src="[^"]*brand\/folio-ink\.svg"/);
+    }
+  }
+});
+
+test('the copied specification template still reaches process and recovery guidance', () => {
+  const template = readFileSync(join(ROOT, 'docs/development/spec-template.md'), 'utf8');
+  const links = Array.from(template.matchAll(/\]\(([^)]+)\)/g), match => match[1]);
+  for (const dir of ['docs/development', 'docs/specs']) {
+    for (const file of ['README.md', 'failure-modes.md']) {
+      assert.ok(links.some(target => join(dir, target) === join('docs/development', file)),
+        `The template in ${dir} needs a link to docs/development/${file}`);
+    }
+  }
+});
+
+test('pasted PR outlines identify the failure guide without relying on their template directory', () => {
+  const guide = 'docs/development/failure-modes.md';
+  assert.ok(existsSync(join(ROOT, guide)));
+  for (const name of ['pull_request_template.md', 'PULL_REQUEST_TEMPLATE/implementation.md',
+    'PULL_REQUEST_TEMPLATE/specification.md']) {
+    const outline = readFileSync(join(ROOT, '.github', name), 'utf8');
+    const visible = outline.replace(/<!--[\s\S]*?-->/g, '');
+    assert.ok(visible.includes(guide), name);
+  }
+});
+
+test('complete JSON examples in traversal guides, proposals and templates parse', () => {
+  for (const page of [...traversalPages, ...proposalPages]) {
+    const source = readFileSync(join(ROOT, page), 'utf8');
+    for (const [, , block] of source.matchAll(/^(`{3,}|~{3,})json\s*\n([\s\S]*?)^\1\s*$/gm)) {
+      assert.doesNotThrow(() => JSON.parse(block), page);
     }
   }
 });

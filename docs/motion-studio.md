@@ -44,6 +44,8 @@ When a channel already has a Folio `brand.json`, pass its path to `--brand`. The
 | A team choosing its animation stack | [Studio components](motion-recipes/studio-tools.md) and [specialist GPU, rigging and audio tools](motion-recipes/specialists.md) |
 | A region, route or distribution | [Separate cartography setup and configuration](map-studio.md) |
 
+Use `folio motion --help`, `folio motion help-scene`, `folio motion guide` or `folio motion tools` without loading the drawing library. A successful lookup confirms that the guide is available. Check the local drawing tools before running a writer or building a scene.
+
 `folio motion tools` lists each upstream project in the supplied catalogs and the Anatomy skill. `folio motion tools sound --json` filters entries. The inventory distinguishes native adapters, trusted external commands, imported artwork and authoring aids. Each entry links to its upstream and a suitable handoff. Install only the software required by the chosen shot. A third-party skill's installation instructions and software license belong to that project. [Seven-source research handbook](motion-references.md)
 
 ## Make a model or person the director

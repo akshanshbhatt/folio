@@ -36,7 +36,7 @@ The repository supplies two short catalog excerpts, the editorial decisions, an 
 
 To record another reading, supply mono 24 kHz FLAC and a timing file with the same four beat IDs. Each beat has its measured first sample, its exclusive last sample and caption sentence rows in seconds relative to the whole performance. `referenceSha256` identifies the exact FLAC. Preserve the script wording or have the editor approve the revised script first. Allow at least three seconds for each clock trial.
 
-The optional generator uses the normal speech interface. After installing the local voice, it can produce new fixtures in an unused directory. An external worker config can also be supplied with `--voice-worker`. Point the workflow's `narration` inputs to the new take and timing file before running it.
+The optional generator uses the normal speech interface. After installing the local voice, it can produce new fixtures in an unused directory. To use an external worker, pass `--voice-worker FILE` and [review the missing takes](voice.md#review-missing-takes). After checking history and cost, add the printed `--approve-voice` value. Keep the private `.folio/voice` folder beside the output directory for recovery. Point the workflow's `narration` inputs to the new take and timing file before running it.
 
 ```sh
 python3 tools/setup_voice.py

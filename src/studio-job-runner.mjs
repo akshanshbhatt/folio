@@ -23,7 +23,7 @@ function gate(progress,commit = false) {
 
 function checkQueuedInputs() {
   const ctx = studioContext(root,job.video);
-  if (jobSettings(root,ctx,source,[]).base === base) return;
+  if (jobSettings(root,ctx,source).base === base) return;
   // A reordered sibling can become active first. Only accept the exact
   // successful cut recorded at completion, with unchanged inputs and review
   // decisions. The trusted source and reserved version remain as submitted.
@@ -46,5 +46,7 @@ try {
     progress:{phase:'complete',message:job.kind === 'render' ? 'Cut registered in Review Desk' : 'Local delivery saved'}}});
 } catch (err) {
   const error = String(err?.message || 'The job failed.').slice(0,1500);
-  parentPort.postMessage({result:err === cancelled ? {status:'cancelled'} : {status:'failed',error}});
+  // Keep the failure code on the dispatcher channel, outside saved results.
+  const code = typeof err?.code === 'string' ? err.code : undefined;
+  parentPort.postMessage({code,result:err === cancelled ? {status:'cancelled'} : {status:'failed',error}});
 }

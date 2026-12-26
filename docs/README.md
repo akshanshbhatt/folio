@@ -17,6 +17,7 @@ For a production that spans several tools, [choose a backend](production.md), [s
 | Plan several videos in one folder | [Studio](studio.md) · [Project and video commands](studio.md#manage-projects-from-the-cli) | A browser workspace, calendar, sketches, discussions and versioned stage and scene files |
 | Give feedback on a finished cut | [Review Desk](interactive-review.md) · [Review your own MP4](interactive-review.md#review-your-own-mp4) | A local register of cuts, frame drawings, time ranges, comments and revision rounds |
 | Render saved work and deliver it | [Render inputs](studio.md#stage-fields-the-renderer-reads) · [Project queue](studio.md#browser-jobs) · [Delivery checks](studio.md#delivery-checks) | A verified review cut or master and a separate local delivery folder |
+| Find a production skill | [Skill registry](skills.md) | Browse by stage, tool or look and check the prerequisites before an assignment |
 | Repeat a production process | [Design a workflow](workflow-design.md) · [Run, revise and review it](workflows.md) | A graph of jobs with declared owners, inputs, outputs and approvals |
 | Keep continuity across episodes | [Series guide](series/README.md) · [Commands](series/commands.md) | Reusable assets, performance settings, story context and a way to trace affected shots |
 | Animate a diagram or map | [Motion studio](motion-studio.md) · [Map studio](map-studio.md) | Editable direction, timed tracks, rendered footage and decoded frame checks |
@@ -32,7 +33,7 @@ Studio and the workflow engine have different units of work. In Studio you save 
 
 ## Work with an editor or agent
 
-Start with the [subscription walkthrough](subscriptions.md) for a manual exchange. For automation, read the [Studio handoff files](studio.md#project-files-and-handoff), [review worker contract](studio.md#review-worker-contract), [workflow adapter contract](workflows.md#connect-a-program-or-agent) and [provider configuration](models.md).
+Start with the [subscription walkthrough](subscriptions.md) for a manual exchange. To inspect a project locally, [trace dependencies](studio-traversal.md) and [preview a Script edit](studio-operations.md). For automation, read the [Studio handoff files](studio.md#project-files-and-handoff), [review worker contract](studio.md#review-worker-contract), [workflow adapter contract](workflows.md#connect-a-program-or-agent) and [provider configuration](models.md).
 
 Submitting a review saves it locally. A watcher reports pending work. For automatic revisions, [assign Codex or Antigravity to a stage](agent-handoff.md) or run a trusted worker. An agent name in a project records a preference. It does not sign in to a service or start a process.
 
@@ -47,5 +48,7 @@ Submitting a review saves it locally. A watcher reports pending work. For automa
 | [Standalone ChatGPT skills](chatgpt-video-skills.md) | Build the two ZIPs from source and inspect their examples and prerequisites |
 
 ## Development
+
+[Propose and implement changes](development/README.md) · [Review feature specifications](specs/README.md) · [Start a specification](development/spec-template.md)
 
 [Architecture](architecture.md) explains revision tracking and the boundaries between tools. [Studio roadmap](studio-roadmap.md) separates working features from proposed ones. See [recent changes](../CHANGELOG.md), [contributor setup and tests](../CONTRIBUTING.md) and [asset notices](../NOTICE.md).

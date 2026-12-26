@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "skills": ["folio-label-placement"],
+  "guides": [
+    {"id": "folio-native", "version": "1.0.0"},
+    {"id": "hyperframes", "version": "1.0.0"},
+    {"id": "remotion", "version": "1.0.0"}
+  ]
+}

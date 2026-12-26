@@ -7,20 +7,44 @@
  * motion filmstrips via @napi-rs/canvas, remaps timestamps across scene duration edits,
  * and exports portable agent-agnostic Markdown + JSON review packages.
  */
-import {createHash} from 'node:crypto';
+import {frameAtTime, framePosition} from './review-ui/frames.js';
+import {watchOutputFiles} from './export-files.mjs';
+import {stamp} from './project-file.mjs';
 import {rendererChoices} from './scene-renderers.mjs';
 import {execFile, execFileSync} from 'node:child_process';
-import {promisify} from 'node:util';
+import {isDeepStrictEqual, promisify} from 'node:util';
 import {
-  closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, realpathSync,
+  linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync,
   rmSync, statSync, writeFileSync, renameSync,
 } from 'node:fs';
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
-import {createCanvas, FillType, loadImage, Path2D} from '@napi-rs/canvas';
+import {createRequire} from 'node:module';
 import {json, write, probe, ff, exists, inside, safeId} from './common.mjs';
 import {withLock} from './integrity.mjs';
 
 const execAsync = promisify(execFile);
+const require = createRequire(import.meta.url);
+
+// Geometry validation is synchronous. Keep the native binding off text-only
+// paths, including Studio context for projects with existing review rounds.
+function reviewCanvas() {
+  try {
+    const canvas = require('@napi-rs/canvas');
+    if (typeof canvas.createCanvas === 'function' && typeof canvas.loadImage === 'function' &&
+        typeof canvas.Path2D === 'function' && typeof canvas.FillType?.EvenOdd === 'number') return canvas;
+  } catch { /* Do not expose local installation paths or native loader errors. */ }
+  throw new ReviewError('Review capture needs @napi-rs/canvas. Check the local installation.', 503);
+}
+
+function captureFiles(scope, cid) {
+  if (scope === 'frame') return {
+    raw_frame_rel: `frames/${cid}_raw.jpg`,
+    annotated_frame_rel: `frames/${cid}_annotated.jpg`,
+    overlay_svg_rel: `frames/${cid}_overlay.svg`,
+  };
+  if (scope === 'range') return {motion_strip_rel: `frames/${cid}_strip.jpg`};
+  return {};
+}
 
 const PROJECT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/;
 const VERSION_ID_RE = /^v\d+[a-zA-Z0-9._-]*$/;
@@ -53,19 +77,6 @@ function atomicBytes(file, buf) {
   renameSync(tmp, file);
 }
 
-function sha256File(file) {
-  const hash = createHash('sha256');
-  const buffer = Buffer.allocUnsafe(1024 * 1024);
-  const fd = openSync(file, 'r');
-  try {
-    let length;
-    while ((length = readSync(fd, buffer)) > 0) hash.update(buffer.subarray(0, length));
-    return hash.digest('hex');
-  } finally {
-    closeSync(fd);
-  }
-}
-
 export function fmtTc(sec) {
   if (sec === null || sec === undefined || Number.isNaN(Number(sec))) return 'Global';
   const ticks = Math.round(Math.max(0, Number(sec)) * 100);
@@ -74,8 +85,7 @@ export function fmtTc(sec) {
   return `${m}:${rem}`;
 }
 
-export function probeVideo(videoPath) {
-  const info = probe(videoPath);
+export function probeVideo(videoPath, info = probe(videoPath)) {
   const streams = info.streams || [];
   const v = streams.find(s => s.codec_type === 'video' && !s.disposition?.attached_pic);
   need(v?.width && v.height, 'The review cut must include a video track.');
@@ -102,10 +112,8 @@ export function probeVideo(videoPath) {
   };
 }
 
-export function extractWaveform(videoPath, bars = 800, info = probeVideo(videoPath)) {
+export function waveformArgs(videoPath, bars, info) {
   const dur = info.duration_sec;
-  const peaks = new Array(bars).fill(0);
-  if (!info.has_audio || dur <= 0) return {bars, duration_sec: dur, peaks};
 
   // Measure one peak per timeline bin in FFmpeg. Preserve gaps and the start
   // offset of the audio track, and send only the peak values back to Node.
@@ -117,29 +125,31 @@ export function extractWaveform(videoPath, bars = 800, info = probeVideo(videoPa
     'astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level',
     'ametadata=print:key=lavfi.astats.Overall.Peak_level:file=-',
   ].join(',');
-  try {
-    const output = execFileSync('ffmpeg', [
-      '-nostdin', '-hide_banner', '-loglevel', 'error',
-      '-i', videoPath, '-map', '0:a:0', '-af', filter, '-f', 'null', '-',
-    ], {encoding: 'utf8', maxBuffer: Math.max(1024 * 1024, bars * 256)});
-    let i = 0, max = 0;
-    for (const [, db] of output.matchAll(/Peak_level=(\S+)/g)) {
-      if (i === bars) break;
-      const amp = 10 ** (Number(db) / 20) || 0;
-      peaks[i++] = amp;
-      max = Math.max(max, amp);
-    }
-    if (max > 0) return {bars, duration_sec: dur, peaks: peaks.map(p => Number((p / max).toFixed(3)))};
-  } catch {
-    // A cut can still be reviewed when its audio track cannot be decoded.
-  }
-  return {bars, duration_sec: dur, peaks};
+  return ['-nostdin', '-hide_banner', '-loglevel', 'error',
+    '-i', videoPath, '-map', '0:a:0', '-af', filter, '-f', 'null', '-'];
 }
 
-function frameAtTime(info, t) {
-  const count = info.frame_count || Math.round(info.duration_sec * info.fps);
-  // Persisted timestamps have four decimals. Allow half a tick of rounding.
-  return Math.max(0, Math.min(count - 1, Math.floor((Number(t) + 0.00005) * info.fps)));
+export function waveformPeaks(output, bars, info) {
+  const peaks = new Array(bars).fill(0);
+  let i = 0, max = 0;
+  for (const [, db] of output.matchAll(/Peak_level=(\S+)/g)) {
+    if (i === bars) break;
+    const amp = 10 ** (Number(db) / 20) || 0;
+    peaks[i++] = amp;
+    max = Math.max(max, amp);
+  }
+  return {bars, duration_sec:info.duration_sec, peaks:max > 0 ? peaks.map(p => Number((p / max).toFixed(3))) : peaks};
+}
+
+export function extractWaveform(videoPath, bars = 800, info = probeVideo(videoPath)) {
+  let output = '';
+  if (info.has_audio && info.duration_sec > 0) {
+    try {
+      output = execFileSync('ffmpeg', waveformArgs(videoPath,bars,info),
+        {encoding:'utf8', maxBuffer:Math.max(1024 * 1024, bars * 256)});
+    } catch { /* A cut with undecodable audio can still be reviewed. */ }
+  }
+  return waveformPeaks(output,bars,info);
 }
 
 function frameArgs(videoPath, frame, fps, tileWidth = null) {
@@ -164,6 +174,7 @@ export function extractFrameJpg(videoPath, tSec, outPath, info = null) {
 }
 
 function annotationPath(shape, width, height) {
+  const {Path2D, FillType} = reviewCanvas();
   const path = new Path2D();
   shape.points.forEach(([x, y], i) => {
     if (i === 0) path.moveTo(x * width, y * height);
@@ -246,6 +257,7 @@ function paintShapesOnCtx(ctx, shapes, w, h, badge = '') {
 }
 
 export async function renderAnnotatedFrame(rawJpg, shapes, outJpg, badge = '') {
+  const {createCanvas, loadImage} = reviewCanvas();
   const img = await loadImage(rawJpg);
   const c = createCanvas(img.width, img.height);
   const ctx = c.getContext('2d');
@@ -256,10 +268,11 @@ export async function renderAnnotatedFrame(rawJpg, shapes, outJpg, badge = '') {
 }
 
 export async function renderMotionStrip(videoPath, tStart, tEnd, outJpg, count = 5, info = probeVideo(videoPath)) {
+  const {createCanvas, loadImage} = reviewCanvas();
   const first = frameAtTime(info, tStart);
   // The out point is exclusive. A strip ending at a cut must not include
   // the next shot. Repeat frames on selections shorter than five frames.
-  const end = Math.ceil((tEnd - 0.00005) * info.fps) - 1;
+  const end = Math.ceil(framePosition(tEnd, info.fps)) - 1;
   const last = Math.max(first, Math.min(frameAtTime(info, tEnd), end));
   const tileW = 420;
   const imgs = [];
@@ -467,10 +480,108 @@ function underRoot(root, file) {
   return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
 }
 
-function nativeCut(bundle, {version = 'v1', project, title, notes} = {}) {
-  const built = manifestFromFolioBundle(bundle, {project, title});
+function changedRegistration() {
+  return new ReviewConflict('Registration inputs changed. Check the project, active cut and source files before retrying.');
+}
+
+// Studio may rebase its copy of the manifest. Retain the original projection
+// and re-resolve a profile's latest pointer before accepting the result.
+export function watchBundle(bundleDir, opts = {}) {
+  const built = manifestFromFolioBundle(bundleDir, opts);
+  const original = structuredClone(built);
+  const files = watchOutputFiles('registration');
+  const dir = dirname(built.video);
+  const inputs = () => {
+    const {files} = localInputs(realpathSync(built.root),original.manifest);
+    for (const name of ['film.mp4','timeline.json','qc.json','receipt.json']) {
+      const path = join(dir,name);
+      if (exists(path)) files.set(path,path);
+    }
+    return files;
+  };
+  const pinned = inputs();
+  for (const path of new Set(pinned.values())) files.add(path);
+  return {built, check() {
+    try {
+      files.check();
+      if (isDeepStrictEqual(pinned,inputs()) && isDeepStrictEqual(original,manifestFromFolioBundle(bundleDir,opts))) return;
+    } catch { /* A missing or unreadable source also invalidates this attempt. */ }
+    throw changedRegistration();
+  }};
+}
+
+function nativeCut(bundle, {version = 'v1', project, title, notes} = {}, built = manifestFromFolioBundle(bundle, {project, title})) {
   return {project: built.project_id, title: built.title, root: built.root,
     version, video: built.video, manifest: built.manifest, notes};
+}
+
+function directoryIdentity(path) {
+  const {dev,ino,birthtimeNs} = lstatSync(path,{bigint:true});
+  return [dev,ino,birthtimeNs];
+}
+
+// Publishing a version replaces project.json inside the same review folder.
+function reviewIdentity(dir) {
+  return [directoryIdentity(dir), directoryIdentity(join(dir, 'project.json'))];
+}
+
+// Watch every local manifest input, including paths that appear during
+// preparation. Only scene sources need fingerprints in the saved version.
+function localInputs(projectRoot, manifest) {
+  const sources = new Map(), files = new Map();
+  function add(names, fingerprint = false) {
+    for (const name of Array.isArray(names) ? names : []) {
+      if (typeof name !== 'string') continue;
+      const path = resolve(projectRoot,name);
+      if (!files.has(path) && exists(path) && statSync(path).isFile() && underRoot(projectRoot,path)) {
+        files.set(path,realpathSync(path));
+      }
+      if (fingerprint && files.has(path)) sources.set(path,files.get(path));
+    }
+  }
+  add(manifest?.global_sources);
+  for (const scene of Array.isArray(manifest?.scenes) ? manifest.scenes : []) {
+    add(scene?.sources,true);
+    add(scene?.assets);
+    add(scene?.dependencies);
+  }
+  return {sources,files};
+}
+
+// Stage all three documents on the same volume. Exclusive links cannot
+// overwrite unrelated files. The project pointer changes last.
+function publishVersion(vdir,projPath,project,manifest,waveform) {
+  mkdirSync(vdir,{recursive:true});
+  const scratch = mkdtempSync(join(vdir,'.register-'));
+  const initial = directoryIdentity(scratch);
+  function ownsScratch() {
+    try { return isDeepStrictEqual(initial,directoryIdentity(scratch)); }
+    catch { return false; }
+  }
+  const linked = [];
+  try {
+    for (const [name,value] of Object.entries({manifest,waveform,project})) {
+      if (!ownsScratch()) throw changedRegistration();
+      write(join(scratch,name+'.json'),value);
+    }
+    for (const name of ['manifest.json','waveform.json']) {
+      if (!ownsScratch()) throw changedRegistration();
+      const from = join(scratch,name), to = join(vdir,name);
+      const owner = lstatSync(from,{bigint:true});
+      linkSync(from,to);
+      linked.push({owner,to});
+    }
+    if (!ownsScratch()) throw changedRegistration();
+    renameSync(join(scratch,'project.json'),projPath);
+  } catch (error) {
+    for (const {owner,to} of linked) {
+      const now = lstatSync(to,{bigint:true,throwIfNoEntry:false});
+      if (owner.dev === now?.dev && owner.ino === now?.ino) rmSync(to);
+    }
+    throw error;
+  } finally {
+    if (ownsScratch()) rmSync(scratch,{force:true,recursive:true});
+  }
 }
 
 export class ReviewStore {
@@ -514,15 +625,77 @@ export class ReviewStore {
 
   // A CLI and a running desk can both be updating the same round. Keep the
   // lock with the project, even when they use different registry locations.
-  withProjectLock(projectId, task) {
-    return withLock(join(this._projectRoot(projectId), '.review-write.lock'), task);
+  withProjectLock(projectId, task, checkAccess) {
+    return withLock(join(this._projectRoot(projectId), '.review-write.lock'), () => {
+      checkAccess?.();
+      return task();
+    }, {checkpoint:checkAccess});
   }
 
-  async registerCut(options) {
-    if (options.bundle) options = nativeCut(options.bundle, options);
-    const {root} = options;
-    return withLock(join(this.storeDir, 'registry.lock'), () =>
-      withLock(join(realpathSync(root), '.review-write.lock'), () => this.registerVersion(options)));
+  async registerCut(request, {signal, checkAccess, checkCurrent, withCommit = publish => publish()} = {}) {
+    signal?.throwIfAborted();
+    checkAccess?.();
+    checkCurrent?.();
+    // Only the cheap session check is safe to repeat while a writer waits.
+    // checkCurrent may validate every input, source file and review round.
+    const lockOptions = {signal,checkpoint:checkAccess};
+    const snapshot = structuredClone(request);
+    const native = snapshot.bundle && watchBundle(snapshot.bundle,snapshot);
+    const options = native ? nativeCut(snapshot.bundle,snapshot,native.built) : snapshot;
+    const initial = this.#registration(options);
+    const {projectRoot,videoPath,sources} = initial;
+    const files = watchOutputFiles('registration');
+    for (const path of new Set([videoPath,...initial.files.values()])) files.add(path);
+    const folders = [initial.rdir,dirname(initial.vdir),initial.vdir].filter(exists)
+      .map(path => [path,directoryIdentity(path)]);
+    const checkOwner = () => {
+      signal?.throwIfAborted();
+      checkAccess?.();
+      try {
+        const identity = [directoryIdentity(projectRoot),directoryIdentity(this.storeDir)];
+        if (isDeepStrictEqual(identity,initial.identity) &&
+            folders.every(([path,id]) => isDeepStrictEqual(directoryIdentity(path),id))) return;
+      } catch { /* The selected directory disappeared. */ }
+      throw changedRegistration();
+    };
+    const current = () => {
+      checkOwner();
+      try { files.check(); } catch { throw changedRegistration(); }
+      const context = this.#registration(options);
+      if (context.projectRoot !== projectRoot || context.videoPath !== videoPath ||
+          !isDeepStrictEqual(context.identity,initial.identity) || !isDeepStrictEqual(context.files,initial.files)) {
+        throw changedRegistration();
+      }
+      return context;
+    };
+
+    // One preparation at a time per store. Save/submit, registry updates and
+    // other edits do not acquire this lock. Workers never publish a version.
+    const media = await withLock(join(this.storeDir,'preparation.lock'), async () => {
+      checkAccess?.();
+      const {prepareMedia} = await import('./review-preparation.mjs');
+      // Import yields even when cached. current() rechecks access here.
+      current();
+      return prepareMedia(videoPath,[...new Set(sources.values())],signal);
+    }, lockOptions);
+    const commit = () => {
+      checkOwner();
+      checkCurrent?.();
+      const context = current();
+      const retry = context.proj.versions.some(entry => entry.version === options.version);
+      if (!retry && (context.proj.active_version !== initial.proj.active_version ||
+          !isDeepStrictEqual(context.proj.versions,initial.proj.versions))) throw changedRegistration();
+      native?.check();
+      return this.#publish(options,context,media);
+    };
+    checkOwner();
+    return withCommit(() => {
+      checkOwner();
+      return withLock(join(this.storeDir,'registry.lock'), () => {
+        checkOwner();
+        return withLock(join(projectRoot,'.review-write.lock'),commit,lockOptions);
+      }, lockOptions);
+    });
   }
 
   watcherStatus(projectId = null) {
@@ -553,12 +726,17 @@ export class ReviewStore {
   // ------------------------------------------------------------------
   // Register Version (Universal or Folio Bundle)
   // ------------------------------------------------------------------
-  registerVersion({project, title, root, version, video, manifest = null, transcript = null, notes = ''}) {
+  registerVersion(options) {
+    return this.#publish(options,this.#registration(options));
+  }
+
+  #registration({project, title, root, version, video, manifest = null}) {
     need(typeof project === 'string' && PROJECT_ID_RE.test(project) && project !== 'projects', `Invalid or reserved project ID: ${project}`);
     need(typeof version === 'string' && VERSION_ID_RE.test(version), `version must look like v1, v2, v2-draft (got ${version})`);
 
     need(manifest === null || (typeof manifest === 'object' && !Array.isArray(manifest)), 'Expected a manifest object.');
     const projectRoot = realpathSync(root);
+    if (this.allowProject && !this.allowProject(project,projectRoot)) throw new ReviewNotFound('Unknown Studio video.');
     const input = resolve(projectRoot, video);
     need(exists(input) && statSync(input).isFile(), `Video file not found: ${input}`);
     need(underRoot(projectRoot, input), 'Video must be inside the project root.');
@@ -583,7 +761,13 @@ export class ReviewStore {
     };
     if (proj.project_id !== project) throw new ReviewConflict(`This root already belongs to project ${proj.project_id}.`);
 
-    const vinfo = probeVideo(videoPath);
+    return {projectRoot,videoPath,rdir,vdir,projPath,proj,...localInputs(projectRoot,manifest),
+      identity:[directoryIdentity(projectRoot),directoryIdentity(this.storeDir)]};
+  }
+
+  #publish({project, title, version, manifest, transcript, notes = ''}, context, media) {
+    const {projectRoot,videoPath,rdir,vdir,projPath,proj,sources:local} = context;
+    const vinfo = media ? media.info : probeVideo(videoPath);
     const baseMan = manifest ? structuredClone(manifest) : {is_proxy: false};
     baseMan.scenes ??= [{scene_id: 'scene-01', label: '01 Full Cut', renderer: 'video'}];
 
@@ -593,7 +777,7 @@ export class ReviewStore {
     baseMan.version = version;
     baseMan.registered_at = utcNow();
     baseMan.video_rel = videoRel;
-    baseMan.video_sha256 = sha256File(videoPath);
+    baseMan.video_sha256 = media ? media.sha256 : stamp(videoPath).sha256;
     baseMan.render = {
       ...vinfo,
       is_proxy: Boolean(baseMan.is_proxy),
@@ -604,7 +788,7 @@ export class ReviewStore {
       && baseMan.render.master_time_scale > 0, 'Invalid master time offset or scale.');
 
     const sceneIds = new Set();
-    const fingerprints = new Map();
+    const fingerprints = media ? media.fingerprints : new Map();
     const validInterval = (a, b) => Number.isFinite(a) && Number.isFinite(b)
       && a >= 0 && a < vinfo.duration_sec && a < b && b <= vinfo.duration_sec + 1 / vinfo.fps;
     need(Array.isArray(baseMan.scenes) && baseMan.scenes.length, 'The manifest needs at least one scene.');
@@ -624,11 +808,11 @@ export class ReviewStore {
       const fpsMap = {};
       for (const s of sources) {
         need(typeof s === 'string', `Invalid source for scene ${sceneId}.`);
-        const sp = resolve(projectRoot, s);
-        if (!fingerprints.has(sp) && exists(sp) && statSync(sp).isFile() && underRoot(projectRoot, sp)) {
-          fingerprints.set(sp, sha256File(sp).slice(0, 16));
-        }
-        if (fingerprints.has(sp)) fpsMap[s] = fingerprints.get(sp);
+        const sp = local.get(resolve(projectRoot,s));
+        if (!sp) continue;
+        if (!media && !fingerprints.has(sp)) fingerprints.set(sp,stamp(sp).sha256.slice(0,16));
+        need(fingerprints.has(sp),'Missing source fingerprint.');
+        fpsMap[s] = fingerprints.get(sp);
       }
       return {
         scene_id: sceneId,
@@ -677,9 +861,7 @@ export class ReviewStore {
         throw new ReviewConflict(`The video for ${sharedPath.version} changed on disk. Restore it and register the new cut at a separate path.`);
       }
     }
-    const wf = extractWaveform(videoPath, 800, vinfo);
-    write(join(vdir, 'manifest.json'), baseMan);
-    write(join(vdir, 'waveform.json'), wf);
+    const wf = media ? media.waveform : extractWaveform(videoPath, 800, vinfo);
 
     proj.title = title || proj.title;
     proj.updated_at = utcNow();
@@ -696,7 +878,7 @@ export class ReviewStore {
     };
     proj.versions.push(vEntry);
     proj.active_version = version;
-    write(projPath, proj);
+    publishVersion(vdir,projPath,proj,baseMan,wf);
 
     this._updateRemappingsForNewVersion(rdir, version, baseMan);
 
@@ -709,38 +891,59 @@ export class ReviewStore {
     return this.registerVersion(nativeCut(bundleDir, options));
   }
 
-  listProjects() {
-    const reg = this._loadRegistry();
-    const items = [];
-    for (const [pid, entry] of Object.entries(reg.projects || {})) {
-      if (this.allowProject && !this.allowProject(pid,entry.project_root)) continue;
-      const projPath = join(entry.project_root, 'review', 'project.json');
-      if (!exists(projPath)) continue;
-      try {
-        const proj = json(projPath);
-        const inbox = this._readInbox(join(entry.project_root, 'review'));
-        items.push({
+  #listedProject(projects, pid, {pinFolder = false} = {}) {
+    // Select before checking access or opening files in any project folder.
+    if (typeof pid !== 'string' || !Object.hasOwn(projects, pid)) return null;
+    const entry = projects[pid];
+    if (typeof entry?.project_root !== 'string' || !entry.project_root ||
+      (entry.project_id !== undefined && entry.project_id !== pid)) return null;
+    if (this.allowProject && !this.allowProject(pid, entry.project_root)) return null;
+    const dir = join(entry.project_root, 'review');
+    const projPath = join(dir, 'project.json');
+    if (!exists(projPath)) return null;
+    try {
+      const identity = pinFolder ? reviewIdentity(dir) : null;
+      const project = json(projPath);
+      if (project.project_id !== undefined && project.project_id !== pid) return null;
+      const inbox = this._readInbox(dir);
+      if (inbox.project_id !== undefined && inbox.project_id !== pid) return null;
+      const rounds = Array.isArray(inbox.pending_rounds) ? inbox.pending_rounds : [];
+      return {
+        project, dir, identity, rounds,
+        summary: {
           project_id: pid,
-          title: proj.title || entry.title || pid,
+          title: project.title || entry.title || pid,
           project_root: entry.project_root,
-          latest_version: proj.active_version,
-          version_count: (proj.versions || []).filter(v => !v.stream_for).length,
-          pending_rounds: (inbox.pending_rounds || []).length,
-          updated_at: proj.updated_at || entry.updated_at,
-        });
-      } catch {
-        // Ignore broken entries
-      }
+          latest_version: project.active_version,
+          version_count: (project.versions || []).filter(v => !v.stream_for).length,
+          pending_rounds: rounds.length,
+          updated_at: project.updated_at || entry.updated_at,
+        },
+      };
+    } catch {
+      // A broken listing must not hide other registered projects.
+      return null;
+    }
+  }
+
+  #projectRows(projectId, includeRounds) {
+    const projects = this._loadRegistry().projects || {};
+    const ids = projectId === null ? Object.keys(projects) : [projectId];
+    const items = [];
+    for (const pid of ids) {
+      const row = this.#listedProject(projects, pid);
+      if (row) items.push(includeRounds ? {...row.summary, rounds:row.rounds} : row.summary);
     }
     return items.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
   }
 
+  listProjects(projectId = null) {
+    return this.#projectRows(projectId, false);
+  }
+
   pendingReviews(projectId = null) {
-    return this.listProjects().flatMap(proj => {
-      if (!proj.pending_rounds || (projectId && proj.project_id !== projectId)) return [];
-      const inbox = this._readInbox(join(proj.project_root, 'review'));
-      return inbox.pending_rounds.map(r => ({project_id: proj.project_id, title: proj.title, ...r}));
-    });
+    return this.#projectRows(projectId, true).flatMap(({project_id, title, rounds}) =>
+      rounds.map(round => ({...round, project_id, title})));
   }
 
   // ------------------------------------------------------------------
@@ -770,8 +973,14 @@ export class ReviewStore {
         const distance = s => Math.min(Math.abs(a - s.t0), Math.abs(a - s.t1));
         matched.push(manifest.scenes.reduce((x, y) => distance(x) <= distance(y) ? x : y));
       }
+      // Cues can have more precision than a saved note. Compare their
+      // positions on the same frame grid, keeping the original cue times.
+      const fps = manifest.render?.fps;
+      const position = time => fps ? framePosition(time, fps) : time;
+      const first = position(a), last = position(b);
       for (const tr of manifest.transcript || []) {
-        if (intersects(tr.t0, tr.t1)) cues.push({cue_id: tr.cue_id || tr.id, t0: tr.t0, t1: tr.t1, text: tr.text || ''});
+        const start = position(tr.t0);
+        if (first < position(tr.t1) && (hasRange ? last > start : first >= start)) cues.push({cue_id: tr.cue_id || tr.id, t0: tr.t0, t1: tr.t1, text: tr.text || ''});
       }
     }
 
@@ -871,18 +1080,15 @@ export class ReviewStore {
     return inbox;
   }
 
-  getState(projectId, version = null) {
-    const root = this._projectRoot(projectId);
-    const rdir = join(root, 'review');
-    const proj = json(join(rdir, 'project.json'));
-    const ver = version || proj.active_version;
-    this._checkVersion(proj, ver);
-    const vdir = join(rdir, 'versions', ver);
-    if (!exists(join(vdir, 'manifest.json'))) throw new ReviewNotFound(`Unknown version ${ver} for ${projectId}`);
+  #readCut(projectId, rdir, project, version) {
+    this._checkVersion(project, version);
+    const vdir = join(rdir, 'versions', version);
+    const file = join(vdir, 'manifest.json');
+    if (!exists(file)) throw new ReviewNotFound(`Unknown version ${version} for ${projectId}`);
+    return {manifest:json(file), vdir};
+  }
 
-    const manifest = json(join(vdir, 'manifest.json'));
-    const waveform = exists(join(vdir, 'waveform.json')) ? json(join(vdir, 'waveform.json')) : {peaks: [], duration_sec: 0};
-
+  #readRounds(rdir) {
     const rounds = [];
     const roundsDir = join(rdir, 'rounds');
     if (exists(roundsDir)) {
@@ -891,12 +1097,42 @@ export class ReviewStore {
         if (exists(rp)) rounds.push(json(rp));
       }
     }
+    return rounds;
+  }
+
+  // Studio needs the active cut and discussion. Reuse the records that
+  // established eligibility, leaving playback data to the desk.
+  getStudioReview(projectId) {
+    const row = this.#listedProject(this._loadRegistry().projects || {}, projectId, {pinFolder:true});
+    if (!row) return null;
+    const {dir, project, identity} = row;
+    need(project.project_id === projectId, 'Review project belongs to another video.');
+    const checkFolder = () => {
+      try {
+        if (isDeepStrictEqual(reviewIdentity(dir), identity)) return;
+      } catch { /* A move or restore can temporarily remove the folder. */ }
+      throw new ReviewConflict('The review folder changed or a new cut registered. Read context again.');
+    };
+    checkFolder();
+    const {manifest} = this.#readCut(projectId, dir, project, project.active_version);
+    const rounds = this.#readRounds(dir);
+    checkFolder();
+    return {project, manifest, rounds, watcher:this.watcherStatus(projectId)};
+  }
+
+  getState(projectId, version = null) {
+    const root = this._projectRoot(projectId);
+    const rdir = join(root, 'review');
+    const proj = json(join(rdir, 'project.json'));
+    const ver = version || proj.active_version;
+    const {manifest, vdir} = this.#readCut(projectId, rdir, proj, ver);
+    const waveform = exists(join(vdir, 'waveform.json')) ? json(join(vdir, 'waveform.json')) : {peaks: [], duration_sec: 0};
     return {
       project: proj,
       version: ver,
       manifest,
       waveform,
-      rounds,
+      rounds: this.#readRounds(rdir),
       inbox: this._readInbox(rdir),
       watcher: this.watcherStatus(projectId),
       project_root_abs: root,
@@ -924,10 +1160,11 @@ export class ReviewStore {
     return comment;
   }
 
-  _getOrCreateDraftRound(projectId, rdir, version) {
+  // Keep a proposed first round in memory through asynchronous capture.
+  // A failed or revoked first note must not leave an empty draft behind.
+  _draftRound(projectId, rdir, version) {
     const roundsDir = join(rdir, 'rounds');
-    mkdirSync(roundsDir, {recursive: true});
-    const names = readdirSync(roundsDir).filter(n => /^round-\d+$/.test(n)).sort();
+    const names = (exists(roundsDir) ? readdirSync(roundsDir) : []).filter(n => /^round-\d+$/.test(n)).sort();
     for (let i = names.length - 1; i >= 0; i--) {
       const rp = join(roundsDir, names[i], 'round.json');
       if (!exists(rp)) continue;
@@ -942,12 +1179,6 @@ export class ReviewStore {
     }
     const rid = `round-${String(nextNum).padStart(3, '0')}`;
     const rdDir = join(roundsDir, rid);
-    mkdirSync(join(rdDir, 'frames'), {recursive: true});
-
-    const vManPath = join(rdir, 'versions', version, 'manifest.json');
-    if (!exists(vManPath)) throw new ReviewNotFound(`Version ${version} not found.`);
-    write(join(rdDir, 'manifest-snapshot.json'), json(vManPath));
-
     const rd = {
       round_id: rid,
       project_id: projectId,
@@ -959,12 +1190,10 @@ export class ReviewStore {
       addressed_in_version: null,
       comments: [],
     };
-    const rp = join(rdDir, 'round.json');
-    write(rp, rd);
-    return {rd, rp};
+    return {rd, rp:join(rdDir, 'round.json'), fresh:true};
   }
 
-  static _checkShapes(shapes) {
+  static _checkShapes(shapes, sameCapture = false) {
     need(Array.isArray(shapes), 'Shapes must be an array.');
     const unit = x => Number.isFinite(x) && x >= 0 && x <= 1;
     const point = (x, y) => unit(x) && unit(y);
@@ -979,6 +1208,8 @@ export class ReviewStore {
         need(Array.isArray(s.points) && s.points.length >= 3 &&
           s.points.every(p => Array.isArray(p) && p.length === 2 && point(p[0], p[1])),
           'A lasso needs at least three points with coordinates between 0 and 1.');
+        // The saved capture already passed the native area test for these points.
+        if (sameCapture) continue;
         // Simplify at the desk's four-decimal precision. Even-odd fill keeps
         // both lobes of a figure eight but cancels a fully retraced boundary.
         const [x0, y0, x1, y1] = annotationPath(s, 10000, 10000).simplify().getBounds();
@@ -994,11 +1225,12 @@ export class ReviewStore {
     }
   }
 
-  async upsertComment(projectId, payload) {
-    return this.withProjectLock(projectId, () => this._saveComment(projectId, this._projectRoot(projectId), payload));
+  async upsertComment(projectId, payload, checkAccess) {
+    return this.withProjectLock(projectId,
+      () => this._saveComment(projectId, this._projectRoot(projectId), payload, checkAccess), checkAccess);
   }
 
-  async _saveComment(projectId, root, payload) {
+  async _saveComment(projectId, root, payload, checkAccess) {
     const rdir = join(root, 'review');
     const proj = json(join(rdir, 'project.json'));
     const version = payload.version ?? proj.active_version;
@@ -1011,7 +1243,6 @@ export class ReviewStore {
     const text = typeof payload.text === 'string' ? payload.text.trim() : '';
     need(text.length > 0 && text.length <= 4000, 'Comment text is required (max 4000 chars).');
     const shapes = scope === 'frame' ? (payload.shapes ?? []) : [];
-    ReviewStore._checkShapes(shapes);
 
     const {fps, duration_sec: duration} = man.render;
     function timestamp(value) {
@@ -1019,7 +1250,8 @@ export class ReviewStore {
       return Number(Math.min(duration, value).toFixed(4));
     }
     let t = scope === 'global' ? null : timestamp(payload.t);
-    const frame = t === null ? null : frameAtTime(man.render, t);
+    // Rounding a precise point before snapping can cross a frame boundary.
+    const frame = t === null ? null : frameAtTime(man.render, scope === 'frame' ? payload.t : t);
     if (scope === 'frame') t = Number((frame / fps).toFixed(4));
     let tEnd = null;
     if (scope === 'range' || (scope === 'audio' && payload.t_end != null)) {
@@ -1036,13 +1268,21 @@ export class ReviewStore {
     }
 
     const editing = payload.comment_id != null;
-    const {rd, rp} = editing || payload.round_id != null
-      ? this._readRound(rdir, payload.round_id)
-      : this._getOrCreateDraftRound(projectId, rdir, version);
-    if (rd.version !== version || rd.status !== 'draft') {
+    const selected = editing || payload.round_id != null ? this._readRound(rdir, payload.round_id) : null;
+    if (selected && (selected.rd.version !== version || selected.rd.status !== 'draft')) {
       throw new ReviewConflict('This round is locked or belongs to a different version. Reload to see the latest notes.');
     }
-    const old = editing ? this._draftComment(rd, payload.comment_id, payload.expected_updated_at) : null;
+    const old = editing ? this._draftComment(selected.rd, payload.comment_id, payload.expected_updated_at) : null;
+    const sameCapture = old?.scope === scope && old.t === t && old.t_end === tEnd &&
+      isDeepStrictEqual(old.shapes, shapes) && Object.entries(captureFiles(scope, old.comment_id)).every(([key, path]) => {
+        const file = lstatSync(join(dirname(selected.rp), path), {throwIfNoEntry: false});
+        return old[key] === path && file?.isFile() && file.size > 0;
+      });
+    ReviewStore._checkShapes(shapes, sameCapture);
+    // Check capture support before creating any new draft, after resolving edit conflicts.
+    const capture = (scope === 'frame' || scope === 'range') && !sameCapture;
+    if (capture) reviewCanvas();
+    const {rd, rp, fresh} = selected ?? this._draftRound(projectId, rdir, version);
     const cid = old?.comment_id ?? `c${String(this._nextCommentNumber(rd)).padStart(3, '0')}`;
     if (!old) rd.next_comment_number = Number(cid.slice(1)) + 1;
     const now = new Date(Math.max(Date.now(), (Date.parse(old?.updated_at) || 0) + 1)).toISOString();
@@ -1052,6 +1292,7 @@ export class ReviewStore {
       replies: [], addressed_in_version: null, remapped_times: {},
       scope, audio_kind: audioKind, text, t, t_end: tEnd, frame,
       master_t: master(t), master_t_end: master(tEnd), shapes, ...mapping,
+      ...captureFiles(scope, cid),
     };
 
     // Editing an old draft after registering a new cut must refresh offsets
@@ -1067,21 +1308,10 @@ export class ReviewStore {
 
     const rdDir = dirname(rp);
     const frames = join(rdDir, 'frames');
-    if (scope === 'frame') {
-      comment.raw_frame_rel = `frames/${cid}_raw.jpg`;
-      comment.annotated_frame_rel = `frames/${cid}_annotated.jpg`;
-      comment.overlay_svg_rel = `frames/${cid}_overlay.svg`;
-    } else if (scope === 'range') {
-      comment.motion_strip_rel = `frames/${cid}_strip.jpg`;
-    }
-
     // Render to temporary files so a failed capture or simultaneous submit
     // can never overwrite the accepted images of a previously saved note.
-    const images = [comment.raw_frame_rel, comment.annotated_frame_rel, comment.overlay_svg_rel, comment.motion_strip_rel].filter(Boolean);
-    const sameCapture = old?.scope === scope && old.t === t && old.t_end === tEnd &&
-      JSON.stringify(old.shapes) === JSON.stringify(shapes) && images.every(path => exists(join(rdDir, path)));
-    if ((scope === 'frame' || scope === 'range') && !sameCapture) {
-      const temp = mkdtempSync(join(rdDir, '.capture-'));
+    if (capture) {
+      const temp = mkdtempSync(join(rdir, '.capture-'));
       try {
         const video = this.resolveMediaPath(projectId, man.video_rel);
         if (scope === 'frame') {
@@ -1094,8 +1324,10 @@ export class ReviewStore {
           const strip = join(temp, `${cid}_strip.jpg`);
           need(await renderMotionStrip(video, t, tEnd, strip, 5, man.render), 'Could not capture this range. Check the registered video.', 422);
         }
-        const latest = json(rp);
-        if (latest.status !== 'draft' || latest.updated_at !== rd.updated_at || json(join(rdir, 'project.json')).active_version !== proj.active_version) {
+        checkAccess?.();
+        const latest = fresh ? rd : json(rp);
+        if ((fresh && exists(rdDir)) || latest.status !== 'draft' || latest.updated_at !== rd.updated_at ||
+            json(join(rdir, 'project.json')).active_version !== proj.active_version) {
           throw new ReviewConflict('The round changed while saving. Reload before trying again.');
         }
         mkdirSync(frames, {recursive: true});
@@ -1105,6 +1337,10 @@ export class ReviewStore {
       }
     }
 
+    if (fresh) {
+      if (!capture) mkdirSync(frames, {recursive:true});
+      write(join(rdDir, 'manifest-snapshot.json'), man);
+    }
     if (old) rd.comments[rd.comments.indexOf(old)] = comment;
     else rd.comments.push(comment);
     rd.updated_at = now;
