@@ -79,6 +79,7 @@ Keep read and plan files private. Inspect all prose for sensitive material and t
 
 - On `STALE_INPUT` or `STALE_TARGET`, keep the text, review changes and create a fresh plan. Resolve an outdated Story against Topic first. A brief, format or script discussion change also needs review.
 - On `INVALID_REQUEST` or `UNSUPPORTED_VERSION`, check the command and schema. On `CONTEXT_LIMIT`, review the complete record locally in Studio. Avoid cutting out text to make a replacement fit.
+- Keep saved revisions and input versions as plain integers. A Story version of `1.00000000000000001` can round to 1 during a read. Folio returns `UNAVAILABLE` before previewing or saving against that Story. A retry checks the original Script revision and its recorded inputs, even after later edits. Preserve damaged files and compare them with a known good copy. Fractional output settings remain valid.
 - On `BUSY`, interruption or a lost reply, retry the exact approved plan once the lock clears. The operation and draft share one revision file. Stop on `ID_REUSED` or `UNAVAILABLE` and ask the owner to check access and history.
 - This pilot assumes one local operator, cooperating Studio writers and intact revision history. After a copy, manual edits, power loss or missing history, inspect saved files before retrying. Reconcile pending plans before returning to an older CLI.
 

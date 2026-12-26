@@ -84,14 +84,19 @@ function studioRecord(file, checkPins = false) {
   const bytes = readFileSync(file);
   try {
     const source = new TextDecoder('utf-8', {fatal:true}).decode(bytes);
-    // Traversal needs exact integer spellings on the revision and its pins.
+    // Agent operations need exact integer spellings on revisions and pins.
     // Track the containing object so fractional output settings remain valid.
     const inexact = checkPins ? new WeakSet() : null;
     const value = JSON.parse(source, checkPins ? function (key, item, context) {
       if (typeof item === 'number' && context.source !== String(item)) inexact.add(this);
       return item;
     } : undefined);
-    if (inexact?.has(value) || inexact?.has(value?.inputs)) throw new ReviewError('Check the revision numbers.');
+    if (checkPins) {
+      need(!inexact.has(value) && !inexact.has(value?.inputs), 'Check the revision numbers.');
+      // Comment threads store a version on each entry, including zero before the first draft.
+      if (Array.isArray(value)) need(value.every(comment => !inexact.has(comment) &&
+        Number.isSafeInteger(comment?.version) && comment.version >= 0), 'Check the comment versions.');
+    }
     if (duplicateJsonKey(source) === undefined) return value;
   } catch { /* Parser errors may contain private text. */ }
   throw new ReviewError('Check the Studio record for invalid UTF-8, JSON or duplicate keys.');
@@ -174,6 +179,13 @@ function readRevision(folder, version, checkPins = false) {
   const parent = dirname(folder);
   const target = (basename(parent) === 'scenes' ? 'scene/' : '') + basename(folder);
   need(data.video === basename(dirname(parent)) && data.target === target, 'Revision belongs to another video or target.');
+  if (checkPins) {
+    // Old Assembly pins may differ from today's set of scenes. Check the
+    // shape and fixed prerequisites without following any historical edges.
+    const {inputs} = data;
+    need(plain(inputs) && Object.values(inputs).every(n => Number.isSafeInteger(n) && n >= 0) &&
+      relatedTargets(target, 'input', () => []).every(key => Object.hasOwn(inputs, key)), 'Check the saved input versions.');
+  }
   return data;
 }
 export function revision(root, videoId, target, version) {
@@ -181,11 +193,7 @@ export function revision(root, videoId, target, version) {
 }
 export function verifyStudioRevision(root, videoId, target, version) {
   const folder = targetFolder(videoFolder(root, videoId), target);
-  const {inputs, outputs} = readRevision(folder, version, true);
-  // Old Assembly pins may differ from today's set of scenes. Check the
-  // shape and fixed prerequisites without following any historical edges.
-  need(plain(inputs) && Object.values(inputs).every(n => Number.isSafeInteger(n) && n >= 0) &&
-    relatedTargets(target, 'input', () => []).every(key => Object.hasOwn(inputs, key)), 'Check the saved input versions.');
+  const {outputs} = readRevision(folder, version, true);
   need(plain(outputs), 'Check the saved outputs.');
   outputFor(outputs, target);
 }
@@ -216,14 +224,14 @@ export function studioVersions(dir, target) {
   }
   return numbers;
 }
-function records(dir, keys) {
+function records(dir, keys, checkPins) {
   return Object.fromEntries(keys.map(target => {
     const folder = targetFolder(dir, target);
     const latest = versions(folder).at(-1);
     const comments = join(folder, 'comments.json');
     return [target, {
-      current: latest ? readRevision(folder, latest) : null,
-      comments: lstatSync(comments, {throwIfNoEntry:false}) ? studioRecord(local(folder, 'comments.json', false)) : [],
+      current: latest ? readRevision(folder, latest, checkPins) : null,
+      comments: lstatSync(comments, {throwIfNoEntry:false}) ? studioRecord(local(folder, 'comments.json', false), checkPins) : [],
     }];
   }));
 }
@@ -234,8 +242,8 @@ function inputsFor(target, items) {
 export function studioItems(dir) {
   return itemsFor(dir, studioTargets(dir));
 }
-function itemsFor(dir, keys) {
-  const items = records(dir, keys);
+function itemsFor(dir, keys, checkPins = false) {
+  const items = records(dir, keys, checkPins);
   function changed(target) {
     const row = items[target];
     if (row.stale != null) return row.stale;
@@ -358,15 +366,17 @@ export function studioBinding(root, dir) {
 }
 
 function scriptHost(folder, videoId, writing = false) {
-  const {root, project} = openStudio(folder);
+  const {root, project} = openStudio(folder, {checkPins:true});
   const dir = videoFolder(root, videoId);
-  const video = readVideo(root, videoId);
+  const video = readVideo(root, videoId, {checkPins:true});
+  need([project,video].every(record => Number.isSafeInteger(record.revision) && record.revision > 0),
+    'Check the settings revisions.');
   if (writing) accessSync(targetFolder(dir, 'script'), constants.R_OK | constants.W_OK | constants.X_OK);
   return {root, dir, project, video, binding:scriptBinding(dir)};
 }
 
 function scriptItems(dir) {
-  return itemsFor(dir, ['idea','story','script']);
+  return itemsFor(dir, ['idea','story','script'], true);
 }
 
 export function scriptSnapshot(folder, videoId) {
@@ -381,7 +391,7 @@ function previousOperation(dir, operation, plan) {
   let found;
   for (const [i, version] of versions(folder).entries()) {
     if (version !== i + 1) throw new OperationError('UNAVAILABLE', 'history');
-    const entry = readRevision(folder, version);
+    const entry = readRevision(folder, version, true);
     const prior = entry.operation;
     if (prior?.operationId !== operation.operationId || prior.actorId !== operation.actorId) continue;
     if (found || prior.requestFingerprint !== operation.requestFingerprint ||
