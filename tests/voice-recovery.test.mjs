@@ -9,6 +9,7 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {ROOT,digest,write} from '../src/common.mjs';
 import {voiceSession,wav} from '../src/speech.mjs';
 import {traceProduction} from '../src/studio-trace.mjs';
+import {executionTrace} from '../src/execution-trace.mjs';
 
 const token = /--approve-voice ([0-9a-f]{64})/;
 const spec = {name:'test',speed:1,lang:'en'};
@@ -118,6 +119,31 @@ test('07-E · voice timing separates a warm worker from reuse without publishing
   assert.equal(second.attempts.dispatched,0);
   assert.deepEqual(second.executions.filter(e=>e.kind==='voice-custom').map(e=>e.outcome),['cached','cached']);
   assert.deepEqual(f.events(),['start','admitted','admitted']);
+});
+
+test('07-E · time for earlier shots stays separate from speech preparation and dispatch',async t=>{
+  const f=fixture(t),approval=await f.review(),issues=new Set();
+  let ms=0;
+  const trace=executionTrace('render',ms,issues,()=>ms);
+  await trace.run(async()=>{
+    await assert.rejects(f.run(approval,{async beforeRequest(){
+      ms+=700;
+      throw Error('Earlier shot failed');
+    }}),/Earlier shot failed/);
+    assert.deepEqual(f.events(),[]);
+    await f.run(approval,{async beforeRequest(){ms+=900;}});
+  });
+  const {executions,attempts}=trace.finish();
+  const [blocked,ready]=executions.filter(e=>e.kind==='voice-custom');
+  assert.equal(blocked.phaseMs.prerequisite,700);
+  assert.equal(blocked.phaseMs.prepare,null);
+  assert.equal(blocked.dispatched,false);
+  assert.equal(ready.phaseMs.prerequisite,900);
+  assert.equal(ready.phaseMs.prepare,0);
+  assert.equal(ready.firstResponseMs,0);
+  assert.equal(attempts.dispatched,1);
+  assert.deepEqual(f.events(),['start','admitted']);
+  assert.deepEqual([...issues],[]);
 });
 
 test('07-E · a refusal and a lost voice reply have different attempt counts and never retry',async t=>{

@@ -15,6 +15,7 @@ import {renderRevision} from '../src/studio-revision.mjs';
 import {ReviewStore} from '../src/review-engine.mjs';
 import {launchLocalBrowser} from '../src/webplate.mjs';
 import {executionTrace} from '../src/execution-trace.mjs';
+import {createAgentTrace} from '../src/studio-trace.mjs';
 
 const profile = (agent='codex') => ({agent,model:agent+'-test',reasoning:'medium',speed:'default'});
 const discover = async agent=>({agent,available:true,message:'Connected',defaultModel:agent+'-test',
@@ -142,6 +143,41 @@ test('07-E · a handoff and its retry trace separate queue waits without replayi
   assert.equal(failed.phaseMs.save,null);
   assert.equal(saved.outcome,'success');
   assert.ok(Number.isFinite(saved.phaseMs.validation) && Number.isFinite(saved.phaseMs.save));
+});
+
+test('07-E · a retry from another Studio server cannot inherit an earlier queue time',async t=>{
+  const temp=realpathSync(mkdtempSync(join(tmpdir(),'folio-retry-')));
+  t.after(()=>rmSync(temp,{recursive:true,force:true}));
+  const {root}=initStudio(join(temp,'project'));
+  const video='film', dir=join(temp,'private');
+  await changeStudio(root,{action:'add',data:{id:video,title:'Film'}});
+  const first=Promise.withResolvers();
+  const run=t.mock.fn(async()=>({text:'Release text',summary:'Saved.'}));
+  run.mock.mockImplementationOnce(()=>first.promise);
+  const a=agentService(root,()=>{},{dir,discover,run,trace:createAgentTrace({root,dir:temp})});
+  const b=agentService(root,()=>{},{dir,discover,run});
+  t.after(()=>{a.close();b.close();});
+  const change=(service,op)=>service.change({video,base:service.view(video).revision,...op});
+  await change(a,{action:'agent-discover',agent:'codex'});
+  for (const target of ['script','release']) await change(a,{action:'agent-save',profile:profile(),target,enabled:false,route:'auto'});
+  const draft=target=>change(a,{action:'agent-draft',target,instruction:'Private direction'});
+  await draft('script');
+  await until(()=>run.mock.callCount()===1);
+  const [{id}]=(await draft('release')).jobs;
+  assert.equal(a.view(video).jobs[0].status,'queued');
+  await change(b,{action:'agent-cancel',id});
+  await change(b,{action:'agent-retry',id});
+  b.close();
+  first.resolve({text:'',summary:''});
+  const files=()=>readdirSync(temp).filter(name=>name.endsWith('.json'));
+  await until(()=>files().length===2);
+  const reports=files().map(name=>json(join(temp,name)));
+  const retried=reports.find(r=>r.outcome==='success');
+  assert.equal(run.mock.callCount(),2);
+  assert.equal(retried.queueDelayMs,null);
+  assert.equal(retried.retry,null);
+  assert.ok(retried.issues.includes('queue-unknown'));
+  assert.ok(!JSON.stringify(reports).includes(id));
 });
 
 test('Submit sends only assigned notes and frames to two providers and assembles one review copy',async t=>{

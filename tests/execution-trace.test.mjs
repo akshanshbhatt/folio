@@ -62,14 +62,14 @@ test('07-E · local queue and overlapping response clocks stay separate across r
     turn.finish('success');
     return 'success';
   });
-  trace.queued(job, true);
+  trace.queued(job, 1);
   time += 23;
   await trace.run(job, () => {
     const turn = beginExecution('codex');
     turn.dispatch();
     turn.finish('cancelled');
     return 'cancelled';
-  });
+  }, 1);
   const records = f.records().sort((a,b) => a.queueDelayMs - b.queueDelayMs);
   const [first, retry] = records;
   assert.notEqual(first.id, retry.id);
@@ -126,6 +126,18 @@ test('07-E · a clock regression invalidates elapsed time without changing provi
   assert.equal(r.executions[0].completionMs, null);
   assert.equal(r.attempts.unknown, 0);
   assert.equal(r.attempts.potentiallyBillable, 1);
+});
+
+test('07-E · a broken queue clock cannot prevent a claimed job from running', async t => {
+  const f = fixture(t);
+  const trace = traces.createAgentTrace(f, {now:() => 1n});
+  const task = t.mock.fn(() => 'success');
+  assert.equal(await trace.run('recovered', task), 'success');
+  assert.equal(task.mock.callCount(), 1);
+  const [report] = f.records();
+  assert.equal(report.queueDelayMs, null);
+  assert.equal(report.durationMs, null);
+  assert.equal(report.status, 'incomplete');
 });
 
 test('07-E · unknown queue time and incomplete work stay explicit and bounded', async t => {

@@ -56,7 +56,7 @@ The flag leaves existing automation settings and queued jobs in effect. It never
 | --- | --- |
 | `queueDelayMs` | Time from local enqueue to claim. A recovered job with no local start has an unknown delay. |
 | `executions` | A `review` entry covers host work for a draft or revision. Individual agent turns and audio operations have their own entries under the same trace ID. |
-| `phaseMs` | Local work such as waiting for an audio lock, starting a process, negotiating a session, checking a result or saving it. |
+| `phaseMs` | Local work such as lock waits, launch, handshake, validation and saving. For audio, `prerequisite` separates checks and any earlier shots Folio must finish before preparing a request. It can overlap drawing spans. Count that time only once. |
 | `uploadMs` | Time to hand a request to the local process through its input stream. |
 | `firstResponseMs`, `completionMs` | Elapsed times from dispatch to first observed output and to completion. These intervals overlap. |
 | `attempts` | Dispatches, potentially billable attempts, explicit reports that nothing was sent and uncertain outcomes. |
@@ -69,6 +69,7 @@ Read these counters together. They overlap. Folio counts a dispatch when it hand
 - A local speech worker generating one take adds one to `dispatched`.
 - If a custom worker confirms it sent nothing, that dispatch also counts toward `notSent`. It adds no potentially billable attempt.
 - If the worker disconnects after dispatch, the same attempt counts once each toward `dispatched`, `potentiallyBillable` and `unknown`.
+- If an agent sends an invalid completion or answers for a different turn, Studio rejects the result. The attempt stays `unknown` until you can check the account. An explicit failure or cancellation can confirm that a turn ended without settling its cost.
 
 If a request may have reached a provider, check the account history and [voice recovery instructions](voice.md#recover-an-interrupted-request) before approving another attempt. A timing file never grants approval or replaces a receipt.
 
@@ -91,7 +92,7 @@ The `capabilities` object records video frame callbacks, playback quality counte
 - For `trace-storage`, use an existing private local directory outside the project and delivery, with free space and hard link support. Folio skips missing, replaced or symlinked trace directories. An existing handoff stays protected even when the delivery path includes `..`. A failed save reports `saved: false`. There is no automatic retry.
 - For `browser-coverage`, inspect the four flags or try the probe on a later run with a working local browser. Unrequested coverage is normal.
 - For `span-limit`, only the first 256 phase changes are kept. An unknown phase or missing measurement also marks gaps. A failed metrics callback cannot undo a registered cut or turn a completed delivery into a failed command. Exclude incomplete traces from timing comparisons.
-- For `queue-unknown`, the host lacks the original enqueue time, for example after a restart. The host keeps at most 256 waiting timestamps. It never estimates the delay from another process’s clock.
+- For `queue-unknown`, the host lacks the enqueue time for this attempt. For example, if a second Studio server retries a queued job and the first server claims it, both `queueDelayMs` and `retry` are `null`. The host keeps at most 256 waiting timestamps. It never estimates the delay from another process’s clock.
 - For `provider-coverage`, an agent adapter ran outside the observed protocols. Zero recorded dispatches cannot rule out a submission. Check the account and recovery records.
 - For `execution-limit`, only the first 256 execution details are kept. Attempt totals continue. An unfinished operation, invalid timing event or clock failure marks the trace incomplete. Check the saved work before interpreting the numbers.
 - If the server cannot save agent traces, it warns on the host. Check the draft or review round and correct the directory before restarting tracing. The handoff can still succeed.

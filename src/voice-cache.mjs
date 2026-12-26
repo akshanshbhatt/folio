@@ -132,8 +132,10 @@ export function voiceCache({cache,custom,approveVoice,decode,beforeRequest,check
       let hit;
       try{hit=inspect(item).take;}catch(error){if(custom||!(error instanceof DamagedTake))throw error;}
       if(hit){outcome='cached';return hit;}
-      execution?.phase('prepare');
+      // The renderer may draw earlier shots before allowing this request.
+      if(beforeRequest)execution?.phase('prerequisite');
       await beforeRequest?.();
+      execution?.phase('validation');
       guard();
       execution?.phase('queue');
       return await withLock(item.lock,async()=>{

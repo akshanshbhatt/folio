@@ -69,16 +69,17 @@ export function createAgentTrace(spec, {now = () => performance.now(), warn = co
   try { save = destination(spec); } catch { /* Never fall back to a project directory. */ }
   if (!save) unavailable();
   return {
-    queued(job, retry = false) {
+    queued(job, retries = 0) {
       if (!save) return;
       try {
         if (waiting.size >= 256) waiting.delete(waiting.keys().next().value);
-        waiting.set(job, {time:now(), retry:retry === true});
+        waiting.set(job, {time:now(), retries});
       } catch { waiting.delete(job); }
     },
     forget(job) { waiting.delete(job); },
-    async run(job, task) {
-      const entry = waiting.get(job);
+    async run(job, task, retries = 0) {
+      const queued = waiting.get(job);
+      const entry = queued?.retries === retries ? queued : undefined;
       waiting.delete(job);
       if (!save) return task();
       const issues = new Set();
@@ -91,7 +92,7 @@ export function createAgentTrace(spec, {now = () => performance.now(), warn = co
         unavailable();
         return task();
       }
-      const delay = start-entry?.time;
+      const delay = Number.isFinite(start) && Number.isFinite(entry?.time) ? start-entry.time : NaN;
       const queueDelayMs = Number.isFinite(delay) && delay >= 0 ? delay : null;
       if (queueDelayMs === null) issues.add('queue-unknown');
       let outcome = 'failure';
@@ -104,7 +105,7 @@ export function createAgentTrace(spec, {now = () => performance.now(), warn = co
           const durationMs = collector.elapsed();
           const details = collector.finish();
           if (!save({schema:1,id,parent:null,operation:'agent',outcome,queueDelayMs,
-            retry:entry?.retry ?? null,concurrency:1,durationMs,
+            retry:entry ? retries > 0 : null,concurrency:1,durationMs,
             status:issues.size?'incomplete':'complete',issues:[...issues],...details})) unavailable();
         } catch { unavailable(); }
       }

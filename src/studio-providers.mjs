@@ -222,16 +222,28 @@ async function codex(rpc, edit) {
     (session.serviceTier ?? 'default') === profile.speed &&
     (effort === 'default' || session.reasoningEffort === effort), 'Codex could not confirm the requested settings.');
   const complete = Promise.withResolvers();
-  let message;
+  // Output can arrive before the turn/start response. Remember a supplied
+  // turn ID and only attribute the output once the response confirms it.
+  let message, turnId, started = false, hasOutput = false;
+  function bindTurn(id) {
+    requireThat(validId(id) && (turnId === undefined || turnId === id));
+    turnId = id;
+  }
+  function output() {
+    hasOutput = true;
+    if (started) rpc.timing?.firstResponse();
+  }
   rpc.event = (method, data) => {
     if (data?.threadId !== threadId) return;
     if (method === 'model/rerouted') throw new ProviderError(unsupported);
-    if (method === 'item/agentMessage/delta' && data.delta) rpc.timing?.firstResponse();
+    if (data.turnId !== undefined && ['item/agentMessage/delta','item/started','item/completed','turn/completed'].includes(method))
+      bindTurn(data.turnId);
+    if (method === 'item/agentMessage/delta' && data.delta) output();
     if (method === 'item/started' || method === 'item/completed') {
       requireThat(['userMessage','agentMessage','reasoning'].includes(data.item.type), noTools);
       if (method === 'item/completed' && data.item.type === 'agentMessage') {
         message = data.item.text;
-        if (message) rpc.timing?.firstResponse();
+        if (message) output();
       }
     }
     if (method === 'turn/completed') complete.resolve(data.turn);
@@ -240,9 +252,13 @@ async function codex(rpc, edit) {
     ({type:'image', url:'data:' + mimeType + ';base64,' + data}))];
   const {turn} = await rpc.call('turn/start', {...settings, threadId, input, outputSchema:schema,
     ...(effort === 'default' ? {} : {effort}), sandboxPolicy:{type:'readOnly', networkAccess:false}});
+  bindTurn(turn?.id);
+  started = true;
+  if (hasOutput) rpc.timing?.firstResponse();
   const final = await complete.promise;
-  if (final.id === turn.id) rpc.timing?.complete();
-  requireThat(final.id === turn.id && final.status === 'completed', 'Codex did not finish the edit. Check the account and quota.');
+  requireThat(final?.id === turnId && ['completed','failed','interrupted','cancelled'].includes(final.status));
+  rpc.timing?.complete();
+  requireThat(final.status === 'completed', 'Codex did not finish the edit. Check the account and quota.');
   return message;
 }
 
@@ -305,6 +321,7 @@ async function antigravity(rpc, edit) {
   const content = [{type:'text', text:instruction + '\nJSON schema\n' + JSON.stringify(schema) + '\n' + prompt},
     ...images.map(image => ({type:'image', ...image}))];
   const result = await rpc.call('session/prompt', {sessionId, prompt:content});
+  requireThat(['end_turn','max_tokens','max_turn_requests','refusal','cancelled'].includes(result?.stopReason));
   rpc.timing?.complete();
   requireThat(result.stopReason === 'end_turn', 'Antigravity did not finish the edit. Check the account and quota.');
   return message;

@@ -6,7 +6,7 @@ const active = new AsyncLocalStorage();
 const kinds = new Set(['codex','antigravity','review','voice-custom','voice-local','voice-review','recording']);
 const billable = new Set(['codex','antigravity','voice-custom']);
 const outcomes = new Set(['success','failure','unknown','not_sent','cached','cancelled','approval']);
-const phases = ['queue','prepare','launch','handshake','validation','save','render'];
+const phases = ['queue','prerequisite','prepare','launch','handshake','validation','save','render'];
 
 export function beginExecution(kind) {
   return active.getStore()?.begin(kind);

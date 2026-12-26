@@ -144,6 +144,7 @@ export function agentService(root,changed,{dir,discover=discoverProvider,run=run
   }
   async function control(op) {
     const {video} = op;
+    let retry;
     const stopping = await book.update(video,state=>{
       checkBase(state,op.base);
       const job = state.jobs.find(j=>j.id===op.id);
@@ -161,11 +162,14 @@ export function agentService(root,changed,{dir,discover=discoverProvider,run=run
         need(state.profiles[job.target],'Save an agent before retrying.');
         job.assignments = [{target:job.target,profile:state.profiles[job.target]}];
       }
-      Object.assign(job,{automatic:false,status:'queued',step:'Waiting',message:'',updated:now()});
+      // Other Studio processes can still remember the old wait. Distinguish
+      // retries even if both queues were saved in the same millisecond.
+      retry = (job.retries ?? 0) + 1;
+      Object.assign(job,{automatic:false,status:'queued',step:'Waiting',message:'',updated:now(),retries:retry});
     });
     if (stopping) stopping.abort();
     else if (op.action==='agent-cancel') trace?.forget(op.id);
-    else trace?.queued(op.id,true);
+    else trace?.queued(op.id,retry);
     wake(video);
   }
   async function change(op) {
@@ -233,7 +237,7 @@ export function agentService(root,changed,{dir,discover=discoverProvider,run=run
             return next;
           });
           if (!job) continue;
-          if (trace) await trace.run(job.id,()=>execute(video,job));
+          if (trace) await trace.run(job.id,()=>execute(video,job),job.retries);
           else await execute(video,job);
           if (book.read(video).jobs.some(j=>j.status==='queued')) waiting.add(video);
         } catch { console.error('Studio could not update the private agent job record. Check host permissions.'); }
