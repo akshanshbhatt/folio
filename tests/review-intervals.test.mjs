@@ -21,6 +21,36 @@ test('07-F · long timelines reuse the current interval and bound work after a d
   assert.equal(find([{t0:0,t1:100}],91),0);
 });
 
+test('07-F · polls keep unchanged indexes off the next frame and release them on cut changes', () => {
+  let reads = 0;
+  const poll = label => Array.from({length:1024}, (_,i) => ({
+    label,
+    get t0() { reads++; return i; },
+    get t1() { reads++; return i + 1; },
+  }));
+  const find = intervalLookup();
+  assert.equal(find(poll('first'),900),900);
+  const fresh = poll('revised');
+  find.refresh(fresh);
+  reads = 0;
+  assert.equal(find(fresh,900.5),900);
+  assert.ok(reads <= 2,`first frame after poll needed ${reads} reads`);
+  find.refresh();
+  reads = 0;
+  assert.equal(find(fresh,900.5),900);
+  assert.ok(reads >= fresh.length,'the old index survived the cut change');
+});
+
+test('07-F · changed timings or cue text invalidate the displayed list', () => {
+  const find = intervalLookup(0, (a,b) => a.text === b.text);
+  const cue = {t0:0,t1:1,text:'One'};
+  for (const change of [{t0:0.5},{t1:0.5},{text:'Two'}]) {
+    assert.equal(find([cue],0),0);
+    assert.equal(find.refresh([{...cue}]),true);
+    assert.equal(find.refresh([{...cue,...change}]),false);
+  }
+});
+
 test('07-F · preserve supplied order, scene tolerance, gaps and exclusive ends across seeks', () => {
   for (const tolerance of [0,0.00005]) {
     const find = intervalLookup(tolerance);

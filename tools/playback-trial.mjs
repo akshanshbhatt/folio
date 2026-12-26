@@ -33,10 +33,9 @@ export function summarize({mode,targets,windows,fps},seeks,plays) {
   for (const [i,row] of plays.entries()) {
     const expected = windows[i].seconds;
     assert.ok(finite(row.seconds) && row.seconds>=expected-1/fps && row.seconds<=expected+1);
-    assert.ok(Number.isSafeInteger(row.total) && row.total>=expected*fps*0.9 &&
-      row.total<=(row.seconds+0.1)*fps*1.1);
+    assert.ok(Number.isSafeInteger(row.total) && row.total>0 && Math.abs(row.total-row.seconds*fps)<=4);
     assert.ok(Number.isSafeInteger(row.dropped) && row.dropped>=0 && row.dropped<=row.total);
-    assert.ok(Number.isFinite(row.wallMs) && row.wallMs>0);
+    assert.ok(finite(row.wallMs) && row.wallMs>0 && Math.abs(row.wallMs-row.seconds*1000)<=1000);
     total += row.total;
     dropped += row.dropped;
     seconds += row.seconds;

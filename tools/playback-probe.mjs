@@ -49,7 +49,7 @@ export async function seekFrame({frame,fps,width,height,path}, env=globalThis) {
     const pixels=ctx.getImageData(0,0,width,1).data;
     let ordinal=0;
     for (let i=0;i<8;i++) ordinal=2*ordinal+Number(pixels[Math.floor((i+0.5)*width/8)*4]>127);
-    if (ordinal!==frame%(4*fps)) {
+    if (ordinal!==frame%(4*fps) || !(Math.abs(video.currentTime-frame/fps)<=0.0005)) {
       reason='Frame mismatch';
       throw Error();
     }
@@ -63,7 +63,7 @@ export async function seekFrame({frame,fps,width,height,path}, env=globalThis) {
   }
 }
 
-export async function playWindow({fps,width,height,path,seconds}, env=globalThis) {
+export async function playWindow({fps,width,height,path,frame,seconds}, env=globalThis) {
   const {document,performance,setTimeout,clearTimeout,setInterval,clearInterval}=env;
   const video=document.querySelector('video'), source=video?.currentSrc;
   const valid=()=>!document.hidden && video.currentSrc===source && !video.error && !video.seeking &&
@@ -86,26 +86,34 @@ export async function playWindow({fps,width,height,path,seconds}, env=globalThis
       return {total,dropped};
     }
     const first=video.currentTime, before=counters();
+    if (!(Math.abs(first-frame/fps)<=0.0005)) throw Error();
     const start=performance.now();
     return await new Promise((resolve,reject)=>{
       const stop=()=>reject();
       const options={signal:events.signal};
       for (const event of ['error','emptied','loadstart','seeking','ratechange']) video.addEventListener(event,stop,options);
       document.addEventListener('visibilitychange',stop,options);
-      let last=first, progressed=start;
+      let last=first, previous=before;
+      // A wait before the first playing event is decoder startup.
+      video.addEventListener('playing',()=>video.addEventListener('waiting',stop,options),
+        {...options,once:true});
       function check() {
         try {
           if (!valid() || (video.paused && !video.ended)) return stop();
           const now=performance.now(), time=video.currentTime;
-          if (!Number.isFinite(time) || time<last || now-progressed>10000) return stop();
-          if (time>last) progressed=now;
-          last=time;
           const elapsed=time-first;
+          if (!Number.isFinite(time) || time<last || Math.abs(now-start-elapsed*1000)>1000) return stop();
+          last=time;
+          const after=counters();
+          if (after.total<previous.total || after.dropped<previous.dropped) {
+            reason='Playback counters incomplete';
+            return stop();
+          }
+          previous=after;
           if (!video.ended && elapsed<seconds) return;
           // A full pass can end at EOF a fraction of a frame before
           // the deadline due to the small offset inside a seek target.
           if (elapsed<seconds-1/fps) return stop();
-          const after=counters();
           const total=after.total-before.total;
           const dropped=after.dropped-before.dropped;
           // totalVideoFrames already includes drops. A few frames may
@@ -119,7 +127,7 @@ export async function playWindow({fps,width,height,path,seconds}, env=globalThis
       }
       video.addEventListener('ended',check,options);
       video.addEventListener('pause',check,options);
-      timer=setTimeout(stop,seconds*1250+10000);
+      timer=setTimeout(stop,seconds*1000+10000);
       poll=setInterval(check,25);
       video.play().catch(stop);
     });

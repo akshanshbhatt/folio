@@ -401,8 +401,8 @@ function mountDesk() {
       player.pause();
       video.removeAttribute('src');
       video.load();
-      state.data = state.projectId = state.version = null;
-      resetTranscript();
+      state.projectId = state.version = null;
+      setReviewData(null, true);
       showMessage('Register a cut to start reviewing', 'Run this command from your project, then select Refresh.', true);
       return;
     }
@@ -972,17 +972,14 @@ function mountDesk() {
   bindLane(el.ruler, 'range');
   bindLane(el.audioLane, 'audio');
 
-  const cueIndex = intervalLookup();
+  const cueIndex = intervalLookup(0, (a,b) => a.text === b.text);
   let activeCue = null;
   function setReviewData(data, cutChanged = false) {
-    const before = state.data?.manifest.transcript;
-    const after = data.manifest.transcript;
+    const manifest = cutChanged ? null : data.manifest;
     state.data = data;
-    // Polls return fresh arrays. Retain focus on unchanged rows, but never
-    // leave an old jump or Note handler pointing at a replaced cue.
-    if (cutChanged || (el.transcriptList.hasChildNodes() &&
-        (before?.length !== after.length || after.some((cue,i) =>
-          cue.t0 !== before[i].t0 || cue.t1 !== before[i].t1 || cue.text !== before[i].text)))) {
+    sceneIndex.refresh(manifest?.scenes);
+    const keepRows = cueIndex.refresh(manifest?.transcript);
+    if (!keepRows && (cutChanged || el.transcriptList.hasChildNodes())) {
       resetTranscript();
       if (!cutChanged) highlightActiveTranscript(now());
     }

@@ -598,13 +598,21 @@ test('07-F · build transcript rows on first open and clear them on a cut change
   await toggle.click();
   await rows.locator('.tr-jump').click();
   await atFrame(45);
-  // A refresh can supply new cue times without changing the cut.
+  // Keep unchanged rows without discarding other refreshed fields.
+  const unchanged = await rows.elementHandle();
+  let reviseCue = false;
   await page.route('**/api/review/demo?version=v1',async route => {
     const response = await route.fetch();
     const json = await response.json();
-    json.manifest.transcript = [{text:'A revised cue.',t0:2,t1:2.5}];
+    json.manifest.scenes[1].label = 'Updated map';
+    if (reviseCue) json.manifest.transcript = [{text:'A revised cue.',t0:2,t1:2.5}];
     await route.fulfill({response,json});
   });
+  await page.locator('#refreshBtn').click();
+  await page.locator('#sceneChip').filter({hasText:'Updated map'}).waitFor();
+  assert.ok(await unchanged.evaluate(row => row.isConnected));
+  // A refresh can supply new cue times without changing the cut.
+  reviseCue = true;
   await page.locator('#refreshBtn').click();
   await page.getByText('A revised cue.').click();
   await atFrame(60);

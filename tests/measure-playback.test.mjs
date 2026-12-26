@@ -59,8 +59,31 @@ test('07-F · use nearest rank seek times and aggregate dropped frames by counts
     for (const invalid of [{total:0},{dropped:Infinity},{seconds:0},{dropped:-1},{total:1}])
       assert.throws(()=>summarize(plan,seeks,[{...plays[0],...invalid},...plays.slice(1)]));
     if(mode==='full') {
+      for (const invalid of [{total:32400},{wallMs:700000},{wallMs:1}])
+        assert.throws(()=>summarize(plan,seeks,[{...plays[0],...invalid}]));
       assert.equal(summarize(plan,seeks,[{...plays[0],dropped:360}]).withinBudget,false);
       assert.equal(summarize(plan,seeks.map(s=>({...s,ms:100})),plays).withinBudget,false);
     }
   }
 });
+
+for (const signal of ['INT','TERM']) {
+  test('07-F · SIG'+signal+' during browser launch cleans up before exiting',
+    {skip:process.platform==='win32'},async t=>{
+      const {writeFileSync} = await import('node:fs');
+      const dir = mkdtempSync(join(tmpdir(),'folio-interrupt-test-'));
+      t.after(()=>rmSync(dir,{recursive:true,force:true}));
+      // Interrupt the CLI after Playwright spawns its child, before it has a browser handle.
+      const browser = join(dir,'test-browser');
+      writeFileSync(browser,'#!/bin/sh\nkill -'+signal+' "$PPID"\nsleep 0.1\nexit 1\n',{mode:0o700});
+      const result = spawnSync(process.execPath,[join(ROOT,'tools/measure-playback.mjs'),'--sample'],{
+        cwd:dir,encoding:'utf8',timeout:15000,
+        env:{...process.env,TMPDIR:dir,TMP:dir,TEMP:dir,FOLIO_BROWSER:browser},
+      });
+      assert.ifError(result.error);
+      assert.equal(result.stdout,'');
+      assert.deepEqual(readdirSync(dir),['test-browser']);
+      assert.equal(result.status,1);
+      assert.deepEqual(JSON.parse(result.stderr),{error:'Playback trial interrupted. Discard partial measurements.'});
+    });
+}

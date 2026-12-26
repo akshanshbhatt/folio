@@ -46,10 +46,12 @@ Keep wall-clock thresholds out of shared tests. Before considering a different p
 
 ## If a check fails
 
-A changed source, unsupported frame callbacks, hidden page, bad picture, stalled playback or missing counters invalidates the trial. Expect a nonzero exit, a short JSON error on stderr and no partial report. Check the local browser, FFmpeg installation and temporary disk space, then rerun the sample. Continue reviewing the original cut independently.
+A changed source, unsupported frame callbacks, hidden page, bad picture or missing counters invalidates the trial. The playhead must agree with the requested frame even if another cycle shows the same stripes. The tool rejects a buffering wait after playback starts, more than one second of drift between wall and media clocks, observed counter resets and frame totals more than four frames from elapsed media time. These checks catch incomplete runs. They are separate from the performance targets.
 
-Press **Ctrl+C** to stop. An active media command may finish before cleanup. The tool removes its own temporary project on normal exit and handled errors. A forced kill or storage failure can leave a `folio-playback-*` directory. Verify ownership and that no trial is running before removing it. Reports include hardware and software versions. Review them before sharing.
+Expect a nonzero exit, a short JSON error on stderr and no partial report. Check the local browser, FFmpeg installation and temporary disk space, then rerun the sample. Continue reviewing the original cut independently.
+
+Press **Ctrl+C** to stop, including during browser launch. An active media command may finish before cleanup. The tool removes its own temporary project on normal exit and handled errors. A forced kill or storage failure can leave a `folio-playback-*` directory. Verify ownership and that no trial is running before removing it. Reports include hardware and software versions. Review them before sharing.
 
 ## Keep long cuts responsive
 
-Open a long cut with the transcript closed. Folio waits to build the cue list until you open **Transcript**. Seek toward the end, then step back across a cue. The highlighted text should follow the picture in both directions. Chronological lists use an index. If two cues overlap, the first match in the supplied order still wins. A cut change clears the old list.
+Open a long cut with the transcript closed. Folio waits to build the cue list until you open **Transcript**. Seek toward the end, then step back across a cue. The highlighted text should follow the picture in both directions. If two cues overlap, the first match in the supplied order still wins. Background refreshes reuse the indexes for unchanged chronological lists. Close **Transcript**, switch cuts and reopen it. Folio releases the previous cut’s indexes and shows only the new cues.

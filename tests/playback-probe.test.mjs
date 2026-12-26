@@ -8,7 +8,7 @@ function fake(ordinal=47) {
   const counters = {totalVideoFrames:30,droppedVideoFrames:3};
   const video = Object.assign(new EventTarget(),{
     currentSrc:'http://localhost/review-media/demo?path=a%20clip.mp4',videoWidth:960,videoHeight:540,
-    paused:true,seeking:false,readyState:4,playbackRate:1,currentTime:0,duration:600,
+    paused:true,seeking:false,readyState:4,playbackRate:1,currentTime:spec.frame/spec.fps,duration:600,
     getVideoPlaybackQuality:()=>({...counters}),
     requestVideoFrameCallback(fn) { callback=fn; return 0; },
     cancelVideoFrameCallback(id) { assert.equal(id,0); callback=null; },
@@ -32,8 +32,8 @@ function fake(ordinal=47) {
     present(frame){const fn=callback;callback=null;fn(0,{mediaTime:frame/spec.fps});},
     finish(){video.dispatchEvent(new Event('seeked'));},
     expire(){timer();},
-    advance(seconds,total,dropped){
-      now+=seconds*1000;
+    advance(seconds,total,dropped,wall=seconds){
+      now+=wall*1000;
       video.currentTime+=seconds;
       counters.totalVideoFrames+=total;
       counters.droppedVideoFrames+=dropped;
@@ -73,9 +73,39 @@ test('07-F · wrong pixels, replacement, missing callback and timeout cannot pas
   }
 });
 
+test('07-F · repeating pixels cannot hide a different settled or starting frame',async()=>{
+  const f=fake(), sample=seekFrame(spec,f.env);
+  f.present(287);
+  f.video.currentTime+=4;
+  f.finish();
+  await assert.rejects(sample,/Frame mismatch/);
+  const play=playWindow(spec,f.env);
+  f.advance(2,120,0);
+  await assert.rejects(play,/Playback interrupted/);
+  f.clean();
+});
+
+test('07-F · reject a recovered wait, clock drift or transient counter reset',async()=>{
+  for (const fault of ['wait','drift','reset']) {
+    const f=fake(), sample=playWindow(spec,f.env);
+    f.video.dispatchEvent(new Event('playing'));
+    f.advance(1,60,0);
+    if (fault==='wait') {
+      f.video.dispatchEvent(new Event('waiting'));
+      f.video.dispatchEvent(new Event('playing'));
+    }
+    if (fault==='reset') f.advance(0,-90,-3);
+    f.advance(1,fault==='reset'?150:60,fault==='reset'?3:0,fault==='drift'?9:1);
+    await assert.rejects(sample,/Playback/,fault);
+    f.clean();
+  }
+});
+
 test('07-F · count dropped frames once and accept a complete EOF sample',async()=>{
   for (const seconds of [2,600]) {
-    const f=fake(), sample=playWindow({...spec,seconds},f.env);
+    const f=fake();
+    f.video.currentTime=0;
+    const sample=playWindow({...spec,frame:0,seconds},f.env);
     await Promise.resolve();
     for (let i=0;i<seconds-1;i++) f.advance(1,60,0);
     if (seconds===600) Object.assign(f.video,{ended:true,paused:true});

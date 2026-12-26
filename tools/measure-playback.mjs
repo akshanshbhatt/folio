@@ -19,22 +19,35 @@ for (const signal of ['SIGINT','SIGTERM']) process.on(signal,()=>{
 
 async function resources(session) {
   if (!session) return null;
-  const {metrics} = await session.send('Performance.getMetrics');
+  const result = await session.send('Performance.getMetrics').catch(()=>null);
+  if (!result) return null;
+  const {metrics} = result;
   const get = name => metrics.find(m=>m.name===name)?.value;
   const cpu = get('ThreadTime'), heap = get('JSHeapUsedSize');
   return Number.isFinite(cpu) && Number.isFinite(heap) ? {cpu,heap} : null;
+}
+
+// Page timers stop when the renderer stops responding. The host still owns
+// the deadline and closes the page through rendition's finally block.
+async function evaluateProbe(page,probe,input) {
+  let timer;
+  try {
+    return await Promise.race([page.evaluate(probe,input),new Promise((_,reject)=>{
+      timer=setTimeout(()=>reject(Error('Probe timeout')),15000+(input.seconds??0)*1000);
+    })]);
+  } finally { clearTimeout(timer); }
 }
 
 async function measure(page,session,input,plan,pass) {
   const seeks = [], plays = [];
   let cpuMs = 0, heapBytes = 0, covered = true;
   for (const frame of plan.targets) {
-    seeks.push(await page.evaluate(seekFrame,{...input,frame}));
+    seeks.push(await evaluateProbe(page,seekFrame,{...input,frame}));
   }
   for (const {frame,seconds} of plan.windows) {
-    await page.evaluate(seekFrame,{...input,frame});
+    await evaluateProbe(page,seekFrame,{...input,frame});
     const before = await resources(session);
-    plays.push(await page.evaluate(playWindow,{...input,seconds}));
+    plays.push(await evaluateProbe(page,playWindow,{...input,frame,seconds}));
     const after = await resources(session);
     if (!before || !after || after.cpu<before.cpu) covered = false;
     else {
@@ -62,8 +75,8 @@ async function rendition({store,url},root,project,cut,plan) {
     let failed = false;
     page.on('pageerror',()=>{failed=true;});
     page.on('request',req=>{ if (!req.url().startsWith(url)) failed=true; });
-    const session = await page.context().newCDPSession(page).catch(()=>null);
-    if (session) await session.send('Performance.enable');
+    let session = await page.context().newCDPSession(page).catch(()=>null);
+    if (session) await session.send('Performance.enable').catch(()=>{session=null;});
     await page.goto(url+'?project='+project+'&version='+version,{waitUntil:'domcontentloaded'});
     await page.waitForFunction(path=>{
       const v = document.querySelector('video');
@@ -99,7 +112,10 @@ async function run(args) {
     // returns a browser. Keep those files inside this CLI's owned folder.
     process.env.TMPDIR = process.env.TMP = process.env.TEMP = dir;
     const {launchLocalBrowser} = await import('../src/webplate.mjs');
-    browser = await launchLocalBrowser();
+    // Let the CLI finish cleanup before Playwright can exit the process on Ctrl+C.
+    assert.ok(!interrupted);
+    browser = await launchLocalBrowser({handleSIGINT:false,handleSIGTERM:false});
+    assert.ok(!interrupted);
     stage = 'Cannot open the temporary Review Desk.';
     host = await startReviewServer({storeDir:join(dir,'store'),port:0});
     const rows = [];
@@ -139,7 +155,7 @@ try {
   assert.ok(!interrupted);
   console.log(JSON.stringify(report));
 } catch (error) {
-  const reason = error.message?.match(/\b(Frame mismatch|Seek timeout|Seek interrupted|Playback interrupted|Playback counters incomplete|Playback counters unavailable)\b/)?.[1];
+  const reason = error.message?.match(/\b(Frame mismatch|Seek timeout|Seek interrupted|Playback interrupted|Playback counters incomplete|Playback counters unavailable|Probe timeout)\b/)?.[1];
   console.error(JSON.stringify({error:interrupted?'Playback trial interrupted. Discard partial measurements.':stage,reason}));
   process.exitCode = 1;
 }
