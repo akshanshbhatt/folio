@@ -100,6 +100,16 @@ test('07-F · ten minutes account for every drop, including late bursts and inco
   for(const key of ['total','dropped']) assert.equal(minutes.reduce((n,m)=>n+m[key],0),row[key]);
   assert.equal(summarize(plan,seeks,[{...row,dropped:360}]).withinBudget,false);
   assert.equal(summarize(plan,seeks.map(s=>({...s,ms:101})),[row]).withinBudget,false);
+  const sparse=seeks.slice();
+  delete sparse[29];
+  assert.throws(()=>summarize(plan,sparse,[row]));
+  for (const seconds of [599.985,600.98]) {
+    const shifted={...row,seconds,wallMs:seconds*1000,total:Math.round(seconds*60)};
+    assert.throws(()=>summarize(plan,seeks,[shifted]));
+  }
+  assert.ok(summarize(plan,seeks,[{...row,seconds:599.9999}]).withinBudget);
+  assert.ok(summarize(plan,seeks,[{...row,seconds:600.021}]).withinBudget);
+  assert.throws(()=>summarize(plan,seeks,[{...row,seconds:600.021,total:36005}]));
   for(const damage of [
     r=>{r.ended=false;}, r=>r.checkpoints.pop(), r=>r.checkpoints.reverse(),
     r=>{r.checkpoints[5].dropped=5;}, r=>{r.checkpoints[1].total-=60;},

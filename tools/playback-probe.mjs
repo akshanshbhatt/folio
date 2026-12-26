@@ -117,7 +117,8 @@ export async function playWindow({fps,width,height,path,frame,seconds,checkpoint
               checkpoints.push({seconds:elapsed,wallMs:now-start,
                 total:after.total-before.total,dropped:after.dropped-before.dropped});
               // Never block playback on optional host measurements.
-              env.sampleRenderer();
+              // A lost binding means fewer samples and a null renderer report.
+              try { Promise.resolve(env.sampleRenderer?.()).catch(()=>{}); } catch {}
             }
             if (!video.ended) return;
           }
@@ -139,7 +140,8 @@ export async function playWindow({fps,width,height,path,frame,seconds,checkpoint
         } catch { stop(); }
       }
       video.addEventListener('ended',check,options);
-      video.addEventListener('pause',check,options);
+      // A play request can clear paused before the queued pause event arrives.
+      video.addEventListener('pause',()=>video.ended ? check() : stop(),options);
       timer=setTimeout(stop,seconds*1000+10000);
       poll=setInterval(check,25);
       video.play().catch(stop);

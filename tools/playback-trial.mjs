@@ -73,6 +73,10 @@ function playbackCounts(total,dropped,seconds,wallMs) {
 // adjacent readings only after verifying coverage through the last frame.
 function perMinute(row,seconds,fps,step) {
   assert.equal(row.ended,true);
+  // Only the seek offset and a final 48 kHz AAC packet can move EOF.
+  // Never extend the video denominator to cover encoder padding.
+  assert.ok(row.seconds>=seconds-0.0005 && row.seconds<=seconds+1024/48000);
+  assert.ok(Math.abs(row.total-seconds*fps)<=4);
   assert.equal(row.checkpoints.length,seconds/step-1);
   let previous={seconds:0,wallMs:0,total:0,dropped:0};
   return [...row.checkpoints,row].map((reading,i)=>{
@@ -90,7 +94,7 @@ function perMinute(row,seconds,fps,step) {
 export function summarize({mode,targets,windows,fps,checkpointSeconds},seeks,plays) {
   assert.equal(seeks.length,targets.length);
   assert.equal(plays.length,windows.length);
-  const times = seeks.map(({frame,ms,errorMs},i)=>{
+  const times = Array.from(seeks,({frame,ms,errorMs},i)=>{
     assert.ok(frame===targets[i] && finite(ms) && finite(errorMs) && errorMs<=0.5);
     return ms;
   });

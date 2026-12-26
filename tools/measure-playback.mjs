@@ -78,7 +78,7 @@ async function rendition({store,url},root,project,cut,plan,passes) {
     const rows = [], samples = [];
     if (plan.checkpointSeconds) await page.exposeFunction('sampleRenderer',()=>{
       samples.push(readRenderer());
-    });
+    }).catch(()=>{}); // Missing optional readings leave renderer null.
     for (const pass of passes) {
       const row = await measure(page,readRenderer,input,plan,pass,samples);
       assert.ok(!failed && !interrupted);

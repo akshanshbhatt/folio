@@ -141,6 +141,33 @@ test('07-F · sustained checkpoints never pause or seek and require real EOF',as
   f.clean();
 });
 
+test('07-F · a queued pause cannot hide behind a fast restart',async()=>{
+  const f=fake(), sample=playWindow(spec,f.env);
+  f.advance(1,60,0);
+  f.video.pause();
+  await f.video.play();
+  f.video.dispatchEvent(new Event('pause'));
+  f.advance(1,60,0);
+  await assert.rejects(sample,/Playback interrupted/);
+  f.clean();
+});
+
+test('07-E · missing or failed renderer callbacks leave media measurements intact',async()=>{
+  for (const callback of [undefined,()=>{throw Error('unavailable');},async()=>{throw Error('disconnected');}]) {
+    const f=fake();
+    f.video.currentTime=0;
+    f.env.sampleRenderer=callback;
+    const sample=playWindow({...spec,frame:0,checkpointSeconds:1},f.env);
+    f.advance(1,60,0);
+    Object.assign(f.video,{ended:true,paused:true});
+    f.advance(1,60,0);
+    const result=await sample;
+    assert.equal(result.total,120);
+    assert.equal(result.checkpoints.length,1);
+    f.clean();
+  }
+});
+
 test('07-F · a reset, bad counts, hidden page, source change, stall or early end invalidates playback',async()=>{
   for (const fault of ['reset','excess','missing','hidden','source','stall','early']) {
     const f=fake(), sample=playWindow(spec,f.env);

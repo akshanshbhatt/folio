@@ -48,7 +48,7 @@ node tools/measure-playback.mjs --sustained
 
 Expect one `cold` row. The tool uses a fresh browser context, checks the same 100 pictures as the first 4K60 original pass in the full trial, then returns to frame zero. It plays once at normal speed to the end with the transcript open. It skips proxy generation and repeat passes.
 
-Read `playback.minutes` to find a burst of drops that a ten-minute average might hide. Each entry counts frames since the previous reading. The tool samples near each minute boundary without pausing or seeking. The ten entries must account for the whole run. A missing reading or early stop invalidates the result. [Check the cause and rerun](#if-a-check-fails) before drawing conclusions.
+Read `playback.minutes` to find a burst of drops that a ten-minute average might hide. Each entry counts frames since the previous reading. The tool samples near each minute boundary without pausing or seeking. The ten entries must account for the whole run. A pause and restart or a missing frame count invalidates the result. The clock must reach the end of the picture track, allowing for the initial seek offset and up to one AAC packet of trailing audio. Losing optional CPU or heap readings still leaves a usable playback report. [Check the cause and rerun](#if-a-check-fails) before drawing conclusions.
 
 The [performance proposal](https://github.com/akshanshbhatt/folio/pull/10) suggests a seek p95 below 100 ms and fewer than 1% dropped frames overall. A run can play smoothly and still miss the seek target. Check `seek.withinBudget` and `playback.withinBudget` separately. The tool checks each limit before rounding the displayed values. The row’s `withinBudget` requires both. The short sample always reports `null` for all three.
 
