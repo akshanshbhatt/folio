@@ -17,6 +17,8 @@ The numbers link to the original review threads. Read each proposal independentl
 | [05](https://github.com/akshanshbhatt/folio/pull/5) | Studio and workflow integration | Preview the effective guidance and give each recipient only the relevant inputs. |
 | [06](https://github.com/akshanshbhatt/folio/pull/6) | Creative continuity | Inspect drift and promote a reviewed choice without changing released work. |
 
+The [creative identity decision](02-creative-identity.md) connects an explicitly mapped Studio video to one private series library. Start with a local inspection of decisions, locks and selected files.
+
 The [skill registry decision](01-skill-registry.md) covers local discovery and assignment previews. Follow the [Workshop walkthrough](../skills.md) and check the [CLI examples](../../tests/skills-cli.test.mjs), [package validation](../../tests/skill-files.test.mjs), [traversal](../../tests/skill-index.test.mjs) and [plan tests](../../tests/skill-plan.test.mjs). Studio handoff remains a separate decision.
 
 ~~~mermaid
