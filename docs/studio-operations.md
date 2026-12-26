@@ -69,6 +69,25 @@ The two receipts refer to a single new draft. The comparison shows Script v1 sti
 
 Retrying the same plan returns the original receipt even if someone has since advanced the script. Each new preview creates a new operation ID.
 
+## Recover a save after a later edit
+
+Continue in the disposable Workshop above. Suppose you lost the reply for v2 and another editor saved v3. Retry with the original plan and separately reviewed digest.
+
+~~~sh
+printf 'Follow the turning gears.\n' > "$d/later"
+studioExample save "$p" gears --target script --base 2 --file "$d/later"
+studioExample ops "$p" apply --plan "$d/plan.json" --accept "$approved"
+studioExample ops "$p" read gears script
+~~~
+
+Expect `"revision":2,"replayed":true` in the receipt. The read still shows base 3 and “Follow the turning gears.” No v4 is created. If interrupted before publication, retrying the same plan can save v2 once, provided the assignment still matches.
+
+**When to stop.** If v2 has the wrong parent, its saved operation is malformed or a later Script has unreadable outputs, apply returns `UNAVAILABLE`. It cannot confirm the receipt or append a draft. Read and plan also refuse a current Script with unsupported outputs, such as a field alongside `text` and `config` that a text edit would drop. Earlier drafts and ordinary restores need no operation record.
+
+Keep Script numbers as Folio wrote them. Fractional settings like `0.5` are supported. A hand-edited value like `1e-999` can round to zero. Guarded edits refuse alternative spellings, even `0.50`, to avoid copying a rounded value into another revision. A guarded draft must preserve its predecessor’s configuration and cannot move to an earlier Story. An ordinary restore can still recover the earlier pins.
+
+Keep the plan, approval and draft private. Ask the owner to compare the entire Script history with a trusted backup before continuing. Never renumber files, strip receipts or delete a lock to make a retry work. A stopped writer may leave a temporary file or lock claim. Only a published revision counts. Cleanup leaves a replacement at the temporary name alone. Direct edits can erase evidence, including the last revision. If you suspect loss, stop even if the remaining history looks complete.
+
 ## Check a lost reply across runtimes
 
 This is a contributor experiment for [proposal 10](https://github.com/akshanshbhatt/folio/pull/19). Keep using Node for production. First [verify both runtimes](../CONTRIBUTING.md#check-a-runtime-before-comparing-speed). From the same clean checkout, run the following check with a trusted local Bun installation.

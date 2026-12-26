@@ -44,6 +44,18 @@ const plan = object({
   planDigest:hash,
 });
 const receipt = object({version, target, revision:integer(2), replayed:{type:'boolean'}});
+const savedOperation = object({operationId:plan.properties.operationId, actorId:hash, requestFingerprint:hash});
+
+// Stored metadata is private. Never describe it as a caller-supplied packet
+// or report its individual fields in a validation failure.
+export function checkSavedOperation(operation, text) {
+  try {
+    check(savedOperation,operation);
+    check(replacement,text);
+  } catch {
+    throw new OperationError('UNAVAILABLE','history');
+  }
+}
 
 const stage = {enum:stages.map(s => s.id)};
 const scene = {type:'string', maxLength:video.maxLength + 6, pattern:'^scene/' + idPattern + '$'};

@@ -36,15 +36,18 @@ export const treeHash = dir => digest(...readdirSync(dir).sort().map(name => {
 }));
 // A short write or a failed close can leave a file behind. Only remove the
 // file we opened, even if another writer has since reused the same name.
+function ownedFile(path, original) {
+  if (!original) return;
+  const current = lstatSync(path,{bigint:true,throwIfNoEntry:false});
+  if (current?.isFile() && current.dev === original.dev && current.ino === original.ino &&
+      current.birthtimeNs === original.birthtimeNs) return current;
+}
+export function removeOwnedFile(path, original) {
+  if (ownedFile(path, original)) unlinkSync(path);
+}
 export function writeExclusive(path, contents, destination) {
   const fd = openSync(path,'wx');
   let original;
-  function owned() {
-    if (!original) return;
-    const current = lstatSync(path,{bigint:true,throwIfNoEntry:false});
-    if (current?.isFile() && current.dev === original.dev && current.ino === original.ino &&
-        current.birthtimeNs === original.birthtimeNs) return current;
-  }
   try {
     try {
       original = fstatSync(fd,{bigint:true});
@@ -55,12 +58,12 @@ export function writeExclusive(path, contents, destination) {
       throw error;
     }
     closeSync(fd);
-    const written = owned();
+    const written = ownedFile(path, original);
     if (!written) throw Error('Temporary file changed before publication.');
     if (destination !== undefined) renameSync(path,destination);
     return written;
   } catch (error) {
-    try { if (owned()) unlinkSync(path); } catch { /* Preserve the original storage error. */ }
+    try { removeOwnedFile(path, original); } catch { /* Preserve the original storage error. */ }
     throw error;
   }
 }

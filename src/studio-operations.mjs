@@ -16,7 +16,8 @@ folio studio ops DIR apply --plan PLAN.json --accept REVIEWED_DIGEST
 
 Read, plan and apply support existing Scripts. Keep their files private and outside the project.
 Compare the exact text and Story before approving planDigest. Keep the draft on conflict.
-Retry an interrupted apply with the same approved plan. See docs/studio-operations.md.
+Retry an interrupted apply with the same approved plan. On UNAVAILABLE stop and check
+access and Script history before retrying. See docs/studio-operations.md.
 Results are JSON on stdout, errors are JSON on stderr.`;
 
 function listRequest([selector, video, target, ...extra], values, flags) {

@@ -46,7 +46,7 @@ For future work, follow the [development process](../development/README.md). Lin
 
 ## Script revisions
 
-The [local storage decision](08-project-storage.md) keeps project files authoritative. Guarded Script edits share the draft and receipt in one revision. See [recovery and remaining risks](08-project-storage.md#what-makes-a-retry-safe) before retrying a save.
+The [local storage decision](08-project-storage.md) keeps project files authoritative. Guarded Script edits share the draft and receipt in one revision. Follow the [recovery example](../studio-operations.md#recover-a-save-after-a-later-edit) and check the [history](../../tests/studio-storage.test.mjs), [publication](../../tests/studio-storage-publication.test.mjs) and [interruption](../../tests/studio-storage-interruption.test.mjs) cases. See [remaining risks](08-project-storage.md#what-makes-a-retry-safe) before retrying a save.
 
 The [Script pilot](https://github.com/akshanshbhatt/folio/pull/13) implements the guarded edit in [proposal 09](09-agent-operations.md). See the [Workshop walkthrough](../studio-operations.md), [CLI tests](../../tests/studio-operations.test.mjs), [agent input checks](../../tests/studio-agent-inputs.test.mjs) and [concurrent saves](../../tests/studio-operation-races.test.mjs).
 
