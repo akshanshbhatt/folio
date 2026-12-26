@@ -4,9 +4,12 @@ import {digest} from './common.mjs';
 import {realFile} from './project-file.mjs';
 import {ReviewError, ReviewStore} from './review-engine.mjs';
 import {changeStudio, studioContext} from './studio.mjs';
-import {nextVersion, projectQueue} from './studio-jobs.mjs';
+import {storyAvailable, storyVisible} from './studio-script.mjs';
+import {limits} from './studio-operation-schema.mjs';
+import {nextVersion, jobSnapshot} from './studio-jobs.mjs';
 import {runReviewWorker} from './studio-worker.mjs';
-import {revisionInstructions, revisionSchema, validateRevision} from './studio-revision.mjs';
+import {prepareRevisionLabels, revisionInstructions, revisionSchema, validateRevision} from './studio-revision.mjs';
+import {beginExecution} from './execution-trace.mjs';
 
 const need = (ok,message) => { if (!ok) throw new ReviewError(message); };
 const author = p => (p.agent === 'codex' ? 'Codex' : 'Antigravity')+' · '+p.model;
@@ -35,41 +38,64 @@ export function assignments(profiles, route, notes) {
 function brief(ctx, target) {
   const {project,video,items} = ctx;
   const row = items[target];
-  const summarize = key => ({stage:key,text:items[key]?.current?.outputs?.text?.slice(0,12000)});
+  // A Script draft needs complete text within the existing disclosure limits.
+  // Review groups and other stages still use their usual excerpts.
+  const script = target === 'script' && ctx.assignment?.target === target;
+  function excerpt(value, max, label) {
+    if (script && value !== undefined) {
+      need(typeof value === 'string' && value.isWellFormed() && value.length <= max,
+        'Check ' + label + ' (up to ' + max + ' characters) or use manual handoff.');
+    }
+    return value?.slice(0,max);
+  }
+  const summarize = key => ({stage:key,text:excerpt(items[key]?.current?.outputs?.text,limits.textUnits,key)});
   const upstream = ctx.assignment ? Object.keys(ctx.assignment.inputs).slice(0,8).map(summarize) : [];
-  return {project:project.title,brief:project.brief?.slice(0,6000),constraints:project.compute?.slice(0,2000),
+  return {project:project.title,brief:excerpt(project.brief,6000,'the brief'),constraints:excerpt(project.compute,2000,'compute constraints'),
     title:video.title,width:video.width,height:video.height,...summarize(target),upstream,
-    discussion:row?.comments.slice(-5).map(c=>c.text.slice(0,1500))};
+    discussion:row?.comments.slice(-5).map(c=>excerpt(c.text,1500,'recent comments'))};
 }
 
 const draftSchema = {type:'object',properties:{text:{type:'string'},summary:{type:'string'}},
   required:['text','summary'],additionalProperties:false};
 
 export function draftKey(ctx) {
-  need((ctx.items[ctx.assignment.target]?.current?.outputs?.text?.length ?? 0) <= 12000,
+  const {target, base, inputs} = ctx.assignment;
+  if (target === 'script') {
+    need(storyAvailable(ctx.items) && !ctx.items.story.stale, 'Review Story and its inputs before requesting a Script draft.');
+    need(storyVisible(ctx.items), 'Add text to Story or use manual handoff for its configuration.');
+    need(ctx.project.title.isWellFormed() && ctx.video.title.isWellFormed(), 'Check the project and video titles or use manual handoff.');
+    return digest(ctx.assignment.digest, brief(ctx,target));
+  }
+  need((ctx.items[target]?.current?.outputs?.text?.length ?? 0) <= limits.textUnits,
     'This stage is too long for a full replacement. Use the manual handoff for text over 12,000 characters.');
-  return digest(ctx.assignment.base,ctx.assignment.inputs,brief(ctx,ctx.assignment.target));
+  return digest(base,inputs,brief(ctx,target));
 }
 
-export async function draftStage({root,video,job,ask,progress,signal}) {
+export async function draftStage({root,video,job,ask,progress,signal,timing}) {
   const {target,instruction} = job;
   const get = () => studioContext(root,video,target);
   const ctx = get();
   const current = ctx.items[target]?.current;
+  if (target === 'script') need(typeof instruction === 'string' && instruction.isWellFormed(), 'Check the Script instruction.');
   need(draftKey(ctx) === job.input, 'The saved stage or its inputs changed. Start a fresh draft.');
   const prompt = [intro,'Write the full replacement stage text in text and one short change description in summary.',
     'Keep required asset and production constraints. Do not claim to have made any media.',
     ctx.assignment.guide, JSON.stringify(brief(ctx,target)), 'Owner direction: '+instruction].join('\n');
   const {profile} = job.assignments[0];
   const draft = await ask(profile,prompt,draftSchema,[]);
+  timing?.phase('validation');
   need(typeof draft?.text === 'string' && draft.text.trim() && draft.text.length <= 250000 &&
     typeof draft.summary === 'string' && draft.summary.length <= 2000, 'The agent did not return a valid text draft.');
+  if (target === 'script') need(draft.text.length <= limits.textUnits && draft.text.isWellFormed() && draft.summary.isWellFormed(),
+    'The agent must return a valid Script draft of up to 12,000 characters and a valid summary.');
   need(draft.text !== current?.outputs?.text, 'The agent returned the same text. Try a more specific instruction.');
   await progress('Saving draft');
   signal.throwIfAborted();
   need(draftKey(get()) === job.input, 'The saved stage or its inputs changed. Start a fresh draft.');
+  timing?.phase('save');
   const entry = await changeStudio(root,{action:'save',video,target,agent:author(profile),base:ctx.assignment.base,
-    inputs:ctx.assignment.inputs,outputs:{...current?.outputs,text:draft.text},summary:draft.summary,status:'draft'});
+    inputs:ctx.assignment.inputs,assignmentDigest:ctx.assignment.digest,
+    outputs:{...current?.outputs,text:draft.text},summary:draft.summary,status:'draft'});
   return 'v'+entry.version;
 }
 
@@ -122,11 +148,12 @@ async function finishReplies(root,video,job,owner) {
   });
 }
 
-export async function reviseCut({root,video,job,ask,progress,signal,render}) {
+export async function reviseCut({root,video,job,ask,progress,signal,render,timing}) {
   const getContext = () => studioContext(root,video);
   const ctx = getContext();
   const owner = 'Studio job '+job.id;
   if (job.prepared && ctx.review?.active===job.prepared.version) {
+    timing?.phase('save');
     await progress('Registering replies');
     return finishReplies(root,video,job,owner);
   }
@@ -135,6 +162,7 @@ export async function reviseCut({root,video,job,ask,progress,signal,render}) {
   need(round && (round.status==='submitted' || (job.claimed && round.status==='in_progress')),
     'This round is no longer available to this job. Check Review Desk.');
   const resume = round.status === 'in_progress';
+  await prepareRevisionLabels();
   await progress('Claiming notes',{claimed:true});
   const result = await runReviewWorker({root,video:ctx.video,getContext,signal,expectedVersion:job.cut,owner,
     ...(resume ? {resumeRound:job.round} : {submittedRound:job.round}),
@@ -145,12 +173,16 @@ export async function reviseCut({root,video,job,ask,progress,signal,render}) {
         'The outstanding notes changed. Check Review Desk.');
       const combined = {edits:[],replies:{},blocked:''}, authors = {};
       for (const group of job.assignments) {
+        timing?.phase('prepare');
         const {prompt,images} = groupRequest(context,round,group,cut);
         const key = digest(group,prompt,images.map(path=>digest(readFileSync(path))));
         const cached = job.results[key];
         const plan = cached ?? await ask(group.profile,prompt,revisionSchema(group.notes),images);
+        if (cached) beginExecution(group.profile.agent)?.finish('cached');
+        timing?.phase('validation');
         validateRevision(plan,group.notes,cut.duration_sec);
         if (!cached) {
+          timing?.phase('save');
           job.results[key] = plan;
           await progress('Checking edits',{results:job.results});
         }
@@ -158,15 +190,19 @@ export async function reviseCut({root,video,job,ask,progress,signal,render}) {
         Object.assign(combined.replies,plan.replies);
         for (const id of group.notes) authors[id] = author(group.profile);
       }
+      timing?.phase('validation');
       try { validateRevision(combined,outstanding,cut.duration_sec); }
       catch (error) {
         await progress('Resolving conflicting edits',{results:{}});
         throw error;
       }
-      const version = nextVersion(context.review,video,projectQueue(root));
+      const {queue,history} = jobSnapshot(root,video);
+      const version = nextVersion(context.review,video,queue,history);
       await progress('Rendering '+version);
       signal.throwIfAborted();
+      timing?.phase('render');
       const output = await render({dir:context.directory,activeVersion:job.cut,version,outstanding,result:combined,signal});
+      timing?.phase('save');
       const notes = Object.fromEntries(round.comments.map(c=>[c.comment_id,digest({...c,remapped_times:null})]));
       await progress('Registering '+version,{prepared:{...output,authors,notes}});
       return {...output,authors};

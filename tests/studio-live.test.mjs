@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {ff} from '../src/common.mjs';
 import {initStudio, changeStudio, studioContext} from '../src/studio.mjs';
 import {startStudioServer} from '../src/studio-server.mjs';
 import {launchLocalBrowser} from '../src/webplate.mjs';
 
-test('Studio refreshes across browsers without replacing drafts or advancing their saved base', async t => {
+async function workspace(t) {
   let browser;
   try { browser = await launchLocalBrowser(); }
   catch (error) {
@@ -23,6 +24,13 @@ test('Studio refreshes across browsers without replacing drafts or advancing the
     rmSync(root,{recursive:true,force:true});
   });
   await changeStudio(root,{action:'add',data:{id:'bay',title:'Bay'}});
+  return {root, browser, url};
+}
+
+test('Studio refreshes across browsers without replacing drafts or advancing their saved base', async t => {
+  const studio = await workspace(t);
+  if (!studio) return;
+  const {root, browser, url} = studio;
   const a = await browser.newPage(), b = await browser.newPage();
   const errors = [];
   await Promise.all([a,b].map(async page => {
@@ -63,4 +71,43 @@ test('Studio refreshes across browsers without replacing drafts or advancing the
   assert.equal(await b.inputValue(script),'Unsent draft');
   assert.equal(studioContext(root,'bay').items.script.current.outputs.text,'Third line');
   assert.deepEqual(errors,[]);
+});
+
+test('07-C · a late registration reply keeps the draft attached to the review revision the editor saw', async t => {
+  const studio = await workspace(t);
+  if (!studio) return;
+  const {root, browser, url} = studio;
+  const save = (base,text) => changeStudio(root,{action:'save',video:'bay',target:'review',base,outputs:{text}});
+  await save(0,'Original');
+  ff(['-f','lavfi','-i','color=s=160x90:r=24:d=1','-c:v','libx264',join(root,'videos/bay/cuts/first.mp4')]);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(12000);
+  await page.goto(url+'?video=bay&stage=review');
+  const notes = page.locator('#editor textarea[name=text]');
+  const version = page.locator('.stage-bar .pill');
+  await version.waitFor();
+  assert.equal(await version.textContent(),'v1');
+
+  const reply = Promise.withResolvers();
+  t.after(() => reply.resolve());
+  await page.route('**/api/studio*', async route => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON().action !== 'cut') return route.continue();
+    const response = await route.fetch();
+    await reply.promise;
+    await route.fulfill({response});
+  });
+  await page.click('#cutForm button');
+  await notes.fill('Unsent draft');
+  await save(1,'Other editor');
+  reply.resolve();
+  await page.locator('#toast').filter({hasText:/Registered v1/}).waitFor();
+  assert.equal(studioContext(root,'bay').review.active,'v1');
+  assert.equal(await notes.inputValue(),'Unsent draft');
+  assert.equal(await version.textContent(),'v1');
+  const result = page.waitForResponse(res => res.request().method() === 'POST');
+  await page.click('#save');
+  assert.equal((await result).status(),409);
+  assert.equal(await notes.inputValue(),'Unsent draft');
+  assert.equal(studioContext(root,'bay').items.review.current.outputs.text,'Other editor');
 });

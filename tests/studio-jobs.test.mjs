@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync} from 'node:fs';
+import {cpSync, existsSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync} from 'node:fs';
 import {hostname, tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -9,6 +9,7 @@ import {ff, json, ROOT, write} from '../src/common.mjs';
 import {withLock} from '../src/integrity.mjs';
 import {stamp} from '../src/project-file.mjs';
 import {changeStudio, initStudio} from '../src/studio.mjs';
+import {renderStudio} from '../src/studio-render.mjs';
 import {registerStudioCut} from '../src/studio-cuts.mjs';
 import {startStudioServer} from '../src/studio-server.mjs';
 
@@ -711,4 +712,73 @@ test('older waiting jobs default to normal priority without rewriting the projec
   await b.control(first,'cancel');
   await a.control(second,'cancel');
   assert.deepEqual(json(file),[]);
+});
+
+test('10-E · a full project queue refuses admission without changing waiting jobs', async t => {
+  const {open,root} = await project(t);
+  const {read,post} = await open();
+  const file = join(root,'.folio/studio-jobs/.queue.json');
+  const jobs = Array.from({length:128},(_,index) => ({
+    id:randomUUID(),video:'second',kind:'deliver',suffix:String(index),version:'v1',status:'paused',
+    host:hostname(),pid:process.pid,createdAt:new Date().toISOString(),priority:'normal',
+  }));
+  write(file,jobs);
+  const before = stamp(file);
+  const result = await post({...render((await read()).jobs.base),priority:'high'},409);
+  assert.match(result.error,/queue is full/i);
+  assert.deepEqual(stamp(file),before);
+  assert.deepEqual((await read()).jobs.queue.map(row=>row.id),ids(jobs));
+});
+
+test('10-E · a waiting job cannot transfer to a copy of the project at the same path', async t => {
+  const {open,channel,root} = await project(t);
+  const a = await open();
+  const gate = holdFirstFrame(channel);
+  const first = await a.post(render((await a.read()).jobs.base));
+  await gate.entered();
+  const second = await a.post({...render((await a.read('second')).jobs.base),video:'second'});
+  await a.control(second,'pause');
+  await a.control(first,'cancel');
+  gate.release();
+  await a.waitForJob(first,'cancelled');
+  renameSync(root,root+'-original');
+  cpSync(root+'-original',root,{recursive:true});
+  await a.control(second,'resume',409);
+  await a.waitForJob(second,'failed');
+  for (const path of [root,root+'-original']) {
+    assert.equal(existsSync(join(path,'videos/second/renders')),false);
+    assert.equal(json(join(path,'.folio/studio-jobs/.queue.json'))[0].status,'paused');
+  }
+});
+
+test('10-F · a lost response cannot turn a stale start into another render',async t => {
+  const {root,open} = await project(t);
+  const a = await open();
+  const request = render((await a.read()).jobs.base);
+  write(join(root,'.folio/studio-jobs/first.json'),[{
+    id:'missing',video:'first',kind:'render',profile:'master',version:'v1',status:'unknown',
+  }]);
+  await a.post(request,409);
+  const {jobs} = await a.read();
+  assert.equal(jobs.version,'v2');
+  const next = await a.post(render(jobs.base));
+  await a.waitForJob(next,'succeeded');
+  assert.deepEqual((await a.read()).review.versions.map(cut => cut.version),['v2']);
+});
+
+test('10-F · another version or video cannot reuse an unresolved delivery folder',async t => {
+  const {root,open,channel} = await project(t);
+  const a = await open();
+  await renderStudio(root,'first',{version:'v1-client',profile:'master',channel,
+    episode:'palette',recordings:join(dirname(channel),'Audio')});
+  const original = {video:'first',id:'copy',kind:'deliver',status:'unknown',version:'v1',suffix:'CLIENT'};
+  write(join(root,'.folio/studio-jobs/first.json'),[original]);
+  const {jobs} = await a.read();
+  await a.post({base:jobs.base,kind:'deliver'},409);
+  const other = {video:'first-v1-client',id:'other',kind:'deliver',status:'unknown',version:'v2',suffix:''};
+  write(join(root,'.folio/studio-jobs/first-v1-client.json'),[other]);
+  await a.post({base:jobs.base,kind:'deliver',suffix:'v2'},409);
+  assert.deepEqual((await a.queue()).queue,[]);
+  assert.equal(existsSync(jobs.directory),false);
+  assert.equal(existsSync(jobs.directory+'-v2'),false);
 });

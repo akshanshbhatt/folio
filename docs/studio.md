@@ -43,7 +43,7 @@ Keep the demo server open or restart it with the same `studio serve` command. Th
 
 Open `film.mp4` and read `delivery.json`. Expect 1080 × 1920 at 60 fps, SRT and WebVTT captions, a poster and warnings about the draft review, thumbnail and release stages. **The demo keeps its visible “Shot proof” label even in the master.** Delivery creates a local copy. It grants no approval and publishes nothing. See [delivery checks](#delivery-checks) before sharing files.
 
-You can also run the same exercise from the checkout with the CLI. Check `review.active` and `review.versions` first. Replace both occurrences of `v3` if that version already exists. Choose a new destination outside the project.
+You can also run the same exercise from the checkout with the CLI. To see where the time goes, [trace one render or delivery](studio-tracing.md). Check `review.active` and `review.versions` first. Replace both occurrences of `v3` if that version already exists. Choose a new destination outside the project.
 
 ```sh
 D=.folio/studio-demo
@@ -84,6 +84,31 @@ node src/cli.mjs studio rename "$P" sunrise --base 2 --title "First light"
 - Only supplied settings change. Use `--finish ""` or `--release ""` to clear a date. Set `--format unset`, `hd`, `uhd`, `short` or `custom`. Switching to custom requires both `--width` and `--height`. Planning accepts integers from 1 through 16384 per side. [Master output](#render-from-saved-stages) has tighter limits.
 - Data commands print JSON on stdout. Add `--json` for a JSON error on stderr with `error` and `code` fields and a nonzero exit status. A conflicting edit has code `409`. For `serve`, `--json` prints the local URL and root at startup.
 
+### Read a Script from a fresh process
+
+An agent needs the current Script assignment before drafting. Run this example from the checkout in a POSIX shell. Setup creates a disposable project. The context command starts a new Node process and reads the project without opening Studio or loading the browser, drawing library or movie renderer.
+
+~~~sh
+d=$(mktemp -d) || exit 1
+p="$d/Workshop"
+node src/cli.mjs studio init "$p" --title Workshop
+node src/cli.mjs studio add "$p" gears --title Gears --format hd
+printf 'Watch the axle.\n' > "$d/script.txt"
+node src/cli.mjs studio save "$p" gears --target script \
+  --base 0 --file "$d/script.txt"
+node src/cli.mjs studio context "$p" gears --target script > "$d/context.json"
+node -p 'const a = require(process.argv[1]).assignment;
+  [a.target, a.base, a.inputs.story].join(" ")' "$d/context.json"
+~~~
+
+Expect `script 1 0`. The saved Script is at version 1 and Story has no saved version. Repeat the last two commands to read again. A fresh process can still benefit from cached files. Keep full context private. It contains other work in the video. Use the [scoped handoff](studio-operations.md) to share less.
+
+If the read fails, discard its output and check the project, video and target before retrying. A successful read does not test the drawing, browser or encoding tools. Check the [renderer setup](renderers.md) before making a proof. Keep existing projects and cuts intact when repairing an installation.
+
+If the drawing library is unavailable, you can still open the gallery, read assignments and correct the wording of an existing note that can reuse its saved images. New frame or range captures need the library. Studio checks label support before claiming review notes for an agent edit. Repair the local installation and check the round status before retrying a failed handoff.
+
+If `studio serve` or `studio register` reports that the project changed during startup, check which folder is now at the requested path. Confirm the project and video before retrying.
+
 ## Use Studio over Tailscale
 
 Work from another device while your project and render queue stay on the host. The browser sends edits straight to the same files. Studio starts with access limited to this computer.
@@ -103,7 +128,9 @@ Work from another device while your project and render queue stay on the host. T
 - **Turn off** disconnects everyone and ends temporary sessions. Remembered browsers can reconnect when you enable access on the same host, project folder and port. Stopping Studio has the same effect. Disconnecting leaves queued and running jobs in place.
 - Folio sets no time limit on remembered access. Use a regular window and retain site data. Folio renews the browser cookie during use. [Browsers can expire or remove cookies](https://developer.chrome.com/blog/cookie-max-age-expires), including after a long absence. A missing cookie, changed Tailscale device identity or address, or a different browser profile requires another code. Revoke any unused entries on the host.
 
-If you paired with an earlier version of Studio, restart it, check **Keep paired until revoked** and pair once more. Existing temporary sessions stay temporary.
+**After upgrading**, check **Paired browsers** on the host. An entry marked **Pair again** cannot connect. Older grants lack the folder identity needed to distinguish a replacement project at the same location. Revoke unused entries. For a device you still trust, issue a fresh code and pair in its usual profile. Select **Keep paired until revoked** again if you want access after a restart.
+
+Before returning to an older Studio build, turn off remote access and revoke saved browsers on the host. Older builds can still recognize their original credentials. Switching between Node and Bun on the same build preserves remembered access to the same project and port.
 
 **Who can edit?** Pair only trusted devices. A paired browser can read project data including paths, stream and download available files, edit stages, submit reviews and run jobs on the host. When [automatic handoff](agent-handoff.md) is enabled, a paired browser can submit notes that consume the host’s subscription. A running review worker may also act on submissions. There is no viewer-only role. Only the local browser can issue codes or manage access.
 
@@ -114,6 +141,12 @@ For lower-bandwidth playback, [prepare a streaming copy on the host](interactive
 **Connection details.** Studio uses HTTP over [Tailscale’s encrypted connection](https://tailscale.com/docs/concepts/tailscale-encryption). Browsers may show an HTTP warning or require manual copying. Use the exact address shown. Studio needs a directly assigned [Tailscale IPv4 address](https://tailscale.com/docs/concepts/tailscale-ip-addresses) and a visible peer. Allow the chosen TCP port (default 8766) between these devices in your Tailscale policy and host firewall. Keep the port private. Avoid port forwarding, public proxies and untrusted services on the same address. Studio periodically rechecks Tailscale status and disables access if the check fails or the address changes.
 
 To start with remote access enabled for this run, use `folio studio serve DIR --tailscale --open`. The terminal prints both addresses. Get the code from **Remote access** in local Studio. For remembered browsers, reuse the same port on restart. Avoid `--port 0`, which picks a free port each time. The standalone `npm run review` server stays local.
+
+### If the session ends during an edit
+
+Keep the draft tab open. Ask the host for a new code. Choose **Pair again** to open a separate tab in the same browser profile. Enter the code there. When the draft tab reconnects, check the latest saved version before choosing **Save revision**. If the last reply was lost, look for the revision, review note or job on the host first. Pairing never replays these actions.
+
+[Recover a Script or Review Desk draft](remote-recovery.md) · [Check a second device with the wheel demo](remote-device-check.md)
 
 ## Working in Studio
 
@@ -209,7 +242,7 @@ Save your stage edits before starting. In **Assembly**, select **Review** or **M
 Browser delivery always creates a new folder **beside** the project. For example, project `/work/study`, video `axle` and master `v2` give `/work/study-axle-v2`. An optional **Delivery suffix** of `client-2` gives `/work/study-axle-v2-client-2`. Use up to 48 ASCII letters, digits or hyphens. Check the displayed path before starting. Existing folders are preserved. Use a fresh suffix for another copy. Delivery never uploads the files.
 
 - Open **Project queue** on the project page or inside any video to see unfinished work across the project. Select a video title in the queue to open its Assembly or Release stage.
-- Follow the current operation and elapsed time on the video's stage page. The shot count includes cached shots. While drawing an uncached shot, the frame count tracks pictures sent to the encoder for that shot. A hold can reuse one drawing across many playback frames, so the count can be much smaller than the finished film's frame count.
+- Follow the current operation and elapsed time on the video's stage page. The shot count includes cached shots and shots already present in a [verified film](registration-performance.md#what-makes-a-render-reusable). An unchanged recorded cut can go straight from checking the bundle to verification and registration, even if the shot cache is empty. While drawing an uncached shot, the frame count tracks pictures sent to the encoder for that shot. A hold can reuse one drawing across many playback frames, so the count can be much smaller than the finished film's frame count.
 - During delivery, file counts advance after checksum verification. Phases without a known count, such as decoding the movie, show activity without an estimated percentage. Review the warnings on completion.
 - In **Assembly** or **Release**, expand **Recent jobs** to see up to four other finished attempts. Studio keeps the last 12 finished browser attempts per video, across both operations, in `.folio/studio-jobs/VIDEO.json`.
 
@@ -238,13 +271,87 @@ Studio reserves each cut number when you submit the job. Reordering keeps that n
 | **Paused** after starting | The job holds the active slot. **Resume** continues the same attempt. **Cancel** ends it and frees the slot once the worker stops. |
 | **Finalizing** | The final save has begun. Controls are disabled so cut registration or delivery can finish. |
 
-Each video can have one unfinished render per profile. Multiple deliveries of one active master need distinct suffixes. Changing only the capitalization still counts as a duplicate. Choosing another priority does not bypass these limits.
+Each video can have one unfinished render per profile. Multiple deliveries of one active master need distinct suffixes. Changing only the capitalization still counts as a duplicate. The project can hold up to 128 unfinished browser jobs, including paused jobs. If the queue is full, wait for a slot or cancel an unwanted job. Existing jobs keep their places. Choosing another priority does not bypass these limits.
+
+If a worker goes two hours without a checkpoint or result, the dispatcher stops it. Time parked at a pause does not count. Individual media commands have shorter limits. If a trusted component hangs while drawing v2, check that v1 is still active and fix the component before retrying. Check for a surviving external tool or scratch files if the machine or dispatcher stopped abruptly.
 
 ### Reconnect to a project
 
 You can change stages, close the tab or stop the Studio server. A separate local process keeps the submitted work, including queued and paused jobs, while it stays alive. Reopen the same project to monitor or control it. Restarting the server with new source flags affects future submissions. To stop work, use **Cancel** and wait for **Cancelled**.
 
-If the connection drops, Studio tries to reconnect. Check **Project queue** and **Recent jobs** before submitting again. If the local process exits unexpectedly or the machine restarts, the queue files alone cannot resume the work. Inspect the active cut and destination folder in case the last save finished before the status was recorded. Retry any unfinished work explicitly.
+#### Follow one job across a reconnect
+
+In the [wheel demo](#render-and-deliver-the-demo), start a Review render in **Assembly**. Bookmark the page after Studio confirms the start. The address now includes `job=` and the attempt's ID. **Project queue** and **Recent jobs** also link to individual attempts.
+
+Try pausing the review and queuing a master in another tab. Reopen the bookmark. You should still see the paused review, its reserved version and the last confirmed step. Resume it from **Project queue**. The same link follows the review to its result even if the master starts.
+
+~~~mermaid
+flowchart TD
+    A[Reopen job link] --> B[Read video history]
+    B --> C{Same job ID?}
+    C -->|Yes| D[Show saved status]
+    C -->|No| E[Check the queue]
+~~~
+
+Reconnecting only reads job status. While offline the open tab keeps the last confirmed progress and your unsaved stage edits. Save drafts before closing or manually reloading a tab. **Show latest** leaves the selected attempt without starting work. For a historical delivery, check the new suffix and priority before retrying. If an ID is missing, expired or belongs to a different video, check the project, video and recent jobs before deciding what to do.
+
+An agent can read the same browser jobs with Studio stopped. Run the first command to list the video's attempts. Set `JOB` to the full ID of the review, then run the second command.
+
+~~~sh
+D=.folio/studio-demo
+node src/cli.mjs studio jobs \
+  "$D" rolling-wheel
+
+node src/cli.mjs studio jobs \
+  "$D" rolling-wheel --id "$JOB" --json
+~~~
+
+Look for one entry in `jobs` with the same `id`, `version`, `status` and last reported `phase`. The list includes active attempts, the 12 most recent finished browser jobs and any older jobs with an unresolved outcome. The command omits paths, worker errors and media. A completed job is a historical record. Check the current cut before delivery.
+
+A bookmark showing **Outcome unknown**, or a CLI status of `unknown`, means the last save may have finished. [Inspect the cut or delivery](#check-an-interrupted-save) before considering another attempt. If you need a separate delivery after inspection, choose a fresh suffix. The command never retries a job.
+
+With `--json`, an unknown ID returns code 404 on stderr. Check the video and list its jobs again. For code 409, check for a replaced project or conflicting records. For code 400, check the ID and local files. Preserve damaged records for inspection. Do not edit a live queue.
+
+If a start response was lost, inspect **Project queue** and **Recent jobs** before submitting again. Once a job has a recorded result it leaves the queue, even if Studio stopped between saving that result and removing the queue entry. Restarting Studio never replays work from disk. Keep the project in place until the queue is empty. Copying a project back to the same path cannot transfer a pending job to the copy. If a folder moves, inspect both locations and reopen the original before submitting any work.
+
+### Check an interrupted save
+
+Suppose **Master render v2** disappears from the queue after the computer restarts. Reopen the original project and check **Assembly**. For a delivery, open **Release** and check the suffix too.
+
+- **Completed** means Studio recorded the result. Open the existing cut or delivery. Starting again could create a second copy.
+- **Failed** before the final save means the worker stopped without publishing the job. Check the error and the saved inputs before [retrying](#recover-from-changes-or-failure). A verified render bundle may still be reusable.
+- **Outcome unknown** means the final save started and Studio cannot confirm how it ended. There is no **Retry** for this attempt. Keep the job record, the original files and any partial folders. An empty queue alone tells you nothing about publication.
+
+For an unknown render, check the active version and the list of cuts in Review Desk. In project `study`, open `videos/axle` and look for `review/versions/v2/manifest.json`. Follow its `video_rel` from the video directory to the registered movie. Set `BUNDLE` to the folder containing that movie and `receipt.json`. From the Folio checkout, verify the bundle and decode the movie.
+
+~~~sh
+node src/cli.mjs verify "$BUNDLE"
+~~~
+
+Look for `fullDecode` set to `true`, compare the revision and movie hash with the manifest and play the film with sound. A verified bundle alone does not establish registration.
+
+For a delivery with suffix `client-2`, inspect `study-axle-v2-client-2/delivery.json` beside the project. Compare its version, revision and receipt with the registered master and verify the listed file hashes. A folder name alone cannot prove success.
+
+If the files agree, use the existing output. If evidence conflicts, stop and have the project owner check it. Only start a separate job after inspection, with a new cut number or a fresh delivery suffix. Reload an older page before starting another job. Studio keeps unknown attempts alongside the 12 most recent jobs so their cut numbers and delivery paths stay reserved. Studio also recognizes older **Failed** records that still carry the final save flag. For other interruptions recorded by an older version, apply the same checks before retrying.
+
+### When the project disk fills up
+
+Suppose you start a Review render for `rolling-wheel` and Studio reports that it cannot confirm the queue update. Stop submitting work. Check free space and the project owner's storage quota. A remote browser may only say **Check Studio on the host**. Leave the queue, history, receipts and output folders in place.
+
+The warning stays visible and queue controls stay disabled in the open page, even if only the storage error status arrived. A background update cannot clear it. After freeing space, select **Refresh job settings** or reopen the project after saving your draft. Check **Project queue** and **Recent jobs**. From the project host you can also [read the saved attempts](#follow-one-job-across-a-reconnect) without starting a worker.
+
+~~~sh
+node src/cli.mjs studio jobs \
+  .folio/studio-demo rolling-wheel --json
+~~~
+
+- If the attempt is still queued or running, follow that ID. A failed pause or cancel can leave the previous state in force.
+- If the result is complete, use the existing output. If the outcome is unknown, [inspect the cut or delivery](#check-an-interrupted-save) before doing anything else.
+- If no matching attempt was admitted, check the destination and submit once when ready. A storage error never authorizes an automatic retry.
+
+If a worker reports a full disk or quota error, its dispatcher stops before starting the next job. Once the host receives that warning it refuses new submissions to the stopping dispatcher. Check every waiting attempt from that dispatcher. Unfinished jobs appear as interrupted once the dispatcher exits. Other Studio processes can still have work in progress.
+
+Studio discards its own incomplete queue writes when it can verify ownership. If a full disk prevents releasing a lock, Studio rechecks ownership before one more cleanup attempt. It never repeats the operation. A stopped process or persistent storage error can leave a temporary file or lock behind. If writes stay blocked after freeing space, check running jobs and restart the affected Studio host when safe. Leave lock files in place for automatic recovery.
 
 ### Recover from changes or failure
 
@@ -293,6 +400,10 @@ Each revision is a new JSON file. For example, the following script record depen
 
 The optional output fields are `config` and, for visual ideas, `board`. The board stores normalized pen strokes. An input of zero means that work had no saved revision yet. Studio writes new files exclusively, serializes project edits and rejects a mismatched base. Project settings, schedules and discussions are mutable. Files are ordinary local files, so preserve the originals outside Studio too.
 
+To find what needs another look before changing a Script, [follow inputs and consumers](studio-traversal.md). The local CLI can list videos, stages, scenes and revision numbers without returning draft text.
+
+For a text edit to an existing Script, try the [guarded script walkthrough](studio-operations.md). It checks the Story twice, preserves configuration and gives you a receipt you can recover after a lost reply.
+
 **Prepare handoff** gives a contributor a prompt with a command to retrieve the project brief, video settings, all current records, comments, review references, target, inputs and base version. The contributor needs local file access. Only share that full context with someone authorized to see the video. Keep credentials out of prompts and records.
 
 ```sh
@@ -303,11 +414,17 @@ printf '%s\n' "A shadow crosses the dial." > "$T/rewrite.md"
 node src/cli.mjs studio context "$P" sunrise --target script
 node src/cli.mjs studio save "$P" sunrise --target script --base 0 --file "$T/script.md" --agent "Writer A"
 node src/cli.mjs studio note "$P" sunrise --target script --base 1 --author "Director" --text "Open on the shadow."
-node src/cli.mjs studio save "$P" sunrise --target script --base 1 --file "$T/rewrite.md" --status ready
+node src/cli.mjs studio context "$P" sunrise --target script > "$T/assignment.json"
+cat "$T/assignment.json"
+guard=$(node -p 'require(process.argv[1]).assignment.digest' "$T/assignment.json")
+node src/cli.mjs studio save "$P" sunrise --target script --base 1 \
+  --if-assignment "$guard" --file "$T/rewrite.md" --status ready
 node src/cli.mjs studio search "$P" shadow --video sunrise
 node src/cli.mjs studio compare "$P" sunrise --target script --from 1 --to 2
 node src/cli.mjs studio restore "$P" sunrise --target script --base 2 --from 1
 ```
+
+For a Script handoff with full outputs, keep `assignment.digest` from the context you actually reviewed. Pass it as `--if-assignment DIGEST` alongside the same `--base` on `studio save`. On conflict, keep your draft and compare fresh context before trying again. Without that guard, a save refuses an already stale Script but cannot detect a changed brief, discussion or a Story edit before the first Script. Other targets still check only their base on CLI save. Manual edits in the browser keep their existing base and direct input checks.
 
 Use `--target scene/opening` for one shot. Read `assignment.base` from `context --target` for a save, comment or restore. This is the target's latest version, initially zero. A comment leaves that counter unchanged. The restore above creates script version 3 as a draft. Supply a complete output object with `--outputs file.json` to keep structured configuration or a drawing. A save replaces the entire output of that target. The previous contributor or model label carries forward. Set `--agent` to change it. A new target falls back to the video and then project preference. The labels carry intent, without authenticating an identity, choosing a provider account or launching a session.
 
@@ -335,6 +452,16 @@ node src/cli.mjs studio register "$P" sunrise --version v2 --file ./revised.mp4 
 ```
 
 An external MP4 is copied into the video's cut folder. A video already within the video directory is registered in place. Keep each registered file intact. Native bundles supply scene IDs, source links, captions and rebuild recipes. External source files stay where they are. A [custom manifest](interactive-review.md#custom-manifest) resolves source references relative to its own directory. Without it, the cut is a single scene. Stable IDs allow Review Desk to map notes to the same scene in a revised version.
+
+### Keep editing while a cut is checked
+
+Place a finished MP4 in the video's `cuts/` folder, refresh **Final review** and register the file under a new version. While Folio reads the movie, you can keep working on the current review. A short-lived worker checks the media, hashes local sources and prepares the waveform. Only the host can publish the result. It rechecks the files, permissions and active cut before saving.
+
+For example, register v2 and start a draft before the response arrives. The editor keeps the draft on the revision you saw. Finish or copy the draft before refreshing the cut list. If another editor saved a change, compare the two versions before saving again. A saved note on v1 stays with v1.
+
+Leave the project, candidate, source files and local assets in place until registration finishes. If another cut wins, the source changes or access expires, check the active version and refresh the list. Reconnect if necessary. Review the intended inputs before registering again. If a connection drops or a folder moves, check the original project for a saved version, worker lock and replies. Confirm the worker has stopped and inspect the agent history before retrying. A second submission could repeat a paid request.
+
+Use the [local measurement guide](registration-performance.md) to compare registration with reuse of an already verified render.
 
 ## Switch and compare scene renderers
 
@@ -430,6 +557,8 @@ node src/cli.mjs proof rolling-wheel --shot fixed-axle --renderer remotion \
   --recordings channels/starter/reference-takes --subs both
 ```
 
+If the proof reports `Source changed`, check the episode and `brand.json` before trying again. Folio rechecks both files after loading the renderer. Confirm the selected shot and recording still match the intended edit. Keep the last verified proof until its replacement passes verification.
+
 ## Render from saved stages
 
 Both **Assembly** and `studio render` compile the latest saved production records into a [native Folio episode](authoring.md), run the renderer, verify the movie and register a new active cut in Review Desk. Stage records stay intact, including any old Assembly notes.
@@ -483,7 +612,7 @@ Each row describes the stage's `outputs`. In the browser enter only the contents
 
 Use [`renderer` and `renderers`](#connect-your-own-implementation) to change the picture source. Other supported `config.shot` fields are `params`, `objects`, `actions`, `motion`, `motionAt`, `motionStart`, `curve`, `camera`, `lead`, `hold`, `speaker`, `spoken`, `audioAfter`, `transition`, `section` and `continuous`. Keep shot IDs stable across revisions so recordings, cues and review references still resolve. Recheck measured anchors after changing narration.
 
-For recorded speech, supply `EPISODE/SHOT.wav` and `EPISODE/SHOT.json` under the recordings directory for **every** selected shot. Use ordered, nonoverlapping `{start, end, text}` spans in seconds, as an array or under `spans`. Joined span text must match Script after normalizing whitespace, including case and punctuation. Supply updated takes and timing when the words change. Choose either `--recordings DIR` or a trusted [speech worker](voice.md#connect-a-speech-worker) via `--voice-worker FILE`.
+For recorded speech, supply `EPISODE/SHOT.wav` and `EPISODE/SHOT.json` under the recordings directory for **every** selected shot. Use ordered, nonoverlapping `{start, end, text}` spans in seconds, as an array or under `spans`. Joined span text must match Script after normalizing whitespace, including case and punctuation. Supply updated takes and timing when the words change. Choose either `--recordings DIR` or a trusted [speech worker](voice.md#connect-a-speech-worker) via `--voice-worker FILE`. For a worker, [review the missing takes](voice.md#review-missing-takes) first. Only after checking provider history and cost, repeat the CLI command with the printed `--approve-voice` value. The active cut stays unchanged while you decide. The worker cache lives under the video’s `.folio/render-cache/voice` directory. The browser cannot approve voice charges.
 
 ### Profiles and freshness
 
@@ -491,6 +620,28 @@ For recorded speech, supply `EPISODE/SHOT.wav` and `EPISODE/SHOT.json` under the
 - Masters require positive even dimensions up to 8192 per side and 33,177,600 pixels total. Taller frames use a 9:16 composition. Others use 16:9. Different aspect ratios get a fitted picture with black padding. Portrait shorts have a three-minute limit.
 - A failed production stage blocks both profiles. Stale inputs warn on review and block mastering. Check and save affected stages in dependency order. Other non-ready production stages generate warnings. All saved scenes count toward freshness, even when omitted from the chosen order.
 - Use a new cut version for each registration. Studio checks that the video title, format, dimensions, production revisions and active cut still match before registration. The JSON result gives the bundle and movie paths, size, timing, caption count, input versions and warnings. In `context`, check `review.build.stale` for the active Studio render. Changes to external source files alone do not update this indicator.
+
+### Seek in a 4K master
+
+For a widescreen video set to **4K**, render a new **Master** in Assembly. Open that cut in Review Desk, choose **Original** if a quality selector appears and jump near the end of a long scene. Step backward and forward with the arrow keys. Check the frame number, picture and caption before saving a note.
+
+To try it with the recorded wheel example, choose a new demo directory. The settings revision starts at 1. Open **Final review → Open Review Desk** on v2. The desk uses the original by default on the host.
+
+```sh
+D=.folio/wheel-4k
+node src/cli.mjs studio demo "$D" --format hd
+node src/cli.mjs studio edit-video "$D" rolling-wheel --base 1 --format uhd
+node src/cli.mjs studio render "$D" rolling-wheel --version v2 --profile master
+node src/cli.mjs studio serve "$D" --open
+```
+
+Pause at **0:12.50**. Expect frame **750**, the wheel touching the floor above **0 cm** and the caption about rolling without slipping. Step back to 749 and forward to 750. The picture and caption should agree with the first stop.
+
+New 3840 × 2160 and 2160 × 3840 masters have a keyframe at least every 30 frames. At 60 fps, the player can start decoding within half a second of the target. For example, to display frame 179 in a shot that starts at frame zero, the player can start at frame 150 or later. This limits the number of pictures to decode. Actual seek time depends on the computer, browser and media.
+
+On one Apple M6 Mac, two ten-minute 4K60 encodings of the [test chart](playback-performance.md#how-the-fixtures-work) used the same H.264 quality setting and 100 jump targets. With keyframes 240 frames apart, paused seek p95 was 320.9 ms. With 30 frames between keyframes, it was 52.8 ms. Both reached all 100 requested pictures. The second file was 9.8% larger.
+
+More keyframes can increase the file size, especially during long holds. Allow space for the new render and its cache. A change to encoder code can also make earlier cached shots ineligible for reuse. If a render fails, keep the previous cut, check free space and inspect the job before retrying. Existing files and imported cuts keep their original encoding. For slower connections or older cuts, [prepare a streaming copy](interactive-review.md#play-a-cut-over-a-slower-connection).
 
 ## Delivery checks
 
@@ -503,13 +654,35 @@ For recorded speech, supply `EPISODE/SHOT.wav` and `EPISODE/SHOT.json` under the
 
 ## Review worker contract
 
-Use the Studio folder’s `.folio/review` registry and the video ID to inspect submissions from the [standalone desk CLI](interactive-review.md#hand-off-a-round-and-check-the-revision). For the demo, run these commands from the checkout.
+### Check one video for review work
+
+Before starting an editor, check the active cut and pending rounds for the same video. From the checkout, use the wheel demo you created at the top of this guide.
 
 ```sh
-STORE=.folio/studio-demo/.folio/review
-node src/cli.mjs review list --store "$STORE"
-node src/cli.mjs review inbox --store "$STORE" --project rolling-wheel
+D=.folio/studio-demo
+STORE="$D/.folio/review"
+node src/cli.mjs studio context \
+  "$D" rolling-wheel --target script
+node src/cli.mjs review inbox \
+  --store "$STORE" \
+  --project rolling-wheel
 ```
+
+On a fresh demo, look for `review.active` set to `v1` and an empty `pending` array. In **Final review**, open Review Desk, save a note and select **Submit review**. Repeat the inbox command. The round appears as `submitted`. Reading it leaves it available for the worker.
+
+Run the context command again before starting the worker. The Script base stays at 1, the active cut stays at `v1` and `review.rounds[0].status` now reads `submitted`. Check the note under `review.rounds[0].notes`. A new request reads the registry, project record and inbox once each. It keeps no cached copy between requests.
+
+Studio can read the assignment and notes without loading the cut’s audio waveform. Review Desk still loads it for playback. If the desk reports a damaged waveform, keep the cut and rounds intact and restore the matching waveform from a backup. A successful context read alone cannot verify playback.
+
+Studio context, worker polls and the [inbox and watch commands](interactive-review.md#hand-off-a-round-and-check-the-revision) for one video still read the shared registry. They skip other videos’ review folders. Each poll reads the selected inbox afresh. Omit `--project` from the inbox command to see all pending rounds.
+
+An empty inbox alone cannot confirm that a video is registered. If the expected cut or round is missing, check the folder and video ID with `node src/cli.mjs review list --store "$STORE"`. A missing or unreadable project can be absent from the list. A damaged queue can look empty. Check the saved round in **Final review** before submitting again.
+
+If Studio reports that a review belongs to another folder, stop the worker and check the Studio root and video ID. A moved project can still have a registry pointing to its old location. Open the original project or restore the matching registry and video folders together. Confirm the active cut and round before restarting the worker.
+
+If a new cut registers or the review folder changes during a context read, discard the result. Wait for registration or the move to finish and repeat the read. Check the active version before acting on the notes. Repeating the read does not register another cut.
+
+### Run a trusted editor
 
 Standalone `review watch` reports a submission and exits. **Listener active** can mean either a watcher or a worker.
 
