@@ -1,5 +1,5 @@
-// Run with Node from a trusted checkout. The agent comparison explicitly
-// selects both engines. Never relay child logs, paths or partial results.
+// Run with Node from a trusted checkout. Paired checks explicitly select
+// both engines. Never relay child logs, paths or partial results.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -19,9 +19,10 @@ const [flag,bin,...extra] = process.argv.slice(2);
 const bun = flag === '--bun';
 const agents = flag === '--agents';
 const workers = flag === '--workers';
+const media = flag === '--media';
 if (process.versions.bun || process.platform === 'win32' || extra.length ||
-    !(bun || agents || workers ? bin && isAbsolute(bin) : flag === '--node' && bin === undefined)) {
-  console.error('Usage on POSIX: node tools/check-runtime.mjs --node | --bun /path/to/bun | --agents /path/to/bun | --workers /path/to/bun');
+    !(bun || agents || workers || media ? bin && isAbsolute(bin) : flag === '--node' && bin === undefined)) {
+  console.error('Usage on POSIX: node tools/check-runtime.mjs --node | --bun /path/to/bun | --agents /path/to/bun | --workers /path/to/bun | --media /path/to/bun');
   process.exit(1);
 }
 
@@ -56,7 +57,7 @@ async function launch(executable, args, cwd, env, {timeout=15000,discard=false,o
     const [status] = await once(child,'close');
     // A closed test runner can leave a dispatcher parked with no open pipes.
     // Allow normal shutdown, then invalidate the run and stop the entire group.
-    if (workers) {
+    if (workers || media) {
       for (let i = 0; i <= 100; i++) {
         try { process.kill(-pid,0); }
         catch (error) { if (error.code === 'ESRCH') break; throw error; }
@@ -103,6 +104,10 @@ async function check(cwd, owned, registry) {
   if (workers) {
     const {checkWorkers} = await import('../tests/fixtures/runtime-workers.mjs');
     return checkWorkers(cwd,[runner('node'),runner('bun')],name => { stage = name; });
+  }
+  if (media) {
+    const {checkMedia} = await import('../tests/fixtures/runtime-media.mjs');
+    return checkMedia(cwd,[runner('node'),runner('bun')],name => { stage = name; });
   }
   return checkPilot(runner(bun ? 'bun' : 'node'));
 }

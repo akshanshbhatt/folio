@@ -61,6 +61,13 @@ For 10-E and 10-F in [proposal 10](https://github.com/akshanshbhatt/folio/pull/1
 - [Job controls](../../tests/studio-jobs.test.mjs), [browser recovery](../../tests/studio-jobs-browser.test.mjs), [queue consistency](../../tests/studio-queue-recovery.test.mjs) and [interrupted publication](../../tests/studio-interruption.test.mjs) cover disconnects and dispatcher loss.
 - [Worker deadlines](../../tests/studio-worker-timeout.test.mjs), [FFmpeg pipes](../../tests/render-pipes.test.mjs) and [external renderers](../../tests/scene-renderer-timeout.test.mjs) exercise [stalled drawing](../registration-performance.md#if-drawing-stops) and [scene recovery](../renderers.md#recover-from-a-stalled-scene-render).
 
+## Reusing pictures and recovering voice takes
+
+For 10-G and 10-J in [proposal 10](https://github.com/akshanshbhatt/folio/pull/19), [edit a drawing between proofs](../registration-performance.md#editing-a-drawing-between-proofs), [review missing takes](../voice.md#review-missing-takes) and [check the provider after interruption](../voice.md#recover-an-interrupted-request).
+
+- The [media comparison](../../CONTRIBUTING.md#check-render-reuse-in-both-directions) checks both directions on copies. The [harness controls](../../tests/runtime-harness.test.mjs) test whether it catches a changed frame result or file time.
+- The [request states](../architecture.md#when-a-voice-request-can-run) explain [cache integrity and recovery](../../tests/voice-recovery.test.mjs), including a hard stop after admission. The [offline adapter](../../tests/elevenlabs-voice.test.mjs) checks the service boundary. The [render checks](../../tests/render-reuse-voice.test.mjs) keep accepted media intact.
+
 ## Cut registration and render reuse
 
 The [registration change](https://github.com/akshanshbhatt/folio/pull/16) covers the first part of 07-C and registration safeguards in 07-D. [Try a concurrent edit](../studio.md#keep-editing-while-a-cut-is-checked) and [measure reuse](../registration-performance.md) with the public wheel proof. See the checks for [media preparation](../../tests/review-preparation.test.mjs), [late results](../../tests/studio-registration.test.mjs), [cache integrity](../../tests/integrity.test.mjs) and [timing output](../../tests/measure-registration.test.mjs).

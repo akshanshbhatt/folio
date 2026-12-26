@@ -24,6 +24,9 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Rendering and delivery
 
+- [Review missing takes](docs/voice.md#review-missing-takes) before a custom speech command starts. Add `--approve-voice` only after checking the proposed requests. Older custom WAVs without receipts need review. If a request was interrupted, [check provider history](docs/voice.md#recover-an-interrupted-request) before accepting another possible charge.
+- [Editing a drawing](docs/registration-performance.md#editing-a-drawing-between-proofs) refreshes the component between proofs. Earlier drawing keys can require a first repaint on both runtimes. A changed helper may require a fresh process. The [offline comparison](CONTRIBUTING.md#check-render-reuse-in-both-directions) checks reuse in both directions with Node still the default.
+
 - [Reuse a verified film](docs/registration-performance.md#what-makes-a-render-reusable) even when its cached shots are gone. An unchanged recorded proof can skip drawing and assembly. The first run after this update may assemble a new revision because the renderer changed.
 - [Measure render reuse](docs/registration-performance.md) with the recorded wheel example. Cached shots now require a receipt matching the requested shot and its bytes. Older entries rebuild once on use. Allow room for the new shot and the retained original. Verified output bundles keep their existing format.
 - Render a review cut or master from [saved production inputs](docs/studio.md#render-from-saved-stages). Studio checks the selected source, stage revisions and active cut before registration. Masters can use the video's target dimensions.
