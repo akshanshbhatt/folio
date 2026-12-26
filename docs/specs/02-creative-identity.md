@@ -1,6 +1,6 @@
 # 02 · Creative identity and the asset library
 
-**Proposal for implementation.** A creator should be able to open the second video in a project, choose the established look, and know exactly which artwork and rules the next render will use.
+**Accepted · one private series library.** Start with a local, read-only preview of the designer’s decisions and files for one shot. Saving a selection, using it in a render and adopting an update each require a later step.
 
 ## Product decision
 
@@ -21,7 +21,7 @@ This saves repeated setup and revision rounds. The pilot should require one regi
 
 In the proposed **Workshop** pilot, `gears` is a 1920 × 1080 video and `pulleys` is a 1080 × 1920 Short. Each has a shot called `axle`. Both use the `technical-drawing` look, the same licensed font and revision `v2` of the axle marker. The callout prefers right, then left, then above, with the caption area reserved. The first shot has space on the right. The second needs the left.
 
-**Both shots should pass.** The inherited choice is the placement rule. The final coordinates depend on the picture. Specification 04 owns that calculation, including what happens when every position is blocked. The skill `folio-label-placement` teaches the method. Its small teaching example stays in its reference directory.
+**Both shots should pass.** The inherited choice is the placement rule. The final coordinates depend on the picture. Specification 04 owns that calculation, including what happens when every position is blocked. The [placement skill](../skills.md) teaches the method. Its small teaching example stays in its reference directory.
 
 ## What to adopt
 
@@ -41,49 +41,57 @@ Connect those paths through one resolver. Maintaining a second Studio asset cata
 
 ## Engineering contract
 
-### Bind by stable identifiers
+### Local inspection and trust
 
-Proposed optional field in `studio.json`, shown as a fragment of project settings.
+The original draft put the binding in `studio.json`. [Studio responses](../../src/studio-server.mjs) include project settings and can reach a paired browser. Keep this owner-managed file separate at `library/identity.json` under the Studio project. Copy it with the private library. Do not expose it in project settings, stage context, the skill registry or agent requests.
 
 ```json
 {
-  "identity": {
-    "version": 1,
-    "file": "library/series.json",
-    "series": "workshop",
-    "episodes": {
-      "gears": "gears",
-      "pulleys": "pulleys"
-    }
+  "version": 1,
+  "file": "series.json",
+  "series": "workshop",
+  "episodes": {
+    "gears": "gears",
+    "pulleys": "pulleys"
   }
 }
 ```
 
-Only a local owner action can change this binding. Use the project's expected revision and existing write lock. Validate the series ID, mapped videos and registered episode IDs before replacing settings. A missing mapping leaves that video unbound. A supplied invalid mapping blocks the affected operation with a repair instruction. Never infer a project from a nearby directory or a matching title.
+**Proposed operator command** from the checkout, with the project folder in `$p`.
 
-The library lives under the project root for this first version. Resolve its manifest with [Folio's file helpers](../../src/project-file.mjs). Resolve episode and asset paths under the library root. Reject traversal, escaped links, malformed identifiers, duplicate destinations and unknown binding versions. The Studio target `scene/axle` addresses the series **shot** named `axle` inside its episode. The containing series scene remains a grouping. Missing or ambiguous shots require an explicit repair.
+```sh
+node src/cli.mjs studio identity "$p" gears --target scene/axle
+```
+
+Use the same command for `pulleys`. The owner supplies the project, video and target. The first command fixes the role to `designer`, which the series must declare. There is no role flag or remote route. The selector names a unique series **shot** inside its mapped episode. Its parent series scene is a group. Inspection can precede the first Studio scene draft. A skill or look ID cannot load tools or change access.
+
+Require an existing Studio video. A missing binding or omitted mapping returns JSON `null` without opening the manifest. Never infer mappings from titles. Reject unknown binding fields and versions, invalid IDs and repeated episode destinations. Require the selected episode in the named series. A malformed binding stops inspection. A missing library file on a mapped video fails explicitly. Other Studio actions continue working. During future owner-managed updates, verify every mapping before publishing.
+
+Use [project file checks](../../src/project-file.mjs). The manifest path is relative to the library directory. Episode and asset paths are relative to the manifest directory. Require regular local files, reject traversal and redirected paths, check unique episode and shot IDs, and refuse ambiguous JSON including duplicate keys and invalid UTF-8. Use Folio’s serialized number spellings to avoid silently rounded revisions or settings. A trusted local project and cooperating writers are assumed. For a changed read, recheck the projected selection and stop on disagreement. A preview can become stale immediately. It never grants approval.
 
 ```mermaid
 flowchart TD
-  A[Video and shot] --> B{Bound video?}
-  B -->|No| C[Existing behavior]
+  A[Studio video] --> B{Mapped?}
+  B -->|No| C[Unbound]
   B -->|Yes| D[Verify series]
-  D --> E[Resolve role]
-  E --> F[Check assets]
-  F --> G[Pin selection]
+  D --> E[Resolve designer rules]
+  E --> F[Check asset files]
+  F --> G[Recheck preview]
 ```
-
-An unbound video keeps its current workflow. A bound video gets a selection only after all required inputs pass validation.
 
 ### Resolve one shot for one role
 
-Propose `resolveIdentity(root, {video, shot, role})`. Return `null` for an unbound video. Otherwise return a private record with `version: 1`, `series`, `episode`, `scene`, `shot`, `role`, `decisions`, `assets` and `identityDigest`. Select the role from an authorized assignment. Never let a model expand it. Reuse [project inspection](../../src/series.mjs), [decision resolution](../../src/series-context.mjs) and [asset selection](../../src/series-assets.mjs). Exclude unrelated script, board and audience material.
+Use a local `resolveIdentity(root, {video, shot})` for this pilot. The private result carries `version: 1`, `video`, `series`, `episode`, `scene`, `shot`, `role`, `decisions`, `assets` and `identityDigest`. Reuse [series loading](../../src/series.mjs), [decision resolution](../../src/series-context.mjs) and [asset selection](../../src/series-assets.mjs). A variant may require story facts internally. Never forward the complete series report.
 
-Example series default and shot uses, shown together for comparison. Store the default in the series and both uses on each shot. Set the designer’s `label.face` decision to `drawing-face` in the same series guide.
+The operator sees typed values, logical scopes, lock history, selected asset IDs, controls and file stamps. Keep source notes, paths, rights text, scripts, board notes, facts and audience material off stdout and stderr. On conflict identify the key and both logical sources, including the original locking scope through equal restatements. Return a nonzero exit with no partial result. Use `--json` for machine-readable errors. This local report still belongs to the creator. The future agent projection will be smaller.
+
+Example series default and shot uses, shown together for comparison. Store the default in the series and both uses on each shot. The placement order is a preference. Geometry belongs to [04](https://github.com/akshanshbhatt/folio/pull/4).
 
 ```json
 {
   "defaults": [
+    {"key":"look.id","value":"technical-drawing","roles":["designer"],"source":"Workshop drawing guide"},
+    {"key":"label.face","value":"drawing-face","roles":["designer"],"source":"Workshop type guide"},
     {
       "key": "callout.order",
       "value": ["right", "left", "above"],
@@ -111,11 +119,11 @@ Example series default and shot uses, shown together for comparison. Store the d
 ```
 
 1. Read decisions in channel → series → season → episode → scene → shot order. Missing values inherit. Preserve explicit false, zero and null where the key allows them. Keep source, revision, history and lock state. Reject conflicting locks or competing values for one role at one scope.
-2. Treat the existing channel theme as the fallback for supported native keys. Translate Studio's explicit `visuals.config.theme` colors into episode decisions for bound renders. Collapse identical same-scope values and flag conflicts for the editor. Keep narrower decisions and inherited locks effective. Resolve per shot before drawing. A renderer limited to a single theme must report incompatible shot choices.
-3. Validate registered key types. For the pilot, `look.id` is a slug. Both `label.ink` and `theme.accent` use six-digit hex colors. The designer’s `label.face` value names the ID of a font asset selected for that shot. The `callout.order` value is a nonempty ordered subset of the three distinct positions. Preserve other series decisions. Only declared keys enter a tool's configuration.
-4. Resolve every selected use to an exact variant, revision and representation. A variant describes a state. A revision changes the design. A representation supplies a usable format. Verify role permissions and declared controls. Record actual `bytes` and `sha256` for each file and dependency. Resolve a default revision once for the selection and display its exact ID.
+2. Import only the latest Visual ideas revision’s explicit `outputs.config.theme` at episode scope. Support Studio’s six keys `paper`, `ink`, `accent`, `second`, `muted` and `line` as `theme.*` six-digit hex colors. Preserve the Visual ideas revision. Coalesce identical Studio and series episode values for this role alone, retaining both sources and locks. Reject differing values. Two native series declarations for the same role and key at one scope remain invalid even when equal. A narrower override can change an unlocked value. The render-time channel or packaged cut is unknown here. Defer native brand fallback and per-shot renderer compatibility to [05](https://github.com/akshanshbhatt/folio/pull/5).
+3. Validate registered keys throughout the visible history. `look.id` is a slug. `label.ink` is a six-digit hex color. `label.face` names exactly one selected font use, initially a `ttf` representation of a `.ttf` file. File stamps establish byte identity. They do not prove glyph coverage, licensing or adapter support. `callout.order` is a nonempty ordered subset of right, left and above without duplicates. Other series decisions remain in the series and stay outside the inspection.
+4. Resolve each designer use to one variant, revision and representation. A variant describes a state. A revision changes the design. A representation supplies a format. Verify role permissions and declared controls. Record actual `bytes` and `sha256` for each selected file and dependency. Resolve a default revision once per inspection and display its exact ID. Retain the order of visible uses and dependencies. A hidden use must not renumber visible rows or alter the digest.
 
-### Pin once and reuse
+### Pin once and reuse in a later slice
 
 ```mermaid
 sequenceDiagram
@@ -130,9 +138,11 @@ sequenceDiagram
 
 The editor accepts the selection they saw. A concurrent file change requires another inspection.
 
-Compute `identityDigest` with [Folio's digest helper](../../src/common.mjs) over the record excluding the digest itself. Sort object keys recursively and preserve array order, including use indices. Include resolved fallback values and source revisions. Exclude absolute paths, wall clocks and unrelated library records. Keep per-file stamps separate from this structured digest.
+Compute `identityDigest` with [Folio's digest helper](../../src/common.mjs) over the versioned selection excluding the digest itself. Sort object keys recursively and preserve array order. Include the selected identifiers, values, provenance scopes, source revisions, locks, controls and file stamps. Exclude filesystem locations, free-form notes, wall clocks and unrelated library records. A file stamp describes bytes. The preview digest describes the reviewed choices. Neither is a render cache key or an access token.
 
-Under the host lock, compare the expected digest, snapshot permitted files with `snapshotSeriesFiles`, recheck source and copy stamps, then publish the complete selection atomically. Store it with the local revision. A failed copy leaves the prior selection usable. Specification 05 should feed the same selection to the assignment and render, include its digest in the relevant input signatures and keep a human-readable explanation available. A library change can offer a new selection. Reopening an accepted cut uses its saved one.
+Before saving, define the [compound publication protocol](08-project-storage.md#acceptance-and-failure-review) and recovery tests for 08-G. Acquire the Studio lock before the series lock with bounded waiting. Check owner authority, expected base and preview digest again. Prepare permitted files using `snapshotSeriesFiles`, recheck source and copy stamps, then publish a complete selection with the local revision through one commit point. A failed copy leaves the prior selection usable. Reconcile an uncertain reply before retrying. Keep slow rendering and provider calls outside the lock.
+
+Specification 05 should feed the accepted selection to assignments and renders. Record the actual effective picture inputs and their separate digest. A current library preview may differ from both. Opening an accepted cut uses its saved selection. No live library change invalidates an old cut by itself.
 
 Provide agents with allowed values and logical asset IDs only. Keep native files, local paths and provenance notes on the host. Preserve the [edition policy](../series/library-format.md#pin-a-delivery) for editable source files and dependencies. A role's access grant and a redistribution grant are separate. Missing permissions exclude source bytes from export. Missing files during a rebuild require relinking by verified digest.
 
@@ -142,9 +152,9 @@ Proposed tests in `tests/studio-identity.test.mjs` should use isolated directori
 
 | ID | Fixture or operation | Required result |
 | --- | --- | --- |
-| 02-A | Open a legacy project and a partially mapped one | Unbound behavior and existing signatures stay unchanged. |
-| 02-B | Select both Workshop shots as designer | Same v2 file stamp and order, distinct episode records. |
-| 02-C | Change a locked accent or supply two episode colors | Explain both sources and preserve existing settings. |
+| 02-A | Open a legacy project and a partially mapped one | Return null without creating files. Preserve Studio settings, assignment and render signatures on both mapped and unmapped inspection. |
+| 02-B | Select both Workshop shots as designer | Same marker v2 and font v1 stamps and order, distinct episodes and digests. Deny invalid values and omit unrelated content. |
+| 02-C | Change a locked accent or supply two episode colors | Identify both sources without disclosure or mutation. Equal imported colors preserve locks. An unlocked shot override wins. |
 | 02-D | Remove a required control or deny a font dependency | Reject selection before a job starts. |
 | 02-E | Move the entire project, reorder JSON keys, then change a texture | First two digests stay stable. The texture change affects its consumers. |
 | 02-F | Escape the root or swap bytes during acceptance | No selection published and no outside bytes copied. |
@@ -152,5 +162,7 @@ Proposed tests in `tests/studio-identity.test.mjs` should use isolated directori
 | 02-H | Inspect agent payload and exported sources | No private paths, disallowed dependencies or teaching examples. |
 
 **Slice 1** documents binding and inspection, then delivers A–C with a read-only resolver. **Slice 2** documents relinking and failure recovery, then delivers D–F. **Slice 3** documents selective adoption and delivery, then delivers G–H alongside specifications 04 and 05. Run the existing series, Studio render and workflow tests plus the full suite before widening availability.
+
+**Recovery and limits.** On a missing file, broken mapping or denied control, the owner should check the registered IDs, grants and bytes, then inspect again. On a lock conflict, compare the two scopes and revise the editable source. Never silently choose another font, drop a required dependency or weaken a lock. Treat a missing or changing source during acceptance as a failed attempt. Preserve the prior selection and inspect staging before cleanup. The storage maintainer owns interruption tests before any writer ships. The handoff maintainer must verify recipient and redistribution limits before exporting.
 
 Enable the pilot only for explicitly bound videos. Unbinding stops future selection and preserves historical records. Keep old projects readable without a rewrite. Before extending the pilot, decide how separate Studio projects should share a trusted library outside either root and how long to retain large local snapshots. Measure repeated assets and relink frequency first.
