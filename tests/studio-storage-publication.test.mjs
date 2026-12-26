@@ -7,6 +7,28 @@ import {revision} from '../src/studio.mjs';
 import {studioOperation} from '../src/studio-operations.mjs';
 import {workshop} from './fixtures/storage.mjs';
 
+test('08-C · a failed temporary unlink leaves a committed draft safe to replay', async t => {
+  const {root, folder, apply} = await workshop(t);
+  const unlink = fs.unlinkSync;
+  let orphan;
+  const mock = t.mock.method(fs, 'unlinkSync', file => {
+    if (file.startsWith(join(folder,'v2.json.')) && file.endsWith('.tmp')) {
+      orphan = file;
+      throw Object.assign(Error('Simulated cleanup failure'), {code:'EIO'});
+    }
+    return unlink(file);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+  await assert.rejects(studioOperation(root,apply), {code:'UNKNOWN_RESULT'});
+  const saved = fs.readFileSync(join(folder,'v2.json'));
+  assert.deepEqual(fs.readFileSync(orphan),saved);
+  assert.deepEqual(await studioOperation(root,apply), {version:1,target:'script',revision:2,replayed:true});
+  assert.deepEqual(fs.readFileSync(join(folder,'v2.json')),saved);
+  assert.deepEqual(fs.readFileSync(orphan),saved);
+  assert.equal(fs.existsSync(join(folder,'v3.json')),false);
+});
+
 for (const linked of [true, false]) {
   test(`08-C · cleanup preserves a replacement temporary file after a ${linked ? 'successful' : 'denied'} link`, async t => {
     const {root, folder, apply, config} = await workshop(t);

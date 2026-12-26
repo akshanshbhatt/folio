@@ -70,6 +70,7 @@ for (const [name,damage] of [
   ['parent', row => row.parent = 99],
   ['draft status', row => row.status = 'ready'],
   ['restore marker', row => row.restoredFrom = 1],
+  ['inherited agent', row => row.agent = 'Different editor'],
   ['Story pins', row => row.inputs.extra = 1],
   ['operation', row => row.operation = null],
   ['operation ID', row => row.operation.operationId = 'PRIVATE'],
@@ -141,6 +142,32 @@ test('08-D/E · a damaged later edit prevents replay until the owner restores th
   assert.deepEqual(revision(root,'gears','script',3).outputs.config,config);
   assert.equal(treeHash(root),before);
 });
+
+test('08-E · an invalid saved agent stops read, preview and save before publication', async t => {
+  const {root,folder,read,preview,apply} = await workshop(t);
+  const file = join(folder,'v1.json');
+  write(file,{...json(file),agent:['PRIVATE']});
+  await refuse(root,read,preview,apply);
+});
+
+for (const [name,patch] of [
+  ['missing source',{restoredFrom:99}], ['self reference',{restoredFrom:4}],
+  ['changed status',{status:'ready'}], ['changed agent',{agent:'PRIVATE'}],
+  ['changed Story',{inputs:{story:2}}], ['changed outputs',{outputs:{text:'PRIVATE'}}],
+]) {
+  test('08-D/E · refuse replay and new edits after a damaged restore ('+name+')', async t => {
+    const project = await workshop(t);
+    const {root,folder,apply,read,save} = project;
+    await studioOperation(root,apply);
+    await save('script',2,'Later edit.');
+    await changeStudio(root,{action:'save',video:'gears',target:'script',base:3,restore:1});
+    assert.equal((await studioOperation(root,apply)).replayed,true);
+    const next = await nextPlan(project);
+    const file = join(folder,'v4.json');
+    write(file,{...json(file),...patch});
+    await refuse(root,apply,next,read);
+  });
+}
 
 test('08-D · revoke access inside the lock before a successful receipt can be disclosed', async t => {
   const {root,folder,apply} = await workshop(t);

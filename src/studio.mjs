@@ -191,7 +191,7 @@ function readRevision(folder, version, {guardScript = false, checkPins = guardSc
     need(plain(inputs) && Object.values(inputs).every(n => Number.isSafeInteger(n) && n >= 0) &&
       relatedTargets(target, 'input', () => []).every(key => Object.hasOwn(inputs, key)), 'Check the saved input versions.');
   }
-  if (guardScript) checkScriptRecord(data);
+  if (guardScript) checkScriptRecord(folder,data);
   return data;
 }
 export function revision(root, videoId, target, version) {
@@ -381,11 +381,13 @@ function scriptHost(folder, videoId, writing = false) {
   return {root, dir, project, video, binding:scriptBinding(dir)};
 }
 
-function checkScriptRecord(entry) {
-  const {version, parent, inputs, outputs, status} = entry;
+function checkScriptRecord(folder, entry) {
+  const {version, parent, inputs, outputs, status, agent, restoredFrom} = entry;
   // readRevision already checked the target, version and required Story pin.
   if (parent !== (version === 1 ? null : version - 1) || Object.keys(inputs).length !== 1 ||
-      !statuses.includes(status)) throw new OperationError('UNAVAILABLE','history');
+      !statuses.includes(status) || text(agent,'agent',150,true).trim() !== agent) {
+    throw new OperationError('UNAVAILABLE','history');
+  }
   // outputFor projects a normal save onto the supported fields. A text-only
   // edit must never silently discard another output in that projection.
   if (!plain(outputs) || !isDeepStrictEqual(outputs,outputFor(outputs,'script'))) {
@@ -396,6 +398,16 @@ function checkScriptRecord(entry) {
       throw new OperationError('UNAVAILABLE','history');
     }
     checkSavedOperation(entry.operation,outputs.text);
+  } else if (Object.hasOwn(entry,'restoredFrom')) {
+    if (status !== 'draft' || !Number.isSafeInteger(restoredFrom) || restoredFrom < 1 || restoredFrom >= version) {
+      throw new OperationError('UNAVAILABLE','history');
+    }
+    // Restores can legitimately move Story backwards. Compare only the
+    // direct source here. The locked scan checks each earlier record in turn.
+    const source = readRevision(folder,restoredFrom,{checkPins:true});
+    if (agent !== source.agent || !isDeepStrictEqual(inputs,source.inputs) || !isDeepStrictEqual(outputs,source.outputs)) {
+      throw new OperationError('UNAVAILABLE','history');
+    }
   }
 }
 
@@ -420,7 +432,8 @@ function previousOperation(dir, operation, plan) {
     const prior = entry.operation;
     if (prior) {
       const key = prior.actorId + ':' + prior.operationId;
-      if (seen.has(key) || entry.inputs.story < previous.inputs.story || previous.outputs.text === entry.outputs.text ||
+      if (seen.has(key) || entry.agent !== previous.agent || entry.inputs.story < previous.inputs.story ||
+          previous.outputs.text === entry.outputs.text ||
           !isDeepStrictEqual(previous.outputs.config,entry.outputs.config)) {
         throw new OperationError('UNAVAILABLE','history');
       }

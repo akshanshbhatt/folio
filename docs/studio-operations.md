@@ -86,6 +86,8 @@ Expect `"revision":2,"replayed":true` in the receipt. The read still shows base 
 
 Keep Script numbers as Folio wrote them. Fractional settings like `0.5` are supported. A hand-edited value like `1e-999` can round to zero. Guarded edits refuse alternative spellings, even `0.50`, to avoid copying a rounded value into another revision. A guarded draft must preserve its predecessor’s configuration and cannot move to an earlier Story. An ordinary restore can still recover the earlier pins.
 
+For example, restoring v1 on top of v3 creates a v4 draft with v1’s text, configuration, agent and Story version. Retrying the v2 plan still returns v2. If the restore points to a missing revision or its contents disagree with v1, stop on `UNAVAILABLE`. A missing or invalid saved agent also needs inspection before another edit.
+
 Keep the plan, approval and draft private. Ask the owner to compare the entire Script history with a trusted backup before continuing. Never renumber files, strip receipts or delete a lock to make a retry work. A stopped writer may leave a temporary file or lock claim. Only a published revision counts. Cleanup leaves a replacement at the temporary name alone. Direct edits can erase evidence, including the last revision. If you suspect loss, stop even if the remaining history looks complete.
 
 ## Check a lost reply across runtimes
