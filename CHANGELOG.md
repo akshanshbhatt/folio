@@ -6,6 +6,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Studio and review
 
+- [Check one video for review work](docs/studio.md#check-one-video-for-review-work) without opening other projects’ review folders. Studio context reads and worker polls do this automatically. Use `--project` to limit inbox and watch commands to one video.
 - [Check sustained 4K60 playback](docs/playback-performance.md#check-sustained-playback) with one ten-minute run. See which minutes lost frames and whether paused seeks reached the intended pictures.
 - [Review long cuts](docs/playback-performance.md) with less work on each frame. Review Desk indexes ordered scenes and cues and builds transcript rows on first open. An optional local tool checks 4K playback and proxy seeking.
 - [Seek in new 4K masters](docs/studio.md#seek-in-a-4k-master) with at most half a second between keyframes. Closer keyframes can make files larger. Existing cuts stay unchanged.

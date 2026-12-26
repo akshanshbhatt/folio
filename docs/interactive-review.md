@@ -104,10 +104,13 @@ Pins and other marks appear only when paused on their frame. The timestamp above
 The editor needs access to the source project. Choose **Copy resume prompt** to share its review package path, or let an editor run a watcher from a second terminal. These examples use the **my-film** MP4. For the bundled proof, use `--project wheel-proof`.
 
 ```sh
-node src/cli.mjs review watch --project my-film
+node src/cli.mjs review watch \
+  --project my-film
 ```
 
-The watcher reports the next submitted round as JSON and exits. Use `node src/cli.mjs review inbox` to list pending work. **Agent listening** in the standalone desk or **Listener active** in Studio can indicate a watcher. In Studio, [Stage agents](agent-handoff.md) can route new submissions to Codex or Antigravity. The [optional Studio worker](studio.md#review-worker-contract) can instead run a trusted custom editor.
+The watcher reports the next submitted round as JSON and exits. For a one-time check, run `node src/cli.mjs review inbox --project my-film`. Both commands read the shared registry and skip other projects’ review folders. Omit `--project` to include every project. For a Studio video, [use its Studio registry](studio.md#check-one-video-for-review-work).
+
+**Agent listening** in the standalone desk or **Listener active** in Studio can indicate a watcher. In Studio, [Stage agents](agent-handoff.md) can route new submissions to Codex or Antigravity. The [optional Studio worker](studio.md#review-worker-contract) can instead run a trusted custom editor.
 
 For example, an editor can start the round, rebuild the cut, then register the result and reply to each note.
 

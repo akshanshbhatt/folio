@@ -512,7 +512,7 @@ export function studioContext(folder, videoId, target, agent) {
   const previous = items[target]?.current;
   const store = lstatSync(storeDir, {throwIfNoEntry:false}) ? new ReviewStore(storeDir) : null;
   let review = null, sceneRenderers = {};
-  if (store?.listProjects().some(p => p.project_id === video.id)) {
+  if (store?.listProjects(video.id).length) {
     const state = store.getState(video.id);
     need(state.project_root_abs === dir, 'Review project belongs to another folder.');
     review = {active: state.project.active_version, versions: state.project.versions, bundled:localBundle(dir,state.manifest),

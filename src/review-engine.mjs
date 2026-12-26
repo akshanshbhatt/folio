@@ -886,23 +886,29 @@ export class ReviewStore {
     return this.registerVersion(nativeCut(bundleDir, options));
   }
 
-  listProjects() {
-    const reg = this._loadRegistry();
+  #projectRows(projectId, includeRounds) {
+    const projects = this._loadRegistry().projects || {};
+    // Select before checking access or opening files in any project folder.
+    if (projectId !== null && (typeof projectId !== 'string' || !Object.hasOwn(projects, projectId))) return [];
+    const ids = projectId === null ? Object.keys(projects) : [projectId];
     const items = [];
-    for (const [pid, entry] of Object.entries(reg.projects || {})) {
+    for (const pid of ids) {
+      const entry = projects[pid];
       if (this.allowProject && !this.allowProject(pid,entry.project_root)) continue;
       const projPath = join(entry.project_root, 'review', 'project.json');
       if (!exists(projPath)) continue;
       try {
         const proj = json(projPath);
         const inbox = this._readInbox(join(entry.project_root, 'review'));
+        const rounds = Array.isArray(inbox.pending_rounds) ? inbox.pending_rounds : [];
         items.push({
           project_id: pid,
           title: proj.title || entry.title || pid,
           project_root: entry.project_root,
           latest_version: proj.active_version,
           version_count: (proj.versions || []).filter(v => !v.stream_for).length,
-          pending_rounds: (inbox.pending_rounds || []).length,
+          pending_rounds: rounds.length,
+          ...(includeRounds && {rounds}),
           updated_at: proj.updated_at || entry.updated_at,
         });
       } catch {
@@ -912,12 +918,13 @@ export class ReviewStore {
     return items.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
   }
 
+  listProjects(projectId = null) {
+    return this.#projectRows(projectId, false);
+  }
+
   pendingReviews(projectId = null) {
-    return this.listProjects().flatMap(proj => {
-      if (!proj.pending_rounds || (projectId && proj.project_id !== projectId)) return [];
-      const inbox = this._readInbox(join(proj.project_root, 'review'));
-      return inbox.pending_rounds.map(r => ({project_id: proj.project_id, title: proj.title, ...r}));
-    });
+    return this.#projectRows(projectId, true).flatMap(({project_id, title, rounds}) =>
+      rounds.map(round => ({...round, project_id, title})));
   }
 
   // ------------------------------------------------------------------
