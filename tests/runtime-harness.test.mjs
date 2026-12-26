@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ROOT} from '../src/common.mjs';
@@ -23,7 +23,9 @@ function setup(t, {copy=false}={}) {
     // Break one control in a disposable copy. Keep the actual pilot cases.
     cpSync(join(ROOT,'tools/check-runtime.mjs'),join(cwd,'tools/check-runtime.mjs'));
     cpSync(join(ROOT,'tests/fixtures'),join(cwd,'tests/fixtures'),{recursive:true});
-    symlinkSync(join(ROOT,'src'),join(cwd,'src'));
+    for (const name of ['src','node_modules','assets','adapters','tools/kokoro_voice.py']) {
+      symlinkSync(join(ROOT,name),join(cwd,name));
+    }
     for (const file of readdirSync(join(ROOT,'tests')).filter(name=>name.endsWith('.test.mjs'))) {
       symlinkSync(join(ROOT,'tests',file),join(cwd,'tests',file));
     }
@@ -32,7 +34,8 @@ function setup(t, {copy=false}={}) {
   const env = {PATH:process.env.PATH, HOME:cwd, TMPDIR:cwd, FOLIO_RUNTIME_CANARY:'PRIVATE',
     BUN_OPTIONS:'--preload '+preload};
   const run = (...args) => spawnSync(process.execPath,[join(root,'tools/check-runtime.mjs'),...args],
-    {cwd,env,encoding:'utf8',timeout:90000,killSignal:'SIGKILL'});
+    {cwd,env,encoding:'utf8',timeout:args[0]==='--workers'?360000:90000,
+      killSignal:args[0]==='--workers'?'SIGTERM':'SIGKILL'});
   function rejected(result, reason) {
     assert.equal(result.status,1);
     assert.equal(result.stdout,'');
@@ -73,7 +76,63 @@ test('10-A · no fallback on unselected or substituted executables', t=>{
   rejected(run('--bun',process.execPath),/runtime identity/i);
   rejected(run('--agents','bun'),/Usage/);
   rejected(run('--agents',process.execPath),/runtime identity/i);
+  rejected(run('--workers','bun'),/Usage/);
+  rejected(run('--workers',process.execPath),/runtime identity/i);
   clean();
+});
+
+test('10-E/F · run the production job checks under both selected engines', bunOnly,t=>{
+  const {run,clean}=setup(t);
+  const result=run('--workers',process.env.FOLIO_BUN_BIN);
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(result.stderr,'');
+  const report=JSON.parse(result.stdout);
+  assert.equal(report.node,process.versions.node);
+  assert.match(report.bun,/^\d+\.\d+\.\d+$/);
+  assert.deepEqual(report.roles,['host','dispatcher','worker','visual']);
+  assert.ok(report.tests['studio-jobs'] >= 17);
+  assert.equal(report.tests['studio-interruption'],8);
+  assert.ok(report.tests['studio-queue-recovery'] >= 10);
+  assert.ok(report.tests['render-pipes'] >= 9);
+  assert.ok(report.tests['studio-worker-timeout'] >= 4);
+  assert.ok(report.tests['scene-renderer-timeout'] >= 6);
+  assert.deepEqual(report.starts['studio-interruption'],{admissions:10,dispatchers:10,workers:10});
+  assert.ok(report.starts['studio-jobs'].workers >= 44);
+  assert.equal(report.registryRequests,0);
+  clean();
+});
+
+test('10-E · a skip or missing worker invalidates both reports even with enough case names', bunOnly,t=>{
+  const {cwd,run,rejected,clean}=setup(t,{copy:true});
+  const file=join(cwd,'tests/studio-jobs.test.mjs');
+  unlinkSync(file);
+  const passing = `import test from 'node:test';
+    test('across a pause and server restart',()=>{});
+    test('reject stale queued inputs',()=>{});
+    test('full project queue',()=>{});
+    test('a copy of the project',()=>{});
+    test('stale start',()=>{});
+    test('unresolved delivery folder',()=>{});
+    for (let i=0;i<20;i++) test('PRIVATE '+i,()=>{});`;
+  writeFileSync(file,passing+"test.skip('PRIVATE',()=>{});");
+  rejected(run('--workers',process.env.FOLIO_BUN_BIN),/studio-jobs\.\n$/);
+  writeFileSync(file,passing);
+  rejected(run('--workers',process.env.FOLIO_BUN_BIN),/studio-jobs identity/);
+  clean();
+});
+
+test('10-E · a launcher that leaves an unconnected child must lose its entire test group',t=>{
+  const {cwd,run,rejected}=setup(t);
+  const tool=join(cwd,'leak');
+  const marker=tool+'.child';
+  writeFileSync(tool,`#!/bin/sh
+sleep 30 </dev/null >/dev/null 2>&1 &
+echo "$!" > "$0.child"
+`,{mode:0o700});
+  rejected(run('--workers',tool),/runtime identity/);
+  const pid=Number(readFileSync(marker));
+  assert.ok(Number.isSafeInteger(pid) && pid>0);
+  assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
 });
 
 test('10-B/C/D · one reviewed Script can cross runtimes and recover after interruption', bunOnly, t=>{

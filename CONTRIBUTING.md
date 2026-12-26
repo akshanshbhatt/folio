@@ -79,7 +79,22 @@ Each command prints one JSON report. Check the expected engine and version, all 
 
 On a nonzero exit or missing report, discard the run. Inspect the named check, restore the trusted toolchain and repeat with fresh fixtures. A cleanup error can leave a `folio-runtime-*` directory in temporary storage. Verify ownership before removing anything. Never retry a production job for this check.
 
-After both pilots pass, [check a lost Script reply across runtimes](docs/studio-operations.md#check-a-lost-reply-across-runtimes). Set `FOLIO_BUN_BIN` to the absolute Bun executable path to include the comparison and Bun controls in [the harness tests](tests/runtime-harness.test.mjs). Without it, the Node suite skips those cases. Performance, production job recovery and migration still need separate evidence.
+After both pilots pass, [check a lost Script reply across runtimes](docs/studio-operations.md#check-a-lost-reply-across-runtimes). Set `FOLIO_BUN_BIN` to the absolute Bun executable path to include the comparisons and Bun controls in [the harness tests](tests/runtime-harness.test.mjs). Without it, the Node suite skips those cases.
+
+### Check interrupted Studio jobs
+
+Run the same offline queue and render checks under Node and Bun. The command needs the [local proof tools](#run-a-local-proof) and creates fresh disposable projects with synthetic recordings.
+
+~~~sh
+node tools/check-runtime.mjs --workers \
+  "$(command -v bun)"
+~~~
+
+For example, the [interruption tests](tests/studio-interruption.test.mjs) stop a dispatcher after publication. Reopening must show one output. A missing completion record must block retry. Inspect the cut or delivery before deciding what to do next. The [queue tests](tests/studio-jobs.test.mjs) also close Studio during a pause request and follow that same job after reopening.
+
+Check both runtime versions, all four roles (host, dispatcher, worker and visual adapter) and `registryRequests: 0`. The report gives matching counts per engine under `tests` and `starts`. Expect eight interruption cases with ten worker starts, including two retries after confirmed failures before the final save. A missing role, differing case or start count, failure, skip or timeout invalidates the pair. Inspect the named stage on a disposable fixture before rerunning.
+
+The driver instruments private source copies. In the Studio job checks it keeps dispatchers and FFmpeg in the test process group for cleanup. The [pipe](tests/render-pipes.test.mjs) and [adapter](tests/scene-renderer-timeout.test.mjs) tests exercise separate groups with short-lived stand-ins. The fake FFmpeg scripts use Node on both engines. Run the ordinary Node suite too, which retains production detachment. Speed, migration and third-party renderer compatibility need separate evidence.
 
 ## Share a reproducible change
 

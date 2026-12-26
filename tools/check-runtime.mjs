@@ -8,6 +8,7 @@ import {existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from 'node
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {delimiter, isAbsolute, join} from 'node:path';
+import {setTimeout as wait} from 'node:timers/promises';
 import {watchStudioFolders} from '../src/studio-cuts.mjs';
 
 const root = join(import.meta.dirname,'..');
@@ -17,9 +18,10 @@ const pilot = ['studio-operation-races','studio-operations','studio-traversal-sc
 const [flag,bin,...extra] = process.argv.slice(2);
 const bun = flag === '--bun';
 const agents = flag === '--agents';
+const workers = flag === '--workers';
 if (process.versions.bun || process.platform === 'win32' || extra.length ||
-    !(bun || agents ? bin && isAbsolute(bin) : flag === '--node' && bin === undefined)) {
-  console.error('Usage on POSIX: node tools/check-runtime.mjs --node | --bun /path/to/bun | --agents /path/to/bun');
+    !(bun || agents || workers ? bin && isAbsolute(bin) : flag === '--node' && bin === undefined)) {
+  console.error('Usage on POSIX: node tools/check-runtime.mjs --node | --bun /path/to/bun | --agents /path/to/bun | --workers /path/to/bun');
   process.exit(1);
 }
 
@@ -52,6 +54,16 @@ async function launch(executable, args, cwd, env, {timeout=15000,discard=false,o
   try {
     onStart?.(child);
     const [status] = await once(child,'close');
+    // A closed test runner can leave a dispatcher parked with no open pipes.
+    // Allow normal shutdown, then invalidate the run and stop the entire group.
+    if (workers) {
+      for (let i = 0; i <= 100; i++) {
+        try { process.kill(-pid,0); }
+        catch (error) { if (error.code === 'ESRCH') break; throw error; }
+        if (i === 50) stop();
+        await wait(20);
+      }
+    }
     assert.ok(!stopped && status !== null);
     // Replacement characters could hide a difference in the wire bytes.
     const utf8 = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
@@ -87,6 +99,10 @@ async function check(cwd, owned, registry) {
   if (agents) {
     const {checkOperations} = await import('../tests/fixtures/runtime-operations.mjs');
     return checkOperations(cwd,{node:runner('node'),bun:runner('bun')},name => { stage = name; });
+  }
+  if (workers) {
+    const {checkWorkers} = await import('../tests/fixtures/runtime-workers.mjs');
+    return checkWorkers(cwd,[runner('node'),runner('bun')],name => { stage = name; });
   }
   return checkPilot(runner(bun ? 'bun' : 'node'));
 }
