@@ -63,7 +63,7 @@ export async function seekFrame({frame,fps,width,height,path}, env=globalThis) {
   }
 }
 
-export async function playWindow({fps,width,height,path,frame,seconds}, env=globalThis) {
+export async function playWindow({fps,width,height,path,frame,seconds,checkpointSeconds}, env=globalThis) {
   const {document,performance,setTimeout,clearTimeout,setInterval,clearInterval}=env;
   const video=document.querySelector('video'), source=video?.currentSrc;
   const valid=()=>!document.hidden && video.currentSrc===source && !video.error && !video.seeking &&
@@ -87,6 +87,7 @@ export async function playWindow({fps,width,height,path,frame,seconds}, env=glob
     }
     const first=video.currentTime, before=counters();
     if (!(Math.abs(first-frame/fps)<=0.0005)) throw Error();
+    const checkpoints=[];
     const start=performance.now();
     return await new Promise((resolve,reject)=>{
       const stop=()=>reject();
@@ -110,6 +111,16 @@ export async function playWindow({fps,width,height,path,frame,seconds}, env=glob
             return stop();
           }
           previous=after;
+          if (checkpointSeconds) {
+            const next=(checkpoints.length+1)*checkpointSeconds;
+            if (next<seconds && elapsed>=next) {
+              checkpoints.push({seconds:elapsed,wallMs:now-start,
+                total:after.total-before.total,dropped:after.dropped-before.dropped});
+              // Never block playback on optional host measurements.
+              env.sampleRenderer();
+            }
+            if (!video.ended) return;
+          }
           if (!video.ended && elapsed<seconds) return;
           // A full pass can end at EOF a fraction of a frame before
           // the deadline due to the small offset inside a seek target.
@@ -122,7 +133,9 @@ export async function playWindow({fps,width,height,path,frame,seconds}, env=glob
             reason='Playback counters incomplete';
             return stop();
           }
-          resolve({total,dropped,seconds:elapsed,wallMs:now-start});
+          const result={total,dropped,seconds:elapsed,wallMs:now-start};
+          if (checkpointSeconds) Object.assign(result,{ended:video.ended,checkpoints});
+          resolve(result);
         } catch { stop(); }
       }
       video.addEventListener('ended',check,options);

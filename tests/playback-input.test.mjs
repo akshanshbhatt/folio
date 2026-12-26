@@ -23,6 +23,13 @@ test('07-F · playback inputs reject invalid trials and never adopt files',async
   assert.deepEqual(readdirSync(dir),['original.mp4']);
 });
 
+test('07-F · sustained fixture skips the proxy and its staging store',async t=>{
+  const dir=workspace(t);
+  const cuts=await makePlaybackInput(dir,60,4,{includeProxy:false});
+  assert.deepEqual(cuts.map(c=>c.quality),['original']);
+  assert.deepEqual(readdirSync(join(dir,'cycle')),['chart.mp4']);
+});
+
 test('07-F · a second GOP carries the same readable frame counter on original and proxy',async t=>{
   const dir = workspace(t);
   const cuts = await makePlaybackInput(dir,30,8);

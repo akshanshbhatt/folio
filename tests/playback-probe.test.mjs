@@ -115,6 +115,32 @@ test('07-F · count dropped frames once and accept a complete EOF sample',async(
   }
 });
 
+test('07-F · sustained checkpoints never pause or seek and require real EOF',async()=>{
+  const f=fake();
+  let starts=0, readings=0;
+  f.video.play=async()=>{starts++; f.video.paused=false;};
+  f.env.sampleRenderer=()=>{readings++;};
+  f.video.currentTime=0.0001;
+  const sample=playWindow({...spec,frame:0,seconds:600,checkpointSeconds:60},f.env);
+  for(let s=1;s<=599;s++) {
+    f.advance(1,60,s===420?15:0);
+    assert.equal(f.video.paused,false);
+  }
+  f.advance(0.9999,60,0);
+  assert.equal(readings,9);
+  assert.equal(starts,1);
+  assert.equal(f.video.currentTime,600);
+  Object.assign(f.video,{ended:true,paused:true});
+  f.video.dispatchEvent(new Event('ended'));
+  const result=await sample;
+  assert.equal(result.ended,true);
+  assert.equal(result.checkpoints.length,9);
+  assert.equal(result.checkpoints[5].dropped,0);
+  assert.equal(result.checkpoints[6].dropped,15);
+  assert.equal(result.total,36000);
+  f.clean();
+});
+
 test('07-F · a reset, bad counts, hidden page, source change, stall or early end invalidates playback',async()=>{
   for (const fault of ['reset','excess','missing','hidden','source','stall','early']) {
     const f=fake(), sample=playWindow(spec,f.env);
