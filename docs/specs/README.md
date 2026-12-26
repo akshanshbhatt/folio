@@ -46,6 +46,10 @@ The [Script pilot](https://github.com/akshanshbhatt/folio/pull/13) implements th
 
 The read-only portion of 09-A covers [listing videos, targets and revisions](../studio-traversal.md) and [reviewing shared consumers](../studio-consumer-review.md). See the [CLI checks](../../tests/studio-traversal.test.mjs), [permission checks](../../tests/studio-traversal-scope.test.mjs) and [review limits](../../tests/studio-consumer-review.test.mjs). Wider assignment reads and delegated approval remain proposals.
 
+## Runtime qualification
+
+[Proposal 10 · Qualify Bun as Folio’s primary runtime](10-bun-runtime.md) compares fresh agent commands, repeated reads and rendering. Start with the [lost Script reply](10-bun-runtime.md#recover-a-script-save-across-runtimes) to see what a switch must preserve. The supported setup still uses [Node and npm](../../README.md#local-setup).
+
 ## CLI startup
 
 The [CLI change](https://github.com/akshanshbhatt/folio/pull/15) implements 07-A from [the performance proposal](https://github.com/akshanshbhatt/folio/pull/10). Start with the [fresh Script read](../studio.md#read-a-script-from-a-fresh-process). The [startup tests](../../tests/studio-performance-cli.test.mjs) check what the command loads. The [recorded channel](../../tests/channel-brand.test.mjs) and [cut import](../../tests/studio-cuts.test.mjs) tests cover the media commands.
