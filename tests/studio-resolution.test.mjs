@@ -9,7 +9,7 @@ import {render, verifyMovie} from '../src/render.mjs';
 import {studioMasterSize} from '../src/render-size.mjs';
 import {wav} from '../src/speech.mjs';
 
-function fixture(t) {
+function fixture(t, seconds = 1) {
   const dir = mkdtempSync(join(tmpdir(), 'folio-resolution-'));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
   const channel = join(dir, 'channel'), recordings = join(dir, 'takes'), cache = join(dir, 'cache');
@@ -22,15 +22,17 @@ function fixture(t) {
   };
   write(join(channel, 'brand.json'), brand);
   write(join(channel, 'components/box.mjs'), 'export default c => {c.fillStyle="black"; c.fillRect(300,210,400,400)}');
-  const tone = Buffer.alloc(48000);
-  for (let i = 0; i < 24000; i++) tone.writeInt16LE(Math.round(4000 * Math.sin(2 * Math.PI * 440 * i / 24000)), 2*i);
+  const tone = Buffer.alloc(48000 * seconds);
+  for (let i = 0; i < 24000 * seconds; i++) tone.writeInt16LE(Math.round(4000 * Math.sin(2 * Math.PI * 440 * i / 24000)), 2*i);
   mkdirSync(join(recordings, episode.id), {recursive: true});
   writeFileSync(join(recordings, episode.id, 'box.wav'), wav(tone));
+  const phases = [];
   const build = (studio, extra = {}, profile = 'master') => render({
     e: {...episode, studio, ...extra}, channel, recordings, brand, cache, out: join(dir, 'out'), quiet: true, profile,
+    onProgress: ({phase}) => phases.push(phase),
   });
   const cacheCount = () => readdirSync(join(cache, 'shots')).filter(f => f.endsWith('.mp4')).length;
-  return {build, cacheCount};
+  return {build, cacheCount, phases};
 }
 
 function firstFrame(bundle) {
@@ -78,6 +80,40 @@ test('an unset Studio size preserves the native master and invalid dimensions st
   inspectBundle(master, {profile: 'master', width: 1440, height: 2560, fps: 60});
   await assert.rejects(build({schema: 1, width: 215, height: 384}), /Studio master dimensions/);
   assert.equal(cacheCount(), 1);
+});
+
+function keyframes(bundle) {
+  const packets = JSON.parse(run('ffprobe', ['-v','error','-select_streams','v:0',
+    '-show_entries','packet=pts,flags','-of','json',join(bundle,'film.mp4')])).packets;
+  return packets.sort((a,b)=>a.pts-b.pts).flatMap((packet,i)=>packet.flags.includes('K')?[i]:[]);
+}
+
+test('07-F · new UHD masters bound seek distance on both the direct and fitted paths', async t => {
+  const {build, cacheCount, phases} = fixture(t);
+  // Check both orientations and a landscape stage fitted to portrait.
+  for (const [width,height,format] of [[3840,2160,'long'],[2160,3840,'short'],[2160,3840,'long']]) {
+    const size = {schema:1,width,height};
+    const bundle = await build(size,{format});
+    inspectBundle(bundle,{profile:'master',width,height,fps:60,frames:60,fullDecode:true});
+    assert.deepEqual(keyframes(bundle),[0,30]);
+    const count = cacheCount();
+    assert.ok(phases.includes('drawing'));
+    phases.length = 0;
+    assert.equal(await build(size,{format}),bundle);
+    assert.ok(phases.includes('checking-cache'));
+    assert.ok(!phases.includes('drawing') && !phases.includes('assembling'));
+    assert.equal(cacheCount(),count);
+  }
+});
+
+test('07-F · smaller masters and review proofs keep their existing keyframe spacing', async t => {
+  // A one-second review proof ends just before a leaked -g 30 would be visible.
+  const {build} = fixture(t, 2);
+  const size = {schema:1,width:1920,height:1080};
+  assert.deepEqual(keyframes(await build(size,{format:'long'})),[0]);
+  const proof = await build({...size,width:3840,height:2160},{format:'long'},'review');
+  inspectBundle(proof,{profile:'review',fps:30,frames:60});
+  assert.deepEqual(keyframes(proof),[0]);
 });
 
 test('a square Studio master fits portrait and landscape without distorting the drawing', async t => {

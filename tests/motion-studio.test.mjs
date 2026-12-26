@@ -12,11 +12,13 @@ const json = file => JSON.parse(readFileSync(file,'utf8'));
 const save = (file,value) => writeFileSync(file,JSON.stringify(value,null,2));
 const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 
-function workspace(t) {
+function workspace(t, blocked = []) {
   const dir=realpathSync(mkdtempSync(join(tmpdir(),'folio motion studio ')));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const preload=blocked.length?['--import',fileURLToPath(new URL('fixtures/cli-import-guard.mjs',import.meta.url))]:[];
+  const env=blocked.length?{...process.env,FOLIO_TEST_BLOCK_IMPORTS:blocked.join(',')}:process.env;
   function invoke(args) {
-    const result=spawnSync(process.execPath,[cli,'motion',...args],{cwd:dir,encoding:'utf8',timeout:90_000});
+    const result=spawnSync(process.execPath,[...preload,cli,'motion',...args],{cwd:dir,env,encoding:'utf8',timeout:90_000});
     if(result.error) throw result.error;
     return result;
   }
@@ -34,6 +36,30 @@ function workspace(t) {
     },
   };
 }
+
+test('07-A · motion help, tools and guides work without the scene renderer', t=>{
+  const {ok,fails}=workspace(t,['./motion-scene.mjs','./motion-review.mjs','@napi-rs/canvas']);
+  assert.match(ok('--help'),/folio motion init/);
+  assert.match(ok('help-scene'),/folio motion check/);
+  assert.match(ok('render','--help'),/folio motion render/);
+  assert.match(ok('guide','scene'),/^# Native motion scenes/);
+  assert.ok(JSON.parse(ok('tools','--json')).tools.length>0);
+  fails(/Choose motion/,'guide','invalid');
+  fails(/folio motion check/,'render');
+});
+
+test('07-A · a missing scene renderer stops motion before project creation or a writer call', t=>{
+  const {dir,ok}=workspace(t);
+  ok('init','dial');
+  const config=join(dir,'writer.json');
+  save(config,{command:[process.execPath,'-e',"require('node:fs').writeFileSync('called','yes')"]});
+  const {fails}=workspace(t,['@napi-rs/canvas']);
+  fails(/Unexpected CLI import: @napi-rs\/canvas/,'init',join(dir,'new-dial'));
+  assert.equal(existsSync(join(dir,'new-dial')),false);
+  fails(/Unexpected CLI import: @napi-rs\/canvas/,'direct',join(dir,'dial'),'--writer',config);
+  assert.equal(existsSync(join(dir,'called')),false);
+  assert.equal(existsSync(join(dir,'dial','candidate.json')),false);
+});
 
 test('motion director sends a scoped brief to a local process and validates manual proposals', t=>{
   const {dir,ok,fails}=workspace(t), project=join(dir,'dial');

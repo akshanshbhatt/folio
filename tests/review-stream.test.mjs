@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {ff, probe, ROOT, run} from '../src/common.mjs';
+import {ff, probe, run} from '../src/common.mjs';
+import {cliEntry} from './fixtures/runtime-identity.mjs';
 import {ReviewStore} from '../src/review-engine.mjs';
 import {prepareStream} from '../src/review-stream.mjs';
 
@@ -24,7 +25,7 @@ test('stream keeps the active cut, drafts and original frame grid across registr
   const draft = {scope:'frame',version:'v1',t:1.5,text:'Check the wheel.'};
   await store.upsertComment('demo',draft);
   const before = store.getState('demo');
-  const result = JSON.parse(run(process.execPath,[join(ROOT,'src/cli.mjs'),'review','stream',
+  const result = JSON.parse(run(process.execPath,[...cliEntry,'review','stream',
     '--project','demo','--store',store.storeDir,'--version','v1']));
   const file = store.resolveMediaPath('demo',result.video_rel);
   const bytes = readFileSync(file);
