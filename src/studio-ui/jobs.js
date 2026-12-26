@@ -9,7 +9,7 @@ const levels = {high:'High', normal:'Normal', low:'Low'};
 const priorities = Object.entries(levels).map(([level,name]) =>
   `<option value="${level}"${level === 'normal' ? ' selected' : ''}>${name}</option>`).join('');
 const labels = {queued:'Queued', running:'Running', pausing:'Pausing', paused:'Paused', cancelling:'Cancelling',
-  cancelled:'Cancelled', succeeded:'Completed', failed:'Failed'};
+  cancelled:'Cancelled', succeeded:'Completed', failed:'Failed', unknown:'Outcome unknown'};
 const title = job => (job.kind === 'deliver' ? 'Delivery' + (job.suffix ? ' · ' + job.suffix : '')
   : job.profile === 'master' ? 'Master render' : 'Review render') + ' ' + job.version;
 const stateLabel = job => job.finalizing && live(job) ? 'Finalizing' : labels[job.status];
@@ -278,9 +278,12 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
     }
     if (!start) return;
     priority.disabled = pending || historical;
-    const duplicate = queue.some(job => job.video === video.id && job.kind === kind &&
-      (render ? job.profile === profile.value
-        : job.version === review.active && (job.suffix || '').toLowerCase() === suffix.value.toLowerCase()));
+    const delivery = (video,version,suffix) => (video+'-'+version+(suffix ? '-'+suffix : '')).toLowerCase();
+    const sameDelivery = job => job.kind === 'deliver' &&
+      delivery(job.video,job.version,job.suffix) === delivery(video.id,review.active,suffix.value);
+    const duplicate = render ? queue.some(job => job.video === video.id && job.kind === kind && job.profile === profile.value)
+      : queue.some(sameDelivery);
+    const uncertain = !render && model.history.some(job => job.status === 'unknown' && sameDelivery(job));
     if (suffix) {
       suffix.disabled = pending || historical;
       const path = jobs.directory + (suffix.value ? '-' + suffix.value : '');
@@ -295,12 +298,13 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
       trust.disabled = pending || duplicate || historical;
       if (duplicate || historical) trust.checked = false;
     }
-    start.disabled = pending || duplicate || historical || stale || offline || (render && !trust.checked);
-    const action = !historical && !duplicate && retry() ? 'Retry ' : queue.length ? 'Queue ' : 'Start ';
+    start.disabled = pending || duplicate || uncertain || historical || stale || offline || (render && !trust.checked);
+    const action = !historical && !duplicate && !uncertain && retry() ? 'Retry ' : queue.length ? 'Queue ' : 'Start ';
     start.textContent = action + (render ? 'render' : 'delivery');
     const hint = get('jobDuplicate');
-    hint.hidden = !duplicate && !historical;
+    hint.hidden = !duplicate && !historical && !uncertain;
     hint.textContent = historical ? 'Select Show latest before starting another job.'
+      : uncertain ? 'Check the original delivery folder. Choose a fresh suffix for a separate copy.'
       : render ? 'This profile already has a job in the queue.' : 'This delivery folder is already queued. Choose a different suffix.';
   }
   for (const control of [profile, trust, suffix]) control?.addEventListener('input', () => {
@@ -314,6 +318,9 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
   function result(job) {
     if (!Object.hasOwn(labels,job.status)) return '<p role="alert">Check the saved job record.</p>';
     if (live(job)) return progress(job, esc);
+    if (job.status === 'unknown') {
+      return '<p id="jobError" class="alert" role="alert">'+esc(job.error || 'Inspect the final save before starting a separate job.')+'</p>';
+    }
     if (stopped(job)) {
       const destination = job.kind === 'render' ? 'assembly' : 'release';
       const error = job.status === 'cancelled'
@@ -462,8 +469,11 @@ export function mountJobs(panel, api) {
     try {
       const next = await poll();
       if (disposed || current !== generation) return;
-      const rendered = next.history?.some(job => job.kind === 'render' && job.status === 'succeeded' &&
-        !model.history.some(old => old.id === job.id && old.status === 'succeeded'));
+      // An uncertain save reserves the destination and changes the input
+      // digest for both renders and deliveries. Refresh before a fresh start.
+      const settingsChanged = next.history?.some(job =>
+        (job.status === 'unknown' || (job.kind === 'render' && job.status === 'succeeded')) &&
+        !model.history.some(old => old.id === job.id && old.status === job.status));
       if (next.history?.[0]?.id !== model.history[0]?.id) video?.watch(next.history?.[0]);
       if (next.history) model.history = next.history;
       model.queue = next.queue;
@@ -471,7 +481,7 @@ export function mountJobs(panel, api) {
       failures = 0;
       model.offline = false;
       draw();
-      if (rendered) await video?.refreshSettings(true);
+      if (settingsChanged) await video?.refreshSettings(true);
     } catch {
       if (disposed || current !== generation) return;
       failures++;

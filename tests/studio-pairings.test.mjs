@@ -68,10 +68,15 @@ test('remembered credentials survive a restart and renew only for the original T
   let updates = 0, interrupted = false;
   media.setHeader = (_,value)=>{ assert.equal(value,header); updates++; };
   media.destroy = ()=>{ interrupted = true; };
-  assert.deepEqual(auth.accept(req,media),{remembered:true});
+  // A delayed POST could otherwise overwrite a newer pairing on refusal.
+  assert.ok(auth.accept({...req,method:'POST'},media));
+  assert.equal(updates,0);
+  const grant = auth.accept(req,media);
+  assert.equal(grant.remembered,true);
+  assert.ok(grant.token);
   assert.equal(updates,1);
   days(350);
-  assert.deepEqual(auth.accept(req,media),{remembered:true});
+  assert.deepEqual(auth.accept(req,media),grant);
   assert.equal(updates,2);
   assert.equal(readFileSync(file,'utf8'),raw);
   auth.revoke(result.pairings[0].id);
@@ -96,6 +101,8 @@ test('temporary pairings stay in memory, and permanent grants cannot follow a di
   renameSync(root,root+'-previous');
   mkdirSync(root);
   assert.equal(open().status(true).devices,0);
+  assert.equal(auth.authorized(req),false);
+  assert.throws(()=>issue(auth),/project folder changed/);
 });
 
 test('a saved browser can be revoked locally with Tailscale disabled', async t=>{
@@ -140,6 +147,44 @@ test('insecure, unreadable or redirected pairing storage fails closed without gr
   rmSync(file);
   writeFileSync(file,'{"schema":1}',{mode:0o600});
   assert.throws(open,/private Studio/);
+});
+
+test('10-L · older grants and a reused folder identifier need a fresh owner code', t=>{
+  const {open,issue,req,dir,root} = fixture(t);
+  let auth = open();
+  issue(auth);
+  auth.close();
+  const file = join(dir,readdirSync(dir)[0]);
+  // Simulate a pre-upgrade record, then the same storage key on a
+  // replacement volume or after the filesystem reuses an inode.
+  for (const project of [undefined,'a'.repeat(64)]) {
+    const saved = JSON.parse(readFileSync(file,'utf8'));
+    saved.browsers[0].project = project;
+    writeFileSync(file,JSON.stringify(saved));
+    auth = open();
+    assert.equal(auth.authorized(req),false);
+    assert.equal(auth.status(false).devices,0);
+    const [prior] = auth.status(true).pairings;
+    assert.equal(prior.needsPairing,true);
+    assert.equal(prior.project,undefined);
+    const old = req.headers.cookie;
+    issue(auth);
+    assert.equal(auth.status(true).pairings.length,1);
+    assert.ok(auth.status(true).pairings[0].id !== prior.id);
+    auth.close();
+    auth = open();
+    assert.equal(auth.authorized(req),true);
+    assert.equal(auth.authorized({...req,headers:{cookie:old}}),false);
+    auth.close();
+  }
+  const saved = JSON.parse(readFileSync(file,'utf8'));
+  assert.ok(saved.browsers[0].project === pairingStore(root,8000,dir).scope);
+  delete saved.browsers[0].project;
+  writeFileSync(file,JSON.stringify(saved));
+  auth = open();
+  auth.revoke(auth.status(true).pairings[0].id);
+  assert.equal(existsSync(file),false);
+  assert.equal(open().authorized(req),false);
 });
 
 test('full capacity never silently displaces a trusted browser', t=>{

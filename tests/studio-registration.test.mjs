@@ -138,8 +138,8 @@ test('07-C · a revoked browser loses authority to publish a pending cut', async
   const {store,file,register,state} = await fixture(t);
   let allowed = true;
   const remote = {host:'127.0.0.1',peers:new Set(['127.0.0.1']),
-    auth:{accept:() => ({}),authorized:() => allowed}};
-  const studio = {changed:() => 'change',change:(_op,checkCurrent) => register({file},{checkCurrent})};
+    auth:{accept:() => ({token}),authorized:() => allowed}};
+  const studio = {changed:() => 'change',change:(_op,checkAccess) => register({file},{checkAccess})};
   const {server,token} = createReviewServer({storeDir:store.storeDir,studio,remote});
   await new Promise(resolve => server.listen(0,remote.host,resolve));
   t.after(() => new Promise(done => server.close(done)));

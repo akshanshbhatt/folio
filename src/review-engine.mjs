@@ -625,13 +625,20 @@ export class ReviewStore {
 
   // A CLI and a running desk can both be updating the same round. Keep the
   // lock with the project, even when they use different registry locations.
-  withProjectLock(projectId, task) {
-    return withLock(join(this._projectRoot(projectId), '.review-write.lock'), task);
+  withProjectLock(projectId, task, checkAccess) {
+    return withLock(join(this._projectRoot(projectId), '.review-write.lock'), () => {
+      checkAccess?.();
+      return task();
+    }, {checkpoint:checkAccess});
   }
 
-  async registerCut(request, {signal, checkCurrent, withCommit = publish => publish()} = {}) {
+  async registerCut(request, {signal, checkAccess, checkCurrent, withCommit = publish => publish()} = {}) {
     signal?.throwIfAborted();
+    checkAccess?.();
     checkCurrent?.();
+    // Only the cheap session check is safe to repeat while a writer waits.
+    // checkCurrent may validate every input, source file and review round.
+    const lockOptions = {signal,checkpoint:checkAccess};
     const snapshot = structuredClone(request);
     const native = snapshot.bundle && watchBundle(snapshot.bundle,snapshot);
     const options = native ? nativeCut(snapshot.bundle,snapshot,native.built) : snapshot;
@@ -643,6 +650,7 @@ export class ReviewStore {
       .map(path => [path,directoryIdentity(path)]);
     const checkOwner = () => {
       signal?.throwIfAborted();
+      checkAccess?.();
       try {
         const identity = [directoryIdentity(projectRoot),directoryIdentity(this.storeDir)];
         if (isDeepStrictEqual(identity,initial.identity) &&
@@ -664,10 +672,12 @@ export class ReviewStore {
     // One preparation at a time per store. Save/submit, registry updates and
     // other edits do not acquire this lock. Workers never publish a version.
     const media = await withLock(join(this.storeDir,'preparation.lock'), async () => {
+      checkAccess?.();
       const {prepareMedia} = await import('./review-preparation.mjs');
+      // Import yields even when cached. current() rechecks access here.
       current();
       return prepareMedia(videoPath,[...new Set(sources.values())],signal);
-    }, {signal});
+    }, lockOptions);
     const commit = () => {
       checkOwner();
       checkCurrent?.();
@@ -683,8 +693,8 @@ export class ReviewStore {
       checkOwner();
       return withLock(join(this.storeDir,'registry.lock'), () => {
         checkOwner();
-        return withLock(join(projectRoot,'.review-write.lock'),commit,{signal});
-      }, {signal});
+        return withLock(join(projectRoot,'.review-write.lock'),commit,lockOptions);
+      }, lockOptions);
     });
   }
 
@@ -1096,10 +1106,11 @@ export class ReviewStore {
     return comment;
   }
 
-  _getOrCreateDraftRound(projectId, rdir, version) {
+  // Keep a proposed first round in memory through asynchronous capture.
+  // A failed or revoked first note must not leave an empty draft behind.
+  _draftRound(projectId, rdir, version) {
     const roundsDir = join(rdir, 'rounds');
-    mkdirSync(roundsDir, {recursive: true});
-    const names = readdirSync(roundsDir).filter(n => /^round-\d+$/.test(n)).sort();
+    const names = (exists(roundsDir) ? readdirSync(roundsDir) : []).filter(n => /^round-\d+$/.test(n)).sort();
     for (let i = names.length - 1; i >= 0; i--) {
       const rp = join(roundsDir, names[i], 'round.json');
       if (!exists(rp)) continue;
@@ -1114,12 +1125,6 @@ export class ReviewStore {
     }
     const rid = `round-${String(nextNum).padStart(3, '0')}`;
     const rdDir = join(roundsDir, rid);
-    mkdirSync(join(rdDir, 'frames'), {recursive: true});
-
-    const vManPath = join(rdir, 'versions', version, 'manifest.json');
-    if (!exists(vManPath)) throw new ReviewNotFound(`Version ${version} not found.`);
-    write(join(rdDir, 'manifest-snapshot.json'), json(vManPath));
-
     const rd = {
       round_id: rid,
       project_id: projectId,
@@ -1131,9 +1136,7 @@ export class ReviewStore {
       addressed_in_version: null,
       comments: [],
     };
-    const rp = join(rdDir, 'round.json');
-    write(rp, rd);
-    return {rd, rp};
+    return {rd, rp:join(rdDir, 'round.json'), fresh:true};
   }
 
   static _checkShapes(shapes, sameCapture = false) {
@@ -1168,11 +1171,12 @@ export class ReviewStore {
     }
   }
 
-  async upsertComment(projectId, payload) {
-    return this.withProjectLock(projectId, () => this._saveComment(projectId, this._projectRoot(projectId), payload));
+  async upsertComment(projectId, payload, checkAccess) {
+    return this.withProjectLock(projectId,
+      () => this._saveComment(projectId, this._projectRoot(projectId), payload, checkAccess), checkAccess);
   }
 
-  async _saveComment(projectId, root, payload) {
+  async _saveComment(projectId, root, payload, checkAccess) {
     const rdir = join(root, 'review');
     const proj = json(join(rdir, 'project.json'));
     const version = payload.version ?? proj.active_version;
@@ -1223,7 +1227,7 @@ export class ReviewStore {
     // Check capture support before creating any new draft, after resolving edit conflicts.
     const capture = (scope === 'frame' || scope === 'range') && !sameCapture;
     if (capture) reviewCanvas();
-    const {rd, rp} = selected ?? this._getOrCreateDraftRound(projectId, rdir, version);
+    const {rd, rp, fresh} = selected ?? this._draftRound(projectId, rdir, version);
     const cid = old?.comment_id ?? `c${String(this._nextCommentNumber(rd)).padStart(3, '0')}`;
     if (!old) rd.next_comment_number = Number(cid.slice(1)) + 1;
     const now = new Date(Math.max(Date.now(), (Date.parse(old?.updated_at) || 0) + 1)).toISOString();
@@ -1252,7 +1256,7 @@ export class ReviewStore {
     // Render to temporary files so a failed capture or simultaneous submit
     // can never overwrite the accepted images of a previously saved note.
     if (capture) {
-      const temp = mkdtempSync(join(rdDir, '.capture-'));
+      const temp = mkdtempSync(join(rdir, '.capture-'));
       try {
         const video = this.resolveMediaPath(projectId, man.video_rel);
         if (scope === 'frame') {
@@ -1265,8 +1269,10 @@ export class ReviewStore {
           const strip = join(temp, `${cid}_strip.jpg`);
           need(await renderMotionStrip(video, t, tEnd, strip, 5, man.render), 'Could not capture this range. Check the registered video.', 422);
         }
-        const latest = json(rp);
-        if (latest.status !== 'draft' || latest.updated_at !== rd.updated_at || json(join(rdir, 'project.json')).active_version !== proj.active_version) {
+        checkAccess?.();
+        const latest = fresh ? rd : json(rp);
+        if ((fresh && exists(rdDir)) || latest.status !== 'draft' || latest.updated_at !== rd.updated_at ||
+            json(join(rdir, 'project.json')).active_version !== proj.active_version) {
           throw new ReviewConflict('The round changed while saving. Reload before trying again.');
         }
         mkdirSync(frames, {recursive: true});
@@ -1276,6 +1282,10 @@ export class ReviewStore {
       }
     }
 
+    if (fresh) {
+      if (!capture) mkdirSync(frames, {recursive:true});
+      write(join(rdDir, 'manifest-snapshot.json'), man);
+    }
     if (old) rd.comments[rd.comments.indexOf(old)] = comment;
     else rd.comments.push(comment);
     rd.updated_at = now;

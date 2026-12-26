@@ -2,7 +2,7 @@
 // worker thread per project. The server may disconnect while work continues.
 import {Worker} from 'node:worker_threads';
 import {setTimeout as wait} from 'node:timers/promises';
-import {atCheckpoint,claim,complete,projectQueue} from './studio-queue.mjs';
+import {atCheckpoint,checkLocation,claim,complete,projectQueue,queueLimit} from './studio-queue.mjs';
 
 const requests = new Map();
 let root, pumping = false;
@@ -10,13 +10,14 @@ const interrupted = 'The local job stopped unexpectedly. Check the active cut or
 
 // The worker may be inside synchronous media code. It waits here only at
 // safe boundaries and never while the dispatcher holds the admission lock.
-async function gate(id, message, signal) {
+async function gate(original, message, signal) {
+  const {id} = original;
   let answer;
   do {
-    answer = await atCheckpoint(root,id,message);
+    answer = await atCheckpoint(root,original,message);
     if (answer === 'wait') {
       // A parked job must not keep writing progress or taking the lock.
-      do { await wait(120); }
+      do { await wait(120); checkLocation(root,original); }
       while (projectQueue(root).some(job => job.id === id && job.status === 'paused'));
     }
   } while (answer === 'wait');
@@ -30,21 +31,42 @@ function run(request) {
     const worker = new Worker(new URL('./studio-job-runner.mjs',import.meta.url),{
       workerData:{...request,signal},execArgv:[],
     });
-    let outcome;
+    // A worker may never reach its next checkpoint. Allow long synchronous
+    // media operations, but exclude time waiting for a control or a lock.
+    const stallMs = 2 * 60 * 60 * 1000;
+    let outcome, timer, deadline, exited = false;
+    function expire() {
+      if (outcome || exited) return;
+      outcome = {status:'failed',error:'The Studio worker timed out. Check the last step and local processes before retrying.'};
+      void worker.terminate();
+    }
+    function arm() {
+      if (outcome || exited) return;
+      deadline = performance.now()+stallMs;
+      timer = setTimeout(expire,stallMs);
+    }
+    arm();
     worker.on('message',message => {
+      if (outcome || exited) return;
+      clearTimeout(timer);
+      if (performance.now() >= deadline) return expire();
       if (message.result) {
         outcome = message.result;
         // Cleanup in the pipeline has finished. A component's outstanding
         // timer should not hold the execution slot after a completed cut.
         void worker.terminate();
       }
-      else gate(request.job.id,message,signal).catch(() => {
+      else gate(request.job,message,signal).catch(() => {
         Atomics.store(signal,0,-2);
         Atomics.notify(signal,0);
-      });
+      }).finally(arm);
     });
-    worker.on('error',() => { outcome = {status:'failed',error:interrupted}; });
-    worker.once('exit',() => resolve(outcome ?? {status:'failed',error:interrupted}));
+    worker.on('error',() => { outcome ??= {status:'failed',error:interrupted}; });
+    worker.once('exit',() => {
+      exited = true;
+      clearTimeout(timer);
+      resolve(outcome ?? {status:'failed',error:interrupted});
+    });
   });
 }
 
@@ -61,15 +83,17 @@ async function pump() {
           await wait(200);
           const queue = projectQueue(root);
           if ([...requests.keys()].some(key => !queue.some(j => j.id === key))) break;
+          for (const {job} of requests.values()) checkLocation(root,job);
           if (!queue.some(j => j.startedAt) && requests.has(queue.find(j => j.status === 'queued')?.id)) break;
         }
         continue;
       }
       const {id,predecessor} = claimed;
+      const request = requests.get(id);
       let result;
-      try { result = await run({...requests.get(id),predecessor}); }
+      try { result = await run({...request,predecessor}); }
       catch { result = {status:'failed',error:interrupted}; }
-      await complete(root,id,result);
+      await complete(root,request.job,result);
       requests.delete(id);
     }
   } finally {
@@ -80,6 +104,14 @@ async function pump() {
 process.on('message',request => {
   root ??= request.root;
   if (request.root !== root) return;
+  // A parked worker cannot reach the next claim to discard cancellations.
+  // Earlier admissions are durable before the server sends the next one.
+  if (requests.size >= queueLimit) {
+    const live = new Set(projectQueue(root).map(job => job.id));
+    for (const id of requests.keys()) if (!live.has(id)) requests.delete(id);
+  }
   requests.set(request.job.id,request);
-  void pump();
+  // A changed project or unreadable queue invalidates this dispatcher's
+  // authority. A dead owner is observable on reopen, a stranded PID is not.
+  void pump().catch(() => process.exit(1));
 });

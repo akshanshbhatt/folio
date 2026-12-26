@@ -30,6 +30,14 @@ All adapters use FFmpeg and FFprobe on the local PATH. Install the optional tool
 
 The integration tests have run with HyperFrames **0.9.97** and Blender versions **4.5.11 LTS** and **5.3.1**. To pin the HTML renderer locally, install `hyperframes@0.9.97` in your tool directory and set `FOLIO_HYPERFRAMES_BIN` to its executable. `FOLIO_BLENDER_BIN` can point at the binary inside an installed Blender app. You can also specify `settings.executable` for either renderer. Each call runs a local CLI. Use local composition assets to keep the render self-contained. The example needs no account, remote script, or stock image. [HyperFrames CLI](https://hyperframes.heygen.com/packages/cli) · [Blender background rendering](https://docs.blender.org/manual/en/latest/advanced/command_line/render.html)
 
+## Recover from a stalled scene render
+
+Suppose Studio is rendering the [wheel](studio.md#compare-the-four-wheels) with Blender. You press **Cancel** while Blender is drawing. Studio checks for pause and cancellation before launching an external scene and again when the adapter returns. Wait for the job status before starting another render. Leave temporary output alone during a pause. Folio rejects a plate changed while the job was parked.
+
+Each Remotion, HyperFrames or Blender scene in a Folio render has one hour to finish and a combined 32 MiB limit on standard output and error. If the adapter times out, exceeds that limit or fails, Folio rejects the plate even if the tool wrote a playable movie. The active cut stays in place. Check the local tool, scene complexity and logging before [retrying the job](studio.md#recover-from-changes-or-failure). Standalone adapter invocations and workflow commands have separate execution paths.
+
+On macOS and Linux, Folio stops the adapter’s process group on failure. On Windows it stops the direct child. Check for tools that launched separately or survived a host crash before retrying. Stopping local processes cannot undo a request a remote service already accepted.
+
 ## Set up Remotion
 
 Remotion is optional. The [React example](../examples/renderers/remotion.json) runs separately so the original workflow still works with its existing tools. The following commands install a matching set of packages and the Remotion browser outside the Folio checkout. For an existing installation, point `FOLIO_REMOTION_ROOT` at the directory containing its `node_modules` instead.

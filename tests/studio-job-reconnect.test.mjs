@@ -89,10 +89,22 @@ test('07-B · a reconnect follows the bookmarked attempt without replacing a dra
     await tab.locator('#jobStatus[data-status=unavailable]').waitFor();
     assert.doesNotMatch(await detail.textContent(),/Master render v2/);
   }
-  write(queue,[{...master,status:'unknown'}]);
+  write(queue,[{...master,status:'unsupported'}]);
   await tab.goto(address+master.id);
   await detail.waitFor();
   assert.equal(await detail.getAttribute('data-status'),'unavailable');
   assert.equal(await detail.locator('a').count(),0);
+  // A worker can stop while saving. An unknown outcome is a real
+  // historical attempt, distinct from an unsupported status.
+  write(queue,[]);
+  write(join(root,'.folio/studio-jobs/gears.json'),[
+    {...master,status:'unknown',error:'Inspect the cut.',finishedAt:now},
+  ]);
+  await tab.reload();
+  await tab.locator('#jobStatus[data-status=unknown]').waitFor();
+  assert.equal(await detail.getAttribute('data-job-id'),master.id);
+  assert.match(await detail.textContent(),/Outcome unknown.*Inspect the cut/s);
+  assert.equal(await detail.locator('a').count(),0);
+  assert.equal(await tab.getByRole('button',{name:'Retry render'}).count(),0);
   assert.deepEqual(posts,[]);
 });

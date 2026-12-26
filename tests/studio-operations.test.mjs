@@ -5,7 +5,8 @@ import {syncBuiltinESMExports} from 'node:module';
 import fs, {chmodSync, cpSync, readdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {digest, ROOT, treeHash, write} from '../src/common.mjs';
+import {digest, treeHash, write} from '../src/common.mjs';
+import {cliEntry} from './fixtures/runtime-identity.mjs';
 import {changeStudio, initStudio, revision, scriptSnapshot, studioContext} from '../src/studio.mjs';
 import {draftKey, draftStage} from '../src/studio-agent-tasks.mjs';
 import {studioOperation} from '../src/studio-operations.mjs';
@@ -17,7 +18,7 @@ async function workshop(t, {script = true} = {}) {
   t.after(() => rmSync(dir, {recursive:true, force:true}));
   const root = join(dir, 'Workshop');
   const video = 'gears', target = 'script';
-  const command = (...args) => spawnSync(process.execPath, [join(ROOT, 'src/cli.mjs'), 'studio', ...args],
+  const command = (...args) => spawnSync(process.execPath, [...cliEntry, 'studio', ...args],
     {encoding:'utf8', cwd:dir, timeout:10000});
   const ok = (...args) => {
     const result = command(...args);
@@ -277,12 +278,17 @@ test('09-G · a cleanup error after publication warns of an unknown result and a
   const {root, ctx, read, plan, apply, ops} = await workshop(t);
   read();
   const p = plan();
+  let cleanups = 0;
   intercept(t, 'unlinkSync', (unlink, file) => {
     unlink(file);
-    if (String(file).endsWith('studio.lock')) throw Error('Simulated failure after publication');
+    if (String(file).endsWith('studio.lock')) {
+      cleanups++;
+      throw Error('Simulated failure after publication');
+    }
   });
   const request = {version:1,operation:'apply',plan:p,accept:p.planDigest};
   await assert.rejects(studioOperation(root,request), {code:'UNKNOWN_RESULT'});
+  assert.equal(cleanups, 1);
   assert.equal(ctx().items.script.current.version, 2);
   assert.deepEqual(readdirSync(join(root,'.folio')), []);
   const before = treeHash(root);

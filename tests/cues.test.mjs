@@ -126,7 +126,15 @@ test('speech workers measure quoted clips using their actual sample counts and r
   write(config,{version:'fixture-one',command:[process.execPath,worker]});
   const shot={id:'stop',voice:'The wheel stops here. See it.',objects:{wheel:{anchor:[300,300]}},
     actions:[{id:'move',type:'pan',target:'wheel',at:{quote:'stops'}}]};
-  const session=voiceSession({cache:join(dir,'cache'),brand:{voice:{}},workerConfig:config});
+  const settings={cache:join(dir,'cache'),brand:{voice:{}},workerConfig:config};
+  let approveVoice;
+  const preview=voiceSession(settings);
+  await assert.rejects(preview.cue({id:'demo'},shot),e=>{
+    approveVoice=e.message.match(/4 missing voice requests?.*--approve-voice ([a-f0-9]{64})/)?.[1];
+    return Boolean(approveVoice);
+  });
+  preview.close();
+  const session=voiceSession({...settings,approveVoice});
   try{
     const result=await session.cue({id:'demo'},shot);
     assert.deepEqual(result.spans.map(row=>row.text),phrases(shot.voice));

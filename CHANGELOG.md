@@ -7,7 +7,9 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 ### Studio and review
 
 - [Return to one browser job](docs/studio.md#follow-one-job-across-a-reconnect) from its bookmarked address, even when another render is queued. Agents can read the same attempt by ID with `studio jobs` while Studio is stopped.
+- [Keep a draft when remote access ends](docs/remote-recovery.md). Pair again in a second tab, check the saved version and return to the open Script or Review Desk note. Studio rejects pending changes and render requests if the browser loses access while waiting to save.
 - [Keep editing while a cut is checked](docs/studio.md#keep-editing-while-a-cut-is-checked). Studio prepares the media in a worker and checks for edits again before switching versions. A late response leaves an open draft on its original revision.
+- [Check an interrupted save](docs/studio.md#check-an-interrupted-save). Studio drops completed attempts from the queue and blocks retries when a cut or delivery may already have landed. Stalled workers, [FFmpeg pipes](docs/registration-performance.md#if-drawing-stops) and [external scenes](docs/renderers.md#recover-from-a-stalled-scene-render) have time limits.
 - [Read a Script from a fresh process](docs/studio.md#read-a-script-from-a-fresh-process) without starting the renderer, loading native drawing tools or initializing the Studio server.
 - [Trace which work depends on a Script](docs/studio-traversal.md) with `studio ops DIR list`. Follow one relationship at a time and see why several routes lead to the same cut.
 - [Preview a Script edit and save one reviewed draft](docs/studio-operations.md). If Story changes, keep the proposed wording and compare the new assignment. A plain CLI save now refuses a stale Script. Full handoffs can pass the reviewed `--if-assignment` digest.
@@ -23,6 +25,9 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 - The [worker interface](docs/studio.md#review-worker-contract) can hand submitted notes to an explicit local command. The included example handles one timing request. Unattended creative edits require an adapter supplied by the operator.
 
 ### Rendering and delivery
+
+- [Review missing takes](docs/voice.md#review-missing-takes) before a custom speech command starts. Add `--approve-voice` only after checking the proposed requests. Older custom WAVs without receipts need review. If a request was interrupted, [check provider history](docs/voice.md#recover-an-interrupted-request) before accepting another possible charge.
+- [Editing a drawing](docs/registration-performance.md#editing-a-drawing-between-proofs) refreshes the component between proofs. Earlier drawing keys can require a first repaint on both runtimes. A changed helper may require a fresh process. The [offline comparison](CONTRIBUTING.md#check-render-reuse-in-both-directions) checks reuse in both directions with Node still the default.
 
 - [Reuse a verified film](docs/registration-performance.md#what-makes-a-render-reusable) even when its cached shots are gone. An unchanged recorded proof can skip drawing and assembly. The first run after this update may assemble a new revision because the renderer changed.
 - [Measure render reuse](docs/registration-performance.md) with the recorded wheel example. Cached shots now require a receipt matching the requested shot and its bytes. Older entries rebuild once on use. Allow room for the new shot and the retained original. Verified output bundles keep their existing format.

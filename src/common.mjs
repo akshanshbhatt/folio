@@ -45,9 +45,15 @@ export function inside(base, name) {
   if (rel === '..' || rel.startsWith('..' + sep)) throw Error('Asset outside channel: ' + name);
   return path;
 }
+// Worker termination alone cannot interrupt a synchronous native wait.
+export const mediaLimits = {timeout:3_600_000,killSignal:'SIGKILL'};
 export function run(cmd,args,options={}) {
-  try {return execFileSync(cmd,args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],maxBuffer:32*1024*1024,...options});}
-  catch(e){throw Error(cmd + ' failed: ' + String(e.stderr || e.message).slice(-2200));}
+  const media = cmd === 'ffmpeg' || cmd === 'ffprobe';
+  try {return execFileSync(cmd,args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],maxBuffer:32*1024*1024,...(media && mediaLimits),...options});}
+  catch(e){
+    if(media && e.code==='ETIMEDOUT')throw Error(cmd+' timed out.');
+    throw Error(cmd + ' failed: ' + String(e.stderr || e.message).slice(-2200));
+  }
 }
 export const ff = args => run('ffmpeg',['-nostdin','-hide_banner','-loglevel','error','-y',...args]);
 export const probe = file => JSON.parse(run('ffprobe',['-v','error','-show_format','-show_streams','-of','json',file]));

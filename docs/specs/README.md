@@ -46,9 +46,45 @@ The [Script pilot](https://github.com/akshanshbhatt/folio/pull/13) implements th
 
 The read-only portion of 09-A covers [listing videos, targets and revisions](../studio-traversal.md) and [reviewing shared consumers](../studio-consumer-review.md). See the [CLI checks](../../tests/studio-traversal.test.mjs), [permission checks](../../tests/studio-traversal-scope.test.mjs) and [review limits](../../tests/studio-consumer-review.test.mjs). Wider assignment reads and delegated approval remain proposals.
 
+## Runtime qualification
+
+[Decision 10 · Keep Node](10-bun-runtime.md#decision-record). Bun shortened agent assignments but exceeded the agreed latency limit during interactive editing. Continue using [Node and npm](../../README.md#local-setup). Existing projects need no migration.
+
 ## CLI startup
 
 The [CLI change](https://github.com/akshanshbhatt/folio/pull/15) implements 07-A from [the performance proposal](https://github.com/akshanshbhatt/folio/pull/10). Start with the [fresh Script read](../studio.md#read-a-script-from-a-fresh-process). The [startup tests](../../tests/studio-performance-cli.test.mjs) check what the command loads. The [recorded channel](../../tests/channel-brand.test.mjs) and [cut import](../../tests/studio-cuts.test.mjs) tests cover the media commands.
+
+The first checks for [proposal 10](https://github.com/akshanshbhatt/folio/pull/19) cover runtime identity and startup isolation (10-A and 10-I). [Run the pilot](../../CONTRIBUTING.md#check-a-runtime-before-comparing-speed) and see the [failure cases](../../tests/runtime-harness.test.mjs). Node remains the default.
+
+For 10-B through 10-D, [continue a listing](../studio-traversal.md#check-a-cursor-across-runtimes) and [recover a lost Script receipt](../studio-operations.md#check-a-lost-reply-across-runtimes) across runtimes. The [numeric checks](../../tests/studio-operation-pins.test.mjs) protect version numbers. The [comparison](../../tests/fixtures/runtime-operations.mjs) exercises competing saves, cancellation and recovery on both sides of publication.
+
+## Production workers
+
+For 10-E and 10-F in [proposal 10](https://github.com/akshanshbhatt/folio/pull/19), [check an interrupted save](../studio.md#check-an-interrupted-save) and [compare both runtimes](../../CONTRIBUTING.md#check-interrupted-studio-jobs). The [recovery flow](../architecture.md#how-an-interrupted-job-settles) covers the queue, active cut and delivery folder.
+
+- [Job controls](../../tests/studio-jobs.test.mjs), [browser recovery](../../tests/studio-jobs-browser.test.mjs), [queue consistency](../../tests/studio-queue-recovery.test.mjs) and [interrupted publication](../../tests/studio-interruption.test.mjs) cover disconnects and dispatcher loss.
+- [Worker deadlines](../../tests/studio-worker-timeout.test.mjs), [FFmpeg pipes](../../tests/render-pipes.test.mjs) and [external renderers](../../tests/scene-renderer-timeout.test.mjs) exercise [stalled drawing](../registration-performance.md#if-drawing-stops) and [scene recovery](../renderers.md#recover-from-a-stalled-scene-render).
+
+## Reusing pictures and recovering voice takes
+
+For 10-G and 10-J in [proposal 10](https://github.com/akshanshbhatt/folio/pull/19), [edit a drawing between proofs](../registration-performance.md#editing-a-drawing-between-proofs), [review missing takes](../voice.md#review-missing-takes) and [check the provider after interruption](../voice.md#recover-an-interrupted-request).
+
+- The [media comparison](../../CONTRIBUTING.md#check-render-reuse-in-both-directions) checks both directions on copies. The [harness controls](../../tests/runtime-harness.test.mjs) test whether it catches a changed frame result or file time.
+- The [request states](../architecture.md#when-a-voice-request-can-run) explain [cache integrity and recovery](../../tests/voice-recovery.test.mjs), including a hard stop after admission. The [offline adapter](../../tests/elevenlabs-voice.test.mjs) checks the service boundary. The [render checks](../../tests/render-reuse-voice.test.mjs) keep accepted media intact.
+
+## Remote access and recovery
+
+For 10-L in [proposal 10](https://github.com/akshanshbhatt/folio/pull/19), [recover a draft](../remote-recovery.md) and [check playback on a second device](../remote-device-check.md). Compare [both runtimes](../../CONTRIBUTING.md#check-remote-session-recovery) separately from the physical device check.
+
+- The [host checks](../architecture.md#recheck-access-before-saving) cover [pairing](../../tests/studio-pairings.test.mjs), [revocation](../../tests/studio-remember.test.mjs), [pending requests](../../tests/studio-remote-admission.test.mjs) and [media access](../../tests/studio-remote.test.mjs).
+- The [browser exercises](../../tests/studio-session-recovery.test.mjs) preserve the original revision and review pin. The [restart check](../../tests/studio-remote-restart.test.mjs) keeps one editor open across Node → Bun → Node.
+
+## Paired runtime trials and rollback
+
+For 10-H and 10-K in [proposal 10](https://github.com/akshanshbhatt/folio/pull/19), use the [contributor procedure](../../CONTRIBUTING.md#run-paired-trials-and-rehearse-rollback) and the [decision rules](../runtime-trials.md). A local pass is evidence for review. Node remains the default.
+
+- Measure [a Script assignment](../runtime-assignment.md), [editing during a render](../runtime-interactive.md), a [recorded proof](../../tests/fixtures/runtime-proofs.mjs) and [long cuts](../runtime-cuts.md). The [decision tests](../../tests/runtime-qualification.test.mjs) reject incomplete comparisons and enforce each limit independently.
+- [Rehearse rollback](../runtime-rollback.md) with the [installation checks](../../tests/runtime-rollback.test.mjs). Stop before activating a partial install or switching while work is unresolved.
 
 ## Cut registration and render reuse
 
@@ -58,4 +94,4 @@ The [reuse change](https://github.com/akshanshbhatt/folio/pull/17) continues 07-
 
 ## Job status after reconnecting
 
-For 07-B in [proposal 07](https://github.com/akshanshbhatt/folio/pull/10), [follow a single attempt](../studio.md#follow-one-job-across-a-reconnect) through an interruption. The [browser checks](../../tests/studio-job-reconnect.test.mjs) keep the open draft and the [CLI checks](../../tests/studio-job-status.test.mjs) read the same ID without starting work. Recovery after worker loss, tracing, playback and desktop packaging remain open.
+For 07-B in [proposal 07](https://github.com/akshanshbhatt/folio/pull/10), [follow a single attempt](../studio.md#follow-one-job-across-a-reconnect) through an interruption. The [browser checks](../../tests/studio-job-reconnect.test.mjs) keep the open draft and the [CLI checks](../../tests/studio-job-status.test.mjs) read the same ID without starting work. After worker loss, [check the last save](../studio.md#check-an-interrupted-save) before trying again.

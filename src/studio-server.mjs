@@ -8,7 +8,7 @@ import {localPath, realFile} from './project-file.mjs';
 import {changeStudio, getStudio, openStudio, revision, studioContext, studioCutIndex, videoFolder} from './studio.mjs';
 import {registerStudioCut} from './studio-cuts.mjs';
 import {agentService} from './studio-agents.mjs';
-import {controlJob, jobHistory, jobService, jobSettings, jobSource, nextVersion, projectQueue} from './studio-jobs.mjs';
+import {controlJob, jobHistory, jobSnapshot, jobService, jobSettings, jobSource, nextVersion, projectQueue} from './studio-jobs.mjs';
 
 // The two listeners share a single project and job service. External inputs
 // are still selected by the host CLI, never by a browser request.
@@ -29,10 +29,10 @@ export async function startStudioServer(folder, port = 8766, options = {}) {
       const video = query.get('video'), target = query.get('target');
       if (query.has('jobs')) {
         if (!query.has('queue')) return jobHistory(root,video);
-        const queue = projectQueue(root);
-        if (!video) return {queue};
-        const version = nextVersion(studioCutIndex(root,video),video,queue);
-        return {...jobHistory(root,video),queue,version};
+        if (!video) return {queue:projectQueue(root)};
+        const {queue,history} = jobSnapshot(root,video);
+        const version = nextVersion(studioCutIndex(root,video),video,queue,history);
+        return {history,queue,version};
       }
       if (!video) return {...getStudio(root),queue:projectQueue(root)};
       if (query.has('version')) return revision(root, video, target, Number(query.get('version')));
@@ -43,18 +43,18 @@ export async function startStudioServer(folder, port = 8766, options = {}) {
         try { ctx.sceneRenderers = channelChoices(source.channel,source.episode ?? video); }
         catch { ctx.sceneRenderers = {}; }
       }
-      ctx.jobs = {...jobSettings(root,ctx,source), ...jobHistory(root,video)};
+      ctx.jobs = jobSettings(root,ctx,source);
       ctx.agents = this.agents.view(video,local);
       return ctx;
     },
     async change(op, checkAccess) {
-      if (op.action === 'job') return jobs.start(op);
-      if (op.action === 'job-control') return controlJob(root,op);
-      if (op.action !== 'cut') return changeStudio(root, op);
+      if (op.action === 'job') return jobs.start(op,checkAccess);
+      if (op.action === 'job-control') return controlJob(root,op,checkAccess);
+      if (op.action !== 'cut') return changeStudio(root, op, checkAccess);
       const {video, candidates, directory, review} = studioContext(root, op.video);
       if (!candidates.includes(op.name)) throw new ReviewError('Choose an unregistered MP4 from this video’s cuts folder.');
       const result = await registerStudioCut(root, video, {version:op.version,
-        file:join(directory, 'cuts', op.name), expectedVersion:review?.active ?? null}, {checkCurrent:checkAccess});
+        file:join(directory, 'cuts', op.name), expectedVersion:review?.active ?? null}, {checkAccess});
       return {version:result.version};
     },
     asset(videoId, rel) {

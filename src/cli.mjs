@@ -33,10 +33,12 @@ async function main(){
     return workflowCli(process.argv.slice(3));
   }
   const {positionals:[action,id],values:o}=parseArgs({allowPositionals:true,options:{
-  channel:{type:'string'},shot:{type:'string'},renderer:{type:'string'},profile:{type:'string',default:'review'},subs:{type:'string',default:'sidecar'},out:{type:'string'},cache:{type:'string'},recordings:{type:'string'},'voice-worker':{type:'string'},quiet:{type:'boolean'},help:{type:'boolean',short:'h'},file:{type:'string'},provider:{type:'string'}
+  channel:{type:'string'},shot:{type:'string'},renderer:{type:'string'},profile:{type:'string',default:'review'},subs:{type:'string',default:'sidecar'},out:{type:'string'},cache:{type:'string'},recordings:{type:'string'},'voice-worker':{type:'string'},'approve-voice':{type:'string'},quiet:{type:'boolean'},help:{type:'boolean',short:'h'},file:{type:'string'},provider:{type:'string'}
 }});
   const channel=resolve(o.channel || join(ROOT,'channels/starter')),out=resolve(o.out||'renders'),cache=resolve(o.cache||'.folio');
-  if(!action||o.help){console.log('folio studio --help (project folders, stages and review)\nfolio review --help (interactive browser video review desk and revision rounds)\nfolio motion --help (direct, render and review animation or maps)\nfolio series --help (resolve recurring productions)\nfolio workflow --help (design, plan, run and review a production)\nfolio mix <mix.json> --out film.mp4 (layer and master sound)\nfolio list | validate [id] | render <id> | proof <id> --shot <id> [--renderer folio|remotion|hyperframes|blender] | batch | verify <bundle> | schedule | status | impact <source> | init <path> | brief <idea> | draft <brief.json>\n--channel PATH  --profile review|master  --subs sidecar|burn|both|none\n--out PATH  --cache PATH  --recordings PATH  --voice-worker CONFIG.json');return;}
+  if(!action||o.help){console.log('folio studio --help (project folders, stages and review)\nfolio review --help (interactive browser video review desk and revision rounds)\nfolio motion --help (direct, render and review animation or maps)\nfolio series --help (resolve recurring productions)\nfolio workflow --help (design, plan, run and review a production)\nfolio mix <mix.json> --out film.mp4 (layer and master sound)\nfolio list | validate [id] | render <id> | proof <id> --shot <id> [--renderer folio|remotion|hyperframes|blender] | batch | verify <bundle> | schedule | status | impact <source> | init <path> | brief <idea> | draft <brief.json>\n--channel PATH  --profile review|master  --subs sidecar|burn|both|none\n--out PATH  --cache PATH  --recordings PATH  --voice-worker CONFIG.json [--approve-voice TOKEN]\nReview missing takes first. Check provider history before approving a new charge.');return;}
+  if(o['approve-voice']!==undefined&&(!['proof','render','batch'].includes(action)||!o['voice-worker']||o.recordings))
+    throw Error('Use --approve-voice only with --voice-worker for proof, render or batch.');
   if(o.renderer!==undefined && action!=='proof')throw Error('--renderer selects one implementation for the proof command');
   if(['render','batch','proof'].includes(action)){
     if(!['master','review'].includes(o.profile))throw Error('Choose --profile master or review.');
@@ -47,7 +49,7 @@ async function main(){
   }
   if(action==='proof'){
     const {shotProof}=await import('./proof.mjs');
-    console.log(await shotProof({channel,episodeId:id,shotId:o.shot,renderer:o.renderer,out,cache,profile:o.profile,subs:o.subs,recordings:o.recordings,voiceWorker:o['voice-worker'],quiet:o.quiet}));
+    console.log(await shotProof({channel,episodeId:id,shotId:o.shot,renderer:o.renderer,out,cache,profile:o.profile,subs:o.subs,recordings:o.recordings,voiceWorker:o['voice-worker'],approveVoice:o['approve-voice'],quiet:o.quiet}));
     return;
   }
   if(o.shot)throw Error('--shot selects one shot for the proof command');
@@ -70,6 +72,6 @@ async function main(){
   if(action==='render'&&!id) throw Error('Supply an episode id. See folio list.');
   if(!['render','batch'].includes(action)) throw Error('Unknown command: '+action);
   const {render}=await import('./render.mjs');
-  for(const e of action==='batch'?db.values():[db.get(id)]) console.log(await render({channel,e,brand,out,cache,profile:o.profile,subs:o.subs,recordings:o.recordings,voiceWorker:o['voice-worker'],quiet:o.quiet,trackDefinitions:true}));
+  for(const e of action==='batch'?db.values():[db.get(id)]) console.log(await render({channel,e,brand,out,cache,profile:o.profile,subs:o.subs,recordings:o.recordings,voiceWorker:o['voice-worker'],approveVoice:o['approve-voice'],quiet:o.quiet,trackDefinitions:true}));
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1;});

@@ -109,6 +109,12 @@ test('remembered Tailscale browsers survive a restart and can be revoked indepen
   const results = await Promise.all(profiles.map(status));
   assert.deepEqual([...results].sort(),[200,401]);
   const remaining = profiles[results.indexOf(200)];
+  // Re-enabling the listener kept this grant but rotated its edit token.
+  // Let the original tab recover before explicitly forgetting the browser.
+  await remaining.bringToFront();
+  const refreshed = await remaining.waitForResponse(response =>
+    response.url() === origin+'/api/studio/revision' && response.ok());
+  assert.equal((await refreshed.json()).remembered,true);
   await remaining.click('#remoteAccess');
   await remaining.getByRole('button',{name:'Forget this browser'}).click();
   await remaining.waitForSelector('#code');

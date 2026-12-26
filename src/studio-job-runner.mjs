@@ -23,7 +23,7 @@ function gate(progress,commit = false) {
 
 function checkQueuedInputs() {
   const ctx = studioContext(root,job.video);
-  if (jobSettings(root,ctx,source,[]).base === base) return;
+  if (jobSettings(root,ctx,source).base === base) return;
   // A reordered sibling can become active first. Only accept the exact
   // successful cut recorded at completion, with unchanged inputs and review
   // decisions. The trusted source and reserved version remain as submitted.

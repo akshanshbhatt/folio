@@ -4,15 +4,16 @@
 import {lstatSync, mkdirSync} from 'node:fs';
 import {hostname} from 'node:os';
 import {join} from 'node:path';
-import {json, safeId, write} from './common.mjs';
+import {digest, safeId, write} from './common.mjs';
 import {withLock} from './integrity.mjs';
 import {ReviewConflict, ReviewError, ReviewNotFound} from './review-engine.mjs';
-import {studioRecord, videoFolder} from './studio.mjs';
+import {studioBinding, studioRecord, videoFolder} from './studio.mjs';
 
 const need = (ok,message) => { if (!ok) throw new ReviewError(message); };
 const stat = file => lstatSync(file, {throwIfNoEntry:false});
 const now = () => new Date().toISOString();
 const interrupted = 'The local job stopped unexpectedly. Check the active cut or delivery folder before retrying.';
+export const queueLimit = 128;
 const priorities = ['high','normal','low'];
 
 export function checkPriority(priority) {
@@ -35,11 +36,11 @@ function folder(root, create = false) {
   return jobs;
 }
 
-function read(file, fallback, parse = json) {
+function read(file, fallback) {
   const info = stat(file);
   if (!info) return fallback;
   need(info.isFile(), 'Expected a local Studio job record.');
-  return parse(file);
+  return studioRecord(file);
 }
 
 function historyFile(root, video) {
@@ -54,32 +55,53 @@ function alive({host, pid}) {
   catch (err) { return err.code !== 'ESRCH'; }
 }
 
-export function publicJob({pid,host,predecessor,priority = 'normal',...job}) { return {...job,priority}; }
+// Retain a private copy in the dispatcher. A byte-for-byte copy of a
+// queue at the same path cannot carry the original permission to publish.
+export function jobBinding(root,video) {
+  return digest(studioBinding(root,videoFolder(root,video)),studioBinding(join(root,'.folio'),folder(root)));
+}
+
+export function checkLocation(root,job) {
+  if (job.binding !== undefined && job.binding !== jobBinding(root,job.video)) {
+    throw new ReviewConflict('Studio folders changed. Check the original project before resubmitting.');
+  }
+}
+
+export function publicJob({pid,host,predecessor,binding,priority = 'normal',...job}) { return {...job,priority}; }
+
+function uncertain(job) {
+  const target = job.kind === 'render' ? 'the registered cut and render receipt' : 'the delivery folder and its receipt';
+  return {status:'unknown',error:'Outcome unknown. The final save may have finished. Check '+target+' before starting another job.'};
+}
 
 function stopped(job) {
+  if (job.finalizing) {
+    const {finalizing,...row} = publicJob(job);
+    return {...row,...uncertain(job),finishedAt:job.updatedAt};
+  }
   return {...publicJob(job),status:'failed',finishedAt:job.updatedAt,error:interrupted};
 }
 
-// Queue controls address a single ID. Detect duplicates before combining
-// a retiring queue entry with the matching copy in the archive.
 function checkUnique(rows) {
   if (new Set(rows.map(job => job.id)).size !== rows.length)
     throw new ReviewConflict('Ambiguous job ID. Check the Studio job records.');
 }
 
-export function archived(root,video,parse) {
-  const rows = read(historyFile(root,video), [],parse);
+export function archived(root,video) {
+  const rows = read(historyFile(root,video), []);
   need(Array.isArray(rows) && rows.every(job => job?.video === video), 'Invalid Studio job history.');
   checkUnique(rows);
   // Compatibility with a one-shot renderer started by an older Studio.
   const first = rows[0];
   if (['queued','running'].includes(first?.status) && !alive(first)) rows[0] = stopped(first);
-  return rows;
+  // A previous dispatcher could archive an interrupted final save as
+  // failed with the durable flag still set. Never offer to retry that row.
+  return rows.map(row => row.status === 'failed' && row.finalizing ? stopped(row) : row);
 }
 
 function queueFile(root) { return join(folder(root),'.queue.json'); }
-function records(root,parse) {
-  const rows = read(queueFile(root), [],parse);
+function records(root) {
+  const rows = read(queueFile(root), []);
   need(Array.isArray(rows) && rows.every(job => safeId(job?.video) && typeof job.id === 'string'),
     'Invalid Studio queue.');
   checkUnique(rows);
@@ -90,32 +112,81 @@ function records(root,parse) {
   return rows.sort(byPriority);
 }
 
+function checkAttempt(job, original) {
+  if (['id','video','kind','profile','version','suffix','createdAt'].some(key => original[key] !== job[key])) {
+    throw new ReviewConflict('Studio job records disagree. Check the original attempt.');
+  }
+}
+
+export function deliveryName({video,version,suffix}) {
+  return video+'-'+version+(suffix ? '-'+suffix : '');
+}
+
+function matchesResult(root,job,result) {
+  if (!result || result.version !== job.version || result.video !== job.video ||
+      typeof result.revision !== 'string' || !result.revision) return false;
+  if (job.kind === 'render') return result.profile === job.profile;
+  // Archived deliveries may predate a project move. A live handoff still
+  // requires the exact destination that this dispatcher was given.
+  const suffix = '-'+deliveryName(job);
+  return typeof result.directory === 'string' &&
+    (root === null ? result.directory.endsWith(suffix) : result.directory === root+suffix) &&
+    result.files?.['delivery.json'] === join(result.directory,'delivery.json');
+}
+
+const owned = job => job.host === hostname() && job.pid === process.pid;
+
+// A writer archives the outcome before removing the queue row. Read in
+// reverse order, once per video, so an observed completion always wins.
+// Check liveness first: an exiting owner may just have saved its result.
+function snapshot(root, video, scoped = false) {
+  const rows = records(root);
+  const histories = new Map(), queue = [], retired = [], dead = [];
+  const selected = scoped ? rows.filter(job => job.video === video) : rows;
+  const active = new Set(selected.filter(alive));
+  function history(id) {
+    if (!histories.has(id)) histories.set(id,archived(root,id));
+    return histories.get(id);
+  }
+  for (const job of selected) {
+    const saved = history(job.video).find(entry => entry.id === job.id);
+    if (!saved) {
+      if (job.status === 'succeeded') throw new ReviewConflict('Missing job completion record. Check the Studio job history.');
+      (active.has(job) ? queue : dead).push(job);
+      continue;
+    }
+    checkAttempt(job,saved);
+    if (!['succeeded','failed','cancelled','unknown'].includes(saved.status) ||
+        (saved.status === 'succeeded' && !matchesResult(root,job,saved.result))) {
+      throw new ReviewConflict('A queued job and its history disagree. Check the Studio job records.');
+    }
+    retired.push({job,saved});
+  }
+  return {rows,queue,retired,dead,history:video ? history(video) : []};
+}
+
 export function projectQueue(root) {
-  return records(root).filter(alive).map(publicJob);
+  return snapshot(root).queue.map(publicJob);
+}
+
+export function jobSnapshot(root,video,scoped = false) {
+  videoFolder(root,video);
+  const {queue,history,dead} = snapshot(root,video,scoped);
+  const live = queue.filter(job => job.video === video).map(publicJob);
+  live.push(...dead.filter(job => job.video === video).map(stopped));
+  // Changing execution order must not change which attempt was submitted last.
+  live.reverse().sort((a,b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return {queue:queue.map(publicJob),history:[...live,...history.map(publicJob)]};
 }
 
 export function jobHistory(root,video) {
-  videoFolder(root,video);
-  // A snapshot may straddle the two atomic renames that retire an entry.
-  const rows = records(root,studioRecord);
-  const history = archived(root,video,studioRecord);
-  const live = rows.filter(job => {
-    if (job.video !== video) return false;
-    const saved = history.find(entry => entry.id === job.id);
-    if (!saved) return true;
-    if (['kind','profile','version','suffix','createdAt'].some(key => saved[key] !== job[key]))
-      throw new ReviewConflict('A queued job and its history disagree. Check the Studio job records.');
-    return false;
-  });
-  // Changing execution order must not change which attempt was submitted last.
-  live.reverse().sort((a,b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  return {history:[...live.map(j => alive(j) ? publicJob(j) : stopped(j)), ...history.map(publicJob)]};
+  return {history:jobSnapshot(root,video,true).history};
 }
 
 // Give headless clients only the fields needed to recognize an attempt.
 // Messages, errors and completed results can contain project or provider data.
 const jobId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
-const statuses = ['queued','running','pausing','paused','cancelling','cancelled','failed','succeeded'];
+const statuses = ['queued','running','pausing','paused','cancelling','cancelled','failed','succeeded','unknown'];
 const phases = ['queued','preparing','checking-cache','shots','drawing','assembling','encoding',
   'verifying','packaging','registering','copying','finalizing','complete'];
 
@@ -123,11 +194,13 @@ export function jobStatus(root,video,selected) {
   need(selected === undefined || jobId(selected),'Supply a full job ID.');
   const {history} = jobHistory(root,video);
   const jobs = [];
-  for (const {id,kind,profile,version,status,progress,finalizing} of history) {
+  for (const job of history) {
+    const {id,kind,profile,version,status,progress,finalizing} = job;
     const {phase = null,unit,completed,total} = progress ?? {};
     need(jobId(id) && (kind === 'deliver' || (kind === 'render' && ['review','master'].includes(profile))) &&
       typeof version === 'string' && /^v\d+[\w.-]*$/.test(version) && statuses.includes(status) &&
-      (phase === null || phases.includes(phase)), 'Check the Studio job record.');
+      (phase === null || phases.includes(phase)) &&
+      (status !== 'succeeded' || matchesResult(null,job,job.result)), 'Check the Studio job record.');
     if (selected !== undefined && id !== selected) continue;
     const row = {id,kind,version,status,phase};
     if (kind === 'render') row.profile = profile;
@@ -143,24 +216,32 @@ export function jobStatus(root,video,selected) {
 function archive(root, row) {
   const history = archived(root,row.video);
   if (!history.some(j => j.id === row.id)) {
-    write(historyFile(root,row.video),[publicJob(row),...history.slice(0,11)]);
+    // Losing an unresolved reservation could enable a duplicate publication.
+    const prior = history.filter((job,index) => index < 11 || job.status === 'unknown');
+    write(historyFile(root,row.video),[publicJob(row),...prior]);
   }
 }
 
-export function lockedQueue(root, edit) {
+export function lockedQueue(root, edit, checkAccess) {
   const dir = folder(root,true);
   return withLock(join(dir,'.start.lock'), () => {
-    const rows = records(root);
-    const before = JSON.stringify(rows);
-    const queue = rows.filter(job => {
-      if (alive(job)) return true;
-      archive(root,stopped(job));
-      return false;
-    });
+    checkAccess?.();
+    const {rows,queue,retired,dead} = snapshot(root);
+    // A crash between renames also loses the waiting siblings' new input
+    // pins. Repair from the matching result under the same claim lock.
+    for (const {job,saved} of retired) advance(queue,job,saved);
+    // Persist recovery before another archive can evict the old evidence,
+    // even when the requested edit (e.g. a stale retry) must be rejected.
+    if (retired.length) write(queueFile(root),rows.filter(job => !retired.some(row => row.job === job)));
+    while (dead.length) {
+      archive(root,stopped(dead.shift()));
+      write(queueFile(root),[...queue,...dead].sort(byPriority));
+    }
+    const before = JSON.stringify(queue);
     const result = edit(queue);
     if (JSON.stringify(queue) !== before) write(queueFile(root),queue.sort(byPriority));
     return result;
-  });
+  },{checkpoint:checkAccess});
 }
 
 export function checkLegacy(root) {
@@ -270,7 +351,7 @@ function reorder(queue, job, op) {
   [queue[index],queue[other]] = [neighbor,job];
 }
 
-export function controlJob(root, op) {
+export function controlJob(root, op, checkAccess) {
   validateControl(op);
   videoFolder(root,op.video);
   return lockedQueue(root, queue => {
@@ -279,6 +360,7 @@ export function controlJob(root, op) {
       if (archived(root,op.video).some(j => j.id === op.id)) throw new ReviewConflict('This job has already finished.');
       throw new ReviewNotFound('Unknown Studio job.');
     }
+    checkLocation(root,job);
     if (job.finalizing) throw new ReviewConflict('The final save has started and cannot be interrupted.');
     const {status} = job;
     job.updatedAt = now();
@@ -300,15 +382,20 @@ export function controlJob(root, op) {
       throw new ReviewConflict('Job state changed. Check its current status.');
     }
     return publicJob(job);
-  });
+  },checkAccess);
 }
 
 // Only the dispatcher holding the private, admitted request can claim it.
 // A paused waiting job is skipped. A running job keeps its slot while paused.
 export function claim(root, requests) {
   return lockedQueue(root,queue => {
-    for (const id of requests.keys()) {
-      if (!queue.some(job => job.id === id)) requests.delete(id);
+    const admitted = new Map(queue.filter(owned).map(job => [job.id,job]));
+    for (const [id,request] of requests) {
+      if (!admitted.has(id)) requests.delete(id);
+      else {
+        checkLocation(root,request.job);
+        checkAttempt(admitted.get(id),request.job);
+      }
     }
     if (queue.some(j => j.startedAt)) return;
     const next = queue.find(j => j.status === 'queued');
@@ -320,9 +407,17 @@ export function claim(root, requests) {
   });
 }
 
-export function atCheckpoint(root,id,{progress,commit}) {
+function activeAttempt(root,queue,original) {
+  const job = queue.find(j => j.id === original.id);
+  if (!job || !owned(job) || !job.startedAt) return;
+  checkLocation(root,original);
+  checkAttempt(job,original);
+  return job;
+}
+
+export function atCheckpoint(root,original,{progress,commit}) {
   return lockedQueue(root,queue => {
-    const job = queue.find(j => j.id === id);
+    const job = activeAttempt(root,queue,original);
     if (!job || job.status === 'cancelling') return 'cancel';
     if (progress) job.progress = progress;
     if (progress || commit || job.status === 'pausing') job.updatedAt = now();
@@ -336,23 +431,29 @@ export function atCheckpoint(root,id,{progress,commit}) {
   });
 }
 
-export function complete(root,id,fields) {
-  return lockedQueue(root,queue => {
-    const job = queue.find(j => j.id === id);
-    if (!job) return;
-    if (job.status === 'cancelling') fields = {status:'cancelled'};
-    // A later submission can now run first. Record the actual cut that
-    // finished while a sibling waited, even across separate dispatchers.
-    // Only advance siblings expecting the same input cut. An intervening
-    // external cut must still invalidate older jobs. Never advance delivery.
-    if (job.kind === 'render' && fields.status === 'succeeded') {
-      for (const pending of queue) {
-        if (!pending.startedAt && pending.video === job.video && pending.kind === 'render' &&
-            pending.predecessor?.version === job.predecessor?.version) {
-          pending.predecessor = {version:fields.result.version,revision:fields.result.revision};
-        }
+function advance(queue,job,fields) {
+  // A later submission can now run first. Record the actual cut that
+  // finished while a sibling waited, even across separate dispatchers.
+  // Only advance siblings expecting the same input cut. An intervening
+  // external cut must still invalidate older jobs. Never advance delivery.
+  if (job.kind === 'render' && fields.status === 'succeeded') {
+    for (const pending of queue) {
+      if (!pending.startedAt && pending.video === job.video && pending.kind === 'render' &&
+          pending.predecessor?.version === job.predecessor?.version) {
+        pending.predecessor = {version:fields.result.version,revision:fields.result.revision};
       }
     }
+  }
+}
+
+export function complete(root,original,fields) {
+  return lockedQueue(root,queue => {
+    const job = activeAttempt(root,queue,original);
+    if (!job) return;
+    if (job.status === 'cancelling') fields = {status:'cancelled'};
+    if (fields.status === 'succeeded' && !job.finalizing) fields = {status:'failed',error:interrupted};
+    if (job.finalizing && (fields.status !== 'succeeded' || !matchesResult(root,job,fields.result))) fields = uncertain(job);
+    advance(queue,job,fields);
     return finish(root,queue,job,fields);
   });
 }

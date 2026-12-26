@@ -50,13 +50,53 @@ test('07-B · a fresh CLI follows one paused review through completion while a n
   assert.deepEqual(selected(),{video:'wheel',jobs:[{id:review.id,kind:'render',profile:'review',version:'v2',
     status:'paused',phase:'drawing',completed:2,total:4,unit:'frames'}]});
   // A reader can see the archive before the queue drops the same ID.
-  write(history,[{...review,status:'succeeded',progress:{phase:'complete'},result:{file:'PRIVATE'}},delivery]);
+  const result = {video:'wheel',version:'v2',profile:'review',revision:'abc',file:'PRIVATE'};
+  write(history,[{...review,status:'succeeded',progress:{phase:'complete'},result},delivery]);
   const done = selected();
   assert.equal(done.jobs.length,1);
   assert.equal(done.jobs[0].status,'succeeded');
   assert.equal(done.jobs[0].phase,'complete');
   write(queue,[master]);
   assert.deepEqual(selected(),done);
+});
+
+test('07-B · interrupted publication keeps its last phase and never looks retryable',async t=>{
+  const {read,review,queue,history}=await setup(t);
+  const pid=spawnSync(process.execPath,['-e','']).pid;
+  const saving={...review,status:'running',pid,finalizing:true,progress:{phase:'registering'}};
+  write(queue,[saving]);
+  const selected=()=>read('wheel','--id',review.id).jobs[0];
+  const unknown={id:review.id,kind:'render',version:'v2',profile:'review',status:'unknown',phase:'registering'};
+  assert.deepEqual(selected(),unknown);
+  write(queue,[]);
+  write(history,[{...saving,status:'failed',error:'PRIVATE'}]);
+  assert.deepEqual(selected(),unknown);
+  write(history,[{...saving,status:'unknown',finalizing:undefined}]);
+  assert.deepEqual(selected(),unknown);
+});
+
+test('07-B · a success needs a matching result and cannot originate in the live queue',async t=>{
+  const {read,reject,review,queue,history}=await setup(t);
+  const done={...review,status:'succeeded',progress:{phase:'complete'}};
+  const result={video:'wheel',version:'v2',profile:'review',revision:'abc'};
+  write(queue,[review]);
+  write(history,[done]);
+  assert.equal(reject('wheel').code,409);
+  write(queue,[]);
+  for(const invalid of [undefined,{...result,version:'v3'},{...result,profile:'master'}]){
+    write(history,[{...done,result:invalid}]);
+    assert.equal(reject('wheel').code,400);
+  }
+  write(history,[]);
+  write(queue,[{...done,result}]);
+  assert.equal(reject('wheel').code,409);
+  write(queue,[]);
+  const directory='/PRIVATE/previous-wheel-v2';
+  const delivery={...done,kind:'deliver',profile:undefined,result:{...result,directory,files:{'delivery.json':directory+'/delivery.json'}}};
+  write(history,[delivery]);
+  assert.equal(read('wheel').jobs[0].status,'succeeded');
+  write(history,[{...delivery,result:{...delivery.result,files:{}}}]);
+  assert.equal(reject('wheel').code,400);
 });
 
 test('07-B · missing or conflicting attempts never fall back to the newest job',async t=>{
@@ -98,19 +138,23 @@ test('07-B · a conflicting archive entry cannot replace a live attempt with the
 });
 
 test('07-B · missing and replaced folders cannot disclose another job',async t=>{
-  const {root,reject}=await setup(t);
+  const {root,reject,review,queue}=await setup(t);
   assert.equal(reject('missing').code,400);
+  write(queue,[review]);
   const script = `
     import {cpSync,renameSync} from 'node:fs';
     import {studioCli} from './src/studio-cli.mjs';
     const root=process.argv[1];
     const result=studioCli(['jobs',root,'wheel','--json']);
-    renameSync(root,root+'-original');
-    cpSync(root+'-original',root,{recursive:true});
+    const folder=process.argv[2];
+    renameSync(folder,folder+'-original');
+    cpSync(folder+'-original',folder,{recursive:true});
     await result;
   `;
-  const result=spawnSync(process.execPath,['--input-type=module','-e',script,root],{cwd:ROOT,encoding:'utf8',timeout:15000});
-  assert.equal(result.status,1);
-  assert.equal(result.stdout,'');
-  assert.equal(JSON.parse(result.stderr).code,409);
+  for(const folder of [root,join(root,'.folio/studio-jobs')]){
+    const result=spawnSync(process.execPath,['--input-type=module','-e',script,root,folder],{cwd:ROOT,encoding:'utf8',timeout:15000});
+    assert.equal(result.status,1);
+    assert.equal(result.stdout,'');
+    assert.equal(JSON.parse(result.stderr).code,409);
+  }
 });
