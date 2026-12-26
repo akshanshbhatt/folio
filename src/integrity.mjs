@@ -3,6 +3,7 @@ import {hostname} from 'node:os';
 import {basename,join,dirname,relative,sep} from 'node:path';
 import {openSync,readSync,closeSync,readdirSync,lstatSync,statSync,writeFileSync,mkdirSync,linkSync,unlinkSync,renameSync,rmSync,readFileSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
+import {isDeepStrictEqual} from 'node:util';
 import {duplicateJsonKey,inside,json,write} from './common.mjs';
 import {watchOutputFiles} from './export-files.mjs';
 import {subtitleText} from './subtitles.mjs';
@@ -96,7 +97,7 @@ function metadata(file){
   return data;
 }
 function checkExpected(q,expected){
-  for(const [k,v] of Object.entries(expected))if(q[k]!==v)throw Error('Wrong bundle '+k);
+  for(const [k,v] of Object.entries(expected))if(!isDeepStrictEqual(q[k],v))throw Error('Wrong bundle '+k);
 }
 function watchBundleFiles(bundle,files,receipt=true){
   const watched=watchOutputFiles('bundle verification');

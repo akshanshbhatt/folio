@@ -1,25 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs, {existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import fs, {existsSync, lstatSync, mkdtempSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {syncBuiltinESMExports} from 'node:module';
 import {join, dirname, sep} from 'node:path';
 import {hostname, tmpdir} from 'node:os';
-import {ROOT, ff, json, write, treeHash} from '../src/common.mjs';
+import {ROOT, ff, json, run, write, treeHash} from '../src/common.mjs';
 import {inspectBundle, sealBundle} from '../src/integrity.mjs';
 import {render, verifyMovie} from '../src/render.mjs';
 import {wav} from '../src/speech.mjs';
 
-function setup(t) {
+function setup(t,channelName='channel') {
   const dir=mkdtempSync(join(tmpdir(),'folio-reuse-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
-  const cache=join(dir,'cache'), channel=join(dir,'channel'), recordings=join(dir,'takes'), out=join(dir,'out');
+  const cache=join(dir,'cache'), channel=join(dir,channelName), recordings=join(dir,'takes'), out=join(dir,'out');
   const brand=json(join(ROOT,'tests/fixtures/studio.json'));
   const e={id:'switch',title:'Switch',question:'Which switch?',format:'short',
     sources:[{id:'switch',title:'Switch',url:'https://example.org/switch',locator:'Test',support:'Right'}],
     shots:[{id:'light',heading:'Switch',voice:'On the right.',direction:'Show the lamp.',
       component:'lamp',refs:['switch'],motion:0,lead:0,hold:0}]};
   const component=join(channel,'components/lamp.mjs');
-  write(component,'export default c=>c.fillRect(120,120,90,90)');
+  write(component,'export default c=>{c.fillStyle="blue";c.fillRect(120,120,90,90)}');
   write(join(channel,'brand.json'),brand);
   write(join(channel,'episodes/switch.json'),e);
   const base=join(recordings,'switch/light'), audio=base+'.wav', timing=base+'.json';
@@ -36,7 +36,7 @@ function setup(t) {
     return render({channel,e,brand,out,cache,recordings,trackDefinitions:true,quiet:true,subs:'both',
       onProgress:event=>events.push(event), ...settings});
   };
-  return {dir,out,cache,channel,brand,component,tone,audio,timing,events,build,shots:join(cache,'shots'),
+  return {dir,out,cache,channel,e,brand,component,tone,audio,timing,events,build,shots:join(cache,'shots'),
     folder:join(out,e.id,'review')};
 }
 
@@ -56,26 +56,125 @@ for(const warm of [false,true])test('07-C · a new component override stops a '+
   assert.ok(!existsSync(shots));
 });
 
-test('07-C · editing a component between renders in one process changes the actual picture',async t=>{
-  const {build,component}=setup(t);
+function pixel(bundle,position=''){
+  return run('ffmpeg',['-nostdin','-v','error','-i',join(bundle,'film.mp4'),
+    '-frames:v','1','-vf','crop=2:2'+position,'-pix_fmt','rgb24','-f','rawvideo','pipe:1'],{encoding:null});
+}
+function redCenter(bundle){
+  const [r,g,b]=pixel(bundle);
+  return r>220&&g<40&&b<40;
+}
+
+test('07-C, 10-G · editing a component between renders in one process changes the actual picture',async t=>{
+  const {build,component,events}=setup(t,'Lamps #1 café %20');
   const first=await build();
+  const [r,g,b]=pixel(first,':138:478');
+  assert.ok(b>220&&r<40&&g<40,'the original square should be blue');
+  assert.equal(redCenter(first),false);
+  const before=treeHash(first);
   write(component,'export default c=>{c.fillStyle="red";c.fillRect(80,200,720,500)}');
   const next=await build();
   assert.notEqual(next,first);
-  assert.notDeepEqual(readFileSync(join(next,'film.mp4')),readFileSync(join(first,'film.mp4')));
+  assert.ok(redCenter(next),'the edited drawing should be red at the center');
+  const movie=join(next,'film.mp4');
+  assert.ok(!readFileSync(movie).equals(readFileSync(join(first,'film.mp4'))));
+  assert.equal(inspectBundle(next).frames,30);
+  assert.deepEqual(json(join(next,'timeline.json')).captions,[{start:0,end:1,text:'On the right.'}]);
+  const stamp=fs.statSync(movie,{bigint:true});
   assert.equal(await build(),next);
+  assert.ok(!events.some(e=>e.phase==='drawing'));
+  const after=fs.statSync(movie,{bigint:true});
+  for(const key of ['ino','mtimeNs','ctimeNs'])assert.equal(after[key],stamp[key]);
+  assert.equal(treeHash(first),before);
 });
 
-test('07-C · an imported helper cannot paint an older picture under its new key in the same process',async t=>{
+test('10-G · a question mark in a drawing path cannot select a different module',
+  {skip:process.platform==='win32'},async t=>{
+  const {dir,build,folder}=setup(t,'other.mjs?studio');
+  write(join(dir,'other.mjs'),'throw Error("Imported the wrong module")');
+  if(process.versions.bun){
+    await assert.rejects(build(),/drawing path/i);
+    assert.ok(!existsSync(join(folder,'latest.json')));
+  }else inspectBundle(await build());
+});
+
+test('10-G · an episode question drawn by a stage plug-in is part of the picture key',async t=>{
+  const {e,build,brand,channel}=setup(t);
+  brand.stage='lamp';
+  brand.plugins={stage:{lamp:'components/label.mjs'}};
+  write(join(channel,'brand.json'),brand);
+  write(join(channel,'components/label.mjs'),`export default (c,{episode})=>{
+    c.fillStyle=episode.question==="Red?"?"red":"blue"; c.fillRect(400,800,300,300);
+  }`);
+  const first=await build();
+  assert.equal(redCenter(first),false);
+  e.question='Red?';
+  write(join(channel,'episodes/switch.json'),e);
+  const next=await build();
+  assert.ok(redCenter(next),'a new question must update the stage');
+  assert.equal(await build(),next);
+  inspectBundle(first);
+});
+
+for(const statement of ["import {x} from './helper.mjs'", "import{x}from'./helper.mjs'",
+  "import {x} from /* drawing */ './helper.mjs'"])
+test('07-C, 10-G · changes to a warm helper require a restart for '+statement,async t=>{
   const {build,component,folder}=setup(t);
   const helper=join(dirname(component),'helper.mjs');
   write(helper,'export const x=10');
-  write(component,"import {x} from './helper.mjs'; export default c=>c.fillRect(x,120,90,90)");
+  write(component,statement+'; export default c=>c.fillRect(x,120,90,90)');
   const first=await build(),before=treeHash(folder);
   write(helper,'export const x=920');
   await assert.rejects(build(),/module.*changed.*restart/i);
   assert.equal(treeHash(folder),before);
   inspectBundle(first);
+});
+
+test('10-G · a stale helper stops approved speech but permits a verified film hit',async t=>{
+  const {dir,build,component,channel,events}=setup(t);
+  const helper=join(dirname(component),'helper.mjs');
+  write(helper,'export const color="blue"');
+  write(component,"import {color} from './helper.mjs'; export default c=>{c.fillStyle=color;c.fillRect(80,200,720,500)}");
+  const first=await build(),before=treeHash(first);
+  const worker=join(dir,'worker.mjs'),voiceWorker=join(dir,'voice.json'),sent=join(dir,'sent');
+  write(worker,"import {writeFileSync} from 'node:fs'; writeFileSync(process.argv[2],'sent');");
+  write(voiceWorker,{version:'offline',command:[process.execPath,worker,sent]});
+  const settings={recordings:undefined,voiceWorker};
+  let approveVoice;
+  await assert.rejects(build(settings),error=>{
+    approveVoice=error.message.match(/--approve-voice ([0-9a-f]{64})/)?.[1];
+    return Boolean(approveVoice);
+  });
+  write(helper,'export const color="red"');
+  await assert.rejects(build({...settings,approveVoice}),/module.*changed.*restart/i);
+  assert.ok(!existsSync(sent));
+  assert.equal(treeHash(first),before);
+
+  // A separate set of module URLs can paint the new picture. The stale
+  // process can then return it without importing or drawing anything.
+  const copy=join(dir,'copy');
+  fs.cpSync(channel,copy,{recursive:true});
+  const next=await build({channel:copy});
+  assert.ok(redCenter(next));
+  assert.equal(await build(),next);
+  assert.ok(!events.some(e=>e.phase==='drawing'));
+  assert.ok(!existsSync(sent));
+});
+
+test('10-G · matching file receipts cannot substitute a report from a different renderer',async t=>{
+  const {build,events}=setup(t);
+  const first=await build(),report=join(first,'qc.json');
+  const qc=json(report),expected=qc.runtimeSources['src/stage.mjs'];
+  qc.runtimeSources['src/stage.mjs']='0'.repeat(64);
+  write(report,qc);
+  sealBundle(first);
+  const before=treeHash(first);
+  const repaired=await build();
+  assert.notEqual(repaired,first);
+  assert.equal(inspectBundle(repaired).runtimeSources['src/stage.mjs'],expected);
+  assert.ok(!events.some(e=>e.phase==='drawing'));
+  assert.equal(treeHash(first),before);
+  assert.equal(await build(),repaired);
 });
 
 for(const stage of ['assembling','encoding','packaging','saving'])test('07-C · a picture replaced during '+stage+' cannot become a verified cut',async t=>{
@@ -149,7 +248,17 @@ test('07-C · a warm verified film needs no read of a cached picture or its rece
     });
   }
   syncBuiltinESMExports();
-  try{assert.equal(await build(),original);}
+  try{
+    // Prove all three named bindings actually reach the hooks before
+    // trusting an empty read log. Bun needs the media test preload.
+    const movie=join(shots,readdirSync(shots).find(name=>name.endsWith('.mp4')));
+    fs.closeSync(openSync(movie,'r'));
+    readFileSync(movie);
+    lstatSync(movie);
+    for(const op of ['openSync','readFileSync','lstatSync'])assert.ok(reads.includes(op),op);
+    reads.length=0;
+    assert.equal(await build(),original);
+  }
   finally{t.mock.restoreAll();syncBuiltinESMExports();}
   assert.deepEqual(reads,[]);
 });
