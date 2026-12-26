@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {closeSync, fstatSync, linkSync, lstatSync, openSync, realpathSync, unlinkSync, writeFileSync} from 'node:fs';
 import {isAbsolute, join, relative, resolve, sep} from 'node:path';
 import {performance} from 'node:perf_hooks';
+import {executionTrace} from './execution-trace.mjs';
 
 const phases = new Set(['preparing','checking-cache','shots','drawing','assembling','encoding',
   'verifying','packaging','registering','copying','finalizing']);
@@ -54,6 +55,64 @@ async function localBrowser() {
   return probeBrowser();
 }
 
+// Only the process that observed enqueue can measure queue time. Never
+// subtract the wall-clock timestamps in a recovered job from this clock.
+export function createAgentTrace(spec, {now = () => performance.now(), warn = console.error} = {}) {
+  const waiting = new Map();
+  let save, warned = false;
+  const unavailable = () => {
+    if (warned) return;
+    warned = true;
+    try { warn('Agent timing unavailable. Check the trace directory. Do not resubmit work for a missing trace.'); }
+    catch { /* Diagnostics cannot stop a handoff. */ }
+  };
+  try { save = destination(spec); } catch { /* Never fall back to a project directory. */ }
+  if (!save) unavailable();
+  return {
+    queued(job, retries = 0) {
+      if (!save) return;
+      try {
+        if (waiting.size >= 256) waiting.delete(waiting.keys().next().value);
+        waiting.set(job, {time:now(), retries});
+      } catch { waiting.delete(job); }
+    },
+    forget(job) { waiting.delete(job); },
+    async run(job, task, retries = 0) {
+      const queued = waiting.get(job);
+      const entry = queued?.retries === retries ? queued : undefined;
+      waiting.delete(job);
+      if (!save) return task();
+      const issues = new Set();
+      let id, start, collector;
+      try {
+        id = randomUUID();
+        start = now();
+        collector = executionTrace(id, start, issues, now);
+      } catch {
+        unavailable();
+        return task();
+      }
+      const delay = Number.isFinite(start) && Number.isFinite(entry?.time) ? start-entry.time : NaN;
+      const queueDelayMs = Number.isFinite(delay) && delay >= 0 ? delay : null;
+      if (queueDelayMs === null) issues.add('queue-unknown');
+      let outcome = 'failure';
+      try {
+        const result = await collector.run(task);
+        if (result === 'success' || result === 'cancelled') outcome = result;
+        return result;
+      } finally {
+        try {
+          const durationMs = collector.elapsed();
+          const details = collector.finish();
+          if (!save({schema:1,id,parent:null,operation:'agent',outcome,queueDelayMs,
+            retry:entry ? retries > 0 : null,concurrency:1,durationMs,
+            status:issues.size?'incomplete':'complete',issues:[...issues],...details})) unavailable();
+        } catch { unavailable(); }
+      }
+    },
+  };
+}
+
 // One direct CLI invocation, one monotonic clock. Never serialize options,
 // progress messages, provider responses, errors or the production result.
 export async function traceProduction(spec, run, probe = localBrowser) {
@@ -84,9 +143,11 @@ export async function traceProduction(spec, run, probe = localBrowser) {
     if (count(film.bytes) && count(film.frames)) ({bytes,frames} = film);
   }
   const response = {};
-  try { response.result = await run({onProgress,onMetrics}); }
+  const collector = executionTrace(id, start, issues, () => performance.now());
+  try { response.result = await collector.run(() => run({onProgress,onMetrics})); }
   catch (error) { response.error = error; }
   const end = performance.now();
+  const details = collector.finish();
   endPhase(end);
   const success = !('error' in response);
   if (success && (bytes===null || frames===null)) issues.add('missing-metrics');
@@ -112,7 +173,7 @@ export async function traceProduction(spec, run, probe = localBrowser) {
   try {
     saved = save?.({schema:1,...summary(),capabilities:flags,operation,parent:null,
       outcome:success?'success':'failure',durationMs:end-start,queueDelayMs:0,concurrency:1,
-      bytes,frames,cache,spans}) === true;
+      bytes,frames,cache,spans,...details}) === true;
   } catch { /* Preserve the result even on a partial write or full disk. */ }
   if (!saved) issues.add('trace-storage');
   return {...response,trace:{...summary(),saved}};

@@ -1,4 +1,5 @@
 import {spawn} from 'node:child_process';
+import {beginExecution} from './execution-trace.mjs';
 import {voiceCache} from './voice-cache.mjs';
 import {randomUUID} from 'node:crypto';
 import {closeSync,fstatSync,lstatSync,mkdirSync,openSync,readFileSync,readSync,rmSync,statSync} from 'node:fs';
@@ -115,12 +116,14 @@ class Worker {
     this.child.stdout.on('data',chunk=>{
       // Never queue an unsolicited line as the reply to a future request.
       const request=this.pending;
+      if(request&&!request.data.length)request.execution?.firstResponse();
       if(!request||chunk.length+request.data.length>65536)return this.fail('Unexpected speech worker output');
       request.data=Buffer.concat([request.data,chunk]);
       const end=request.data.indexOf(10);
       if(end<0)return;
       if(end!==request.data.length-1)return this.fail('Expected one worker response');
       this.pending=null;
+      request.execution?.complete();
       request.resolve(request.data);
     });
   }
@@ -132,15 +135,20 @@ class Worker {
     this.child.stdin.destroy();
     if(!this.child.killed&&this.child.exitCode===null&&this.child.signalCode===null)this.child.kill('SIGKILL');
   }
-  async render(request) {
+  async render(request,execution) {
     if(this.failed||this.pending)throw Error('Speech worker unavailable');
     let timer;
     try{
       const reply=await new Promise((resolve,reject)=>{
-        this.pending={resolve,reject,data:Buffer.alloc(0)};
+        this.pending={resolve,reject,data:Buffer.alloc(0),execution};
         timer=setTimeout(()=>this.fail('Speech worker timed out.'),this.timeoutMs);
-        this.child.stdin.write(JSON.stringify(request)+'\n');
+        const payload=JSON.stringify(request)+'\n';
+        // A failed spawn can still expose a writable stream before the
+        // asynchronous error. No worker received a request in that case.
+        if (this.child.pid) execution?.dispatch();
+        this.child.stdin.write(payload,execution ? error=>{if(!error)execution.uploaded();} : undefined);
       });
+      execution?.phase('validation');
       const line=new TextDecoder('utf-8',{fatal:true}).decode(reply);
       const result=JSON.parse(line);
       if(duplicateJsonKey(line)!==undefined||typeof result?.ok!=='boolean'||
@@ -204,21 +212,26 @@ export function voiceSession({cache,recordings,brand,workerConfig,beforeRequest,
       if(audio.rate!==24000)throw Error('Speech workers must emit 24 kHz PCM16 mono');
       return audio;
     },
-    async send(request){
+    async send(request,execution){
       if(!worker){
         const cmd=config?.command || [join(ROOT,process.platform==='win32'?'.voice/Scripts/python.exe':'.voice/bin/python'),join(ROOT,'tools/kokoro_voice.py')];
         if(!config && !exists(cmd[0]))throw Error('Run python3 tools/setup_voice.py or supply --recordings or --voice-worker.');
+        execution?.phase('launch');
         worker=new Worker(cmd,timeoutMs,Boolean(config));
+        execution?.phase(null);
       }
-      const result=await worker.render(request);
+      const result=await worker.render(request,execution);
       if(!config&&!result.ok)throw Error('Speech worker: '+result.error);
       return result;
     },
   });
   const key=(text,spec)=>digest(fingerprint,text,spec);
   let reviewed=false;
-  async function cue(episode,shot) {
-    if(recordings) {
+  function recordedCue(episode,shot) {
+    const execution=beginExecution('recording');
+    let outcome='failure';
+    try {
+      execution?.phase('prepare');
       const base=resolve(recordings,episode.id), input=join(base,shot.id+'.wav');
       if(!exists(input)) throw Error('Missing recorded cue: '+input);
       const timingFile=join(base,shot.id+'.json');
@@ -226,12 +239,17 @@ export function voiceSession({cache,recordings,brand,workerConfig,beforeRequest,
       sources.set(timingFile,signature(timingFile));
       if (shot.actions?.length && !exists(timingFile)) throw Error(shot.id + ': supply recorded phrase/word timings or named marks beside the WAV');
       const bytes=recordedBytes(input,cache), duration=bytes.length/48000;
+      execution?.phase('validation');
       const timing = exists(timingFile) ? json(timingFile) : [{start:0,end:duration,text:shot.voice}];
       const measured = Array.isArray(timing) ? {spans:timing} : timing;
       validateTimings(measured,duration,timingFile);
       if(Object.hasOwn(measured,'bytes'))throw Error('Recording timings cannot supply audio bytes: '+timingFile);
+      outcome='success';
       return {bytes,...measured};
-    }
+    }finally{execution?.finish(outcome);}
+  }
+  async function cue(episode,shot) {
+    if(recordings)return recordedCue(episode,shot);
     if(config&&!reviewed){
       const selection=(episode.shots??[shot]).map(s=>{
         const {spec,groups}=passages(s,brand);

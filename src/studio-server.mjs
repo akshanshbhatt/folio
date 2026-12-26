@@ -83,7 +83,12 @@ export async function startStudioServer(folder, port = 8766, options = {}) {
       return file;
     },
   };
-  studio.agents = agentService(root,studio.changed,options.agents);
+  let agentOptions = options.agents;
+  if (options['trace-dir'] !== undefined) {
+    const {createAgentTrace} = await import('./studio-trace.mjs');
+    agentOptions = {...agentOptions,trace:createAgentTrace({root,dir:options['trace-dir']})};
+  }
+  studio.agents = agentService(root,studio.changed,agentOptions);
   const result = await startReviewServer({storeDir, port, studio});
   const access = remoteAccess(result.port, remote => createReviewServer({storeDir,studio,remote}).server, root, options.pairingDir);
   studio.access = access;

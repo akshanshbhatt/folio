@@ -8,7 +8,8 @@ import {channelChoices} from './scene-renderers.mjs';
 
 const help = `folio studio init DIR [--title NAME] [--agent NAME] [--voice PROVIDER] [--brief TEXT] [--compute TEXT]
 folio studio demo NEW_DIR [--format hd|short] [--renderers]
-folio studio serve DIR [--port 8766] [--open] [--tailscale] [--channel DIR [--episode ID]] [--recordings DIR]
+folio studio serve DIR [--port 8766] [--open] [--tailscale] [--channel DIR [--episode ID]] [--recordings DIR] [--trace-dir DIR]
+  Record agent timing in an existing private directory outside the project.
 folio studio discover ROOT [ROOT ...]
 folio studio list DIR
 folio studio jobs DIR VIDEO [--id JOB]
@@ -40,7 +41,7 @@ Results are JSON. Add --json for JSON errors on stderr. See docs/studio.md for e
 const projectFlags = 'title agent brief compute voice';
 const videoFlags = 'title agent voice format width height finish release';
 const allowed = {
-  init:projectFlags, demo:'format renderers', serve:'port open tailscale channel episode recordings', discover:'', list:'', search:'video',
+  init:projectFlags, demo:'format renderers', serve:'port open tailscale channel episode recordings trace-dir', discover:'', list:'', search:'video',
   add:videoFlags, 'edit-project':'base '+projectFlags, 'edit-video':'base '+videoFlags, rename:'base title',
   performance:'base standout tags note', context:'target agent channel episode', compare:'target from to', jobs:'id',
   renderer:'target base use channel episode',
