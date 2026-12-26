@@ -222,7 +222,17 @@ function archive(root, row) {
   }
 }
 
-export function lockedQueue(root, edit, checkAccess) {
+export async function lockedQueue(root, edit, checkAccess) {
+  try { return await updateQueue(root,edit,checkAccess); }
+  catch (error) {
+    if (error.code !== 'ENOSPC' && error.code !== 'EDQUOT') throw error;
+    // A history write can have succeeded even when removing the queue row failed.
+    throw Object.assign(new ReviewError('Cannot confirm the queue update. Check disk space and quota on the host, then inspect Project queue and Recent jobs before retrying.',507),
+      {code:error.code});
+  }
+}
+
+function updateQueue(root, edit, checkAccess) {
   const dir = folder(root,true);
   return withLock(join(dir,'.start.lock'), () => {
     checkAccess?.();

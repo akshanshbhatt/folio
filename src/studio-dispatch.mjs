@@ -5,12 +5,17 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {atCheckpoint,checkLocation,claim,complete,projectQueue,queueLimit} from './studio-queue.mjs';
 
 const requests = new Map();
-let root, pumping = false;
+let root, pumping = false, storageFailure = false;
 const interrupted = 'The local job stopped unexpectedly. Check the active cut or delivery folder before retrying.';
+
+function checkStorage(error) {
+  if (error?.code === 'ENOSPC' || error?.code === 'EDQUOT') storageFailure = true;
+}
 
 // The worker may be inside synchronous media code. It waits here only at
 // safe boundaries and never while the dispatcher holds the admission lock.
 async function gate(original, message, signal) {
+  if (storageFailure) throw Error('Storage unavailable.');
   const {id} = original;
   let answer;
   do {
@@ -49,6 +54,7 @@ function run(request) {
     worker.on('message',message => {
       if (outcome || exited) return;
       clearTimeout(timer);
+      if (message.result) checkStorage(message);
       if (performance.now() >= deadline) return expire();
       if (message.result) {
         outcome = message.result;
@@ -56,12 +62,16 @@ function run(request) {
         // timer should not hold the execution slot after a completed cut.
         void worker.terminate();
       }
-      else gate(request.job,message,signal).catch(() => {
+      else gate(request.job,message,signal).catch(error => {
+        checkStorage(error);
         Atomics.store(signal,0,-2);
         Atomics.notify(signal,0);
       }).finally(arm);
     });
-    worker.on('error',() => { outcome ??= {status:'failed',error:interrupted}; });
+    worker.on('error',error => {
+      checkStorage(error);
+      outcome ??= {status:'failed',error:interrupted};
+    });
     worker.once('exit',() => {
       exited = true;
       clearTimeout(timer);
@@ -92,8 +102,15 @@ async function pump() {
       const request = requests.get(id);
       let result;
       try { result = await run({...request,predecessor}); }
-      catch { result = {status:'failed',error:interrupted}; }
+      catch (error) {
+        checkStorage(error);
+        result = {status:'failed',error:interrupted};
+      }
+      // Let the worker unwind before recording the failure. If the final
+      // save was authorized, complete() preserves the unknown outcome.
+      if (storageFailure) result = {status:'failed',error:'Check free disk space and storage quota before retrying.'};
       await complete(root,request.job,result);
+      if (storageFailure) process.exit(1);
       requests.delete(id);
     }
   } finally {
@@ -102,6 +119,7 @@ async function pump() {
 }
 
 process.on('message',request => {
+  if (storageFailure) return;
   root ??= request.root;
   if (request.root !== root) return;
   // A parked worker cannot reach the next claim to discard cancellations.

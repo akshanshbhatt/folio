@@ -1213,7 +1213,8 @@ async function load(ifCurrent, compareCount, background = false) {
   // while the read was travelling over a slower connection.
   const serial = generation;
   const safe = () => !ifCurrent || (serial === generation && canRefresh(ifCurrent) &&
-    (!background || (!document.hidden && !$('jobIssue')?.dataset.unconfirmed && !$('trustRender')?.checked && !$('standoutFormat')?.value &&
+    (!background || (!document.hidden && !$('jobIssue')?.dataset.unconfirmed && !$('queueError')?.dataset.unconfirmed &&
+      !$('trustRender')?.checked && !$('standoutFormat')?.value &&
       !document.querySelector('.patterns [data-tag]:not([data-tag=""])[aria-pressed=true]'))));
   if (!safe()) return false;
   const signal = background ? AbortSignal.timeout(10000) : undefined;

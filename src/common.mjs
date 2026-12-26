@@ -1,5 +1,6 @@
 import {createHash, randomUUID} from 'node:crypto';
-import {existsSync, readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, renameSync} from 'node:fs';
+import {closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, statSync,
+  mkdirSync, writeFileSync, renameSync, unlinkSync} from 'node:fs';
 import {dirname, join, resolve, relative, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
@@ -33,11 +34,35 @@ export const treeHash = dir => digest(...readdirSync(dir).sort().map(name => {
   const file = join(dir, name);
   return [name, statSync(file).isDirectory() ? treeHash(file) : digest(readFileSync(file))];
 }));
+// A short write or a failed close can leave a file behind. Only remove the
+// file we opened, even if another writer has since reused the same name.
+export function writeExclusive(path, contents, destination) {
+  const fd = openSync(path,'wx');
+  let original;
+  function owned() {
+    if (!original) return;
+    const current = lstatSync(path,{bigint:true,throwIfNoEntry:false});
+    if (current?.isFile() && current.dev === original.dev && current.ino === original.ino &&
+        current.birthtimeNs === original.birthtimeNs) return current;
+  }
+  try {
+    try {
+      original = fstatSync(fd,{bigint:true});
+      writeFileSync(fd,contents);
+    } finally { closeSync(fd); }
+    const written = owned();
+    if (!written) throw Error('Temporary file changed before publication.');
+    if (destination !== undefined) renameSync(path,destination);
+    return written;
+  } catch (error) {
+    try { if (owned()) unlinkSync(path); } catch { /* Preserve the original storage error. */ }
+    throw error;
+  }
+}
 export function write(file, value) {
   mkdirSync(dirname(file), {recursive:true});
-  const tmp = file + '.' + randomUUID() + '.tmp';
-  writeFileSync(tmp, typeof value === 'string' ? value : JSON.stringify(value,null,2) + '\n');
-  renameSync(tmp,file);
+  writeExclusive(file + '.' + randomUUID() + '.tmp',
+    typeof value === 'string' ? value : JSON.stringify(value,null,2) + '\n',file);
 }
 export function inside(base, name) {
   const path = resolve(base, name);

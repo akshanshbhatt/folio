@@ -97,6 +97,7 @@ function mountQueue({queuePanel:panel, home, href, esc, notice}, model, send) {
   }
   function draw() {
     const {queue, pending, error, offline} = model;
+    const locked = pending || offline || !!model.storageError;
     if (list.contains(document.activeElement)) focus = document.activeElement;
     const ids = new Set(queue.map(job => job.id));
     if ((!rows.size && queue.length) || error || offline) panel.open = true;
@@ -111,6 +112,7 @@ function mountQueue({queuePanel:panel, home, href, esc, notice}, model, send) {
     }
     problem.hidden = !(error || offline);
     problem.textContent = error || (offline ? 'Unable to check the queue. Reconnecting…' : '');
+    if (model.storageError) problem.dataset.unconfirmed = 'true';
     for (const [id, item] of rows) {
       if (ids.has(id)) continue;
       item.row.remove();
@@ -125,7 +127,7 @@ function mountQueue({queuePanel:panel, home, href, esc, notice}, model, send) {
       const level = priorityOf(job);
       row.dataset.priority = level;
       if (!pending && priority.value !== level) priority.value = level;
-      priority.disabled = pending || offline || job.finalizing || !waiting(job);
+      priority.disabled = locked || job.finalizing || !waiting(job);
       arrows.forEach(button => {
         const neighbor = queue[i + (button.dataset.direction === 'up' ? -1 : 1)];
         const movable = waiting(job) && waiting(neighbor) && priorityOf(neighbor) === level;
@@ -145,9 +147,9 @@ function mountQueue({queuePanel:panel, home, href, esc, notice}, model, send) {
       const resume = job.status === 'paused';
       toggle.dataset.control = resume ? 'resume' : 'pause';
       toggle.textContent = resume ? 'Resume' : 'Pause';
-      toggle.disabled = cancel.disabled = pending || offline || job.finalizing || !['queued','running','paused'].includes(job.status);
+      toggle.disabled = cancel.disabled = locked || job.finalizing || !['queued','running','paused'].includes(job.status);
     });
-    drag.reconcile(groups, pending || offline);
+    drag.reconcile(groups, locked);
     // Disabling or reparenting a focused control can send focus to the page.
     // Keep the user on the same job unless they have moved elsewhere.
     if (!pending && focus) {
@@ -389,6 +391,7 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
       if (await refresh()) return;
       issue.textContent = 'Save your draft or finish the open edit before refreshing job settings.';
     } catch (error) { issue.textContent = error.message; }
+    if (model.storageError) issue.textContent = model.storageError + ' ' + issue.textContent;
     reload.disabled = false;
     issue.hidden = false;
   }
@@ -437,9 +440,9 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
     },
     error(error) {
       issue.textContent = error.status ? error.message : 'Could not confirm the start. Check Project queue and Recent jobs before trying again.';
-      if (!error.status) issue.dataset.unconfirmed = 'true';
+      if (!error.status || model.storageError) issue.dataset.unconfirmed = 'true';
       issue.hidden = false;
-      stale = !error.status || error.status === 409;
+      stale = !!issue.dataset.unconfirmed || error.status === 409;
     },
   };
 }
@@ -491,7 +494,7 @@ export function mountJobs(panel, api) {
     schedule();
   }
   async function send(op) {
-    if (model.pending || model.offline || disposed) return;
+    if (model.pending || model.offline || model.storageError || disposed) return;
     const ordering = ['priority','move','reorder'].includes(op.control);
     generation++;
     clearTimeout(timer);
@@ -511,8 +514,11 @@ export function mountJobs(panel, api) {
         video?.watch(job);
       }
     } catch (error) {
-      if (model.submitting) video.error(error);
-      else model.error = error.message;
+      // A successful poll cannot confirm a failed queue write. Keep the
+      // last safe error and refuse further writes until an explicit refresh.
+      if (error.status === 507) model.storageError = error.message;
+      if (model.submitting || model.storageError) video?.error(error);
+      if (!model.submitting) model.error = error.message;
     } finally {
       // Keep controls locked through this read, including after a conflict.
       if (!disposed) await check();

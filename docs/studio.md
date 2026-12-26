@@ -334,6 +334,25 @@ For a delivery with suffix `client-2`, inspect `study-axle-v2-client-2/delivery.
 
 If the files agree, use the existing output. If evidence conflicts, stop and have the project owner check it. Only start a separate job after inspection, with a new cut number or a fresh delivery suffix. Reload an older page before starting another job. Studio keeps unknown attempts alongside the 12 most recent jobs so their cut numbers and delivery paths stay reserved. Studio also recognizes older **Failed** records that still carry the final save flag. For other interruptions recorded by an older version, apply the same checks before retrying.
 
+### When the project disk fills up
+
+Suppose you start a Review render for `rolling-wheel` and Studio reports that it cannot confirm the queue update. Stop submitting work. Check free space and the project owner's storage quota. A remote browser may only say **Check Studio on the host**. Leave the queue, history, receipts and output folders in place.
+
+The warning stays visible and queue controls stay disabled in the open page. A background update cannot clear it. After freeing space, select **Refresh job settings** or reopen the project after saving your draft. Check **Project queue** and **Recent jobs**. From the project host you can also [read the saved attempts](#follow-one-job-across-a-reconnect) without starting a worker.
+
+~~~sh
+node src/cli.mjs studio jobs \
+  .folio/studio-demo rolling-wheel --json
+~~~
+
+- If the attempt is still queued or running, follow that ID. A failed pause or cancel can leave the previous state in force.
+- If the result is complete, use the existing output. If the outcome is unknown, [inspect the cut or delivery](#check-an-interrupted-save) before doing anything else.
+- If no matching attempt was admitted, check the destination and submit once when ready. A storage error never authorizes an automatic retry.
+
+If a worker reports a full disk or quota error, its dispatcher stops before starting the next job. Check every waiting attempt from that dispatcher. Unfinished jobs appear as interrupted once the dispatcher exits. Other Studio processes can still have work in progress.
+
+Studio discards its own incomplete queue writes when it can verify ownership. A stopped process, an inaccessible folder or a second storage error may leave a temporary file behind. Keep it for inspection until the owner can confirm no writer is using it.
+
 ### Recover from changes or failure
 
 Studio checks the source selection, video settings, saved revisions, review state and active cut at submission and when work starts. A new saved revision can make a waiting job fail even if the text is identical. Renders queued together for one video can follow each other in either order if the other saved inputs still match. Registering an unrelated cut can invalidate waiting work. Keep the trusted source files available and unchanged while work is queued.
