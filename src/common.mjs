@@ -22,6 +22,12 @@ export function duplicateJsonKey(source) {
     }
   }
 }
+// Canonicalize structured inputs without reordering lists or changing file hashes.
+export function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+}
 export const digest = (...values) => {
   const hash = createHash('sha256');
   for (const value of values) {

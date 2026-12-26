@@ -1,0 +1,17 @@
+{
+  "id": "pulleys",
+  "scenes": [
+    {
+      "id": "opening",
+      "shots": [
+        {
+          "id": "axle",
+          "uses": [
+            {"asset":"axle-marker","variant":"standard","revision":"v2","representation":"svg","roles":["designer"]},
+            {"asset":"drawing-face","variant":"regular","revision":"v1","representation":"ttf","roles":["designer"]}
+          ]
+        }
+      ]
+    }
+  ]
+}

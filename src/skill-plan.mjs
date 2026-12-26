@@ -1,6 +1,6 @@
 // Plan from validated registry records only. Discovery and tool verification
 // stay with the host. An assignment cannot add guides or run a command.
-import {digest} from './common.mjs';
+import {canonical, digest} from './common.mjs';
 import {isSkillId} from './skill-files.mjs';
 import {toolBlocker, toolOptions, validateSkillGraph} from './skill-index.mjs';
 import {stages} from './studio-stages.mjs';
@@ -102,11 +102,6 @@ function checkRoles(selected, inputs, blockers) {
   }
 }
 
-function canonical(value) {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value === null || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.keys(value).sort().map(key => [key,canonical(value[key])]));
-}
 const pin = ({id,version,digest}) => ({id,version,digest});
 
 export function resolveSkills(registry, request, {looks} = {}) {

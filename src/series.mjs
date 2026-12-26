@@ -21,13 +21,13 @@ export function validateBinding(binding) {
   need(binding.shot === undefined || safeId(binding.shot), 'Invalid seriesContext.shot');
 }
 
-export function openSeries(file) {
-  const manifest = realpathSync(file), root = dirname(manifest), series = json(manifest);
+export function openSeries(file, {read = json, resolveFile = realFile} = {}) {
+  const manifest = realpathSync(file), root = dirname(manifest), series = read(manifest);
   need(series?.version === 1 && safeId(series.id), 'Expected series version 1 and a series ID');
   const episodes = new Map();
   for (const path of list(series.episodes, 'episode files')) {
-    const source = realFile(root, localPath(path, 'episode'));
-    const episode = json(source);
+    const source = resolveFile(root, localPath(path, 'episode'));
+    const episode = read(source);
     need(safeId(episode.id) && !episodes.has(episode.id), 'Invalid or duplicate episode ID: ' + episode.id);
     episodes.set(episode.id, {file: source, data: episode});
   }

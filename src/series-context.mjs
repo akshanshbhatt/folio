@@ -43,6 +43,17 @@ function locateShot(episode, shotId) {
   return selected;
 }
 
+// Structured locations let a scoped caller explain a conflict without
+// forwarding arbitrary text from a series file.
+export class DecisionConflict extends Error {
+  constructor(message, key, scope, lockedBy) {
+    super(message);
+    this.key = key;
+    this.scope = scope;
+    this.lockedBy = lockedBy;
+  }
+}
+
 function decisionsFor(scopes, role) {
   const decisions = new Map();
   for (const [scope, scopeId, document] of scopes) {
@@ -51,7 +62,8 @@ function decisionsFor(scopes, role) {
       need(record(row), 'Invalid default');
       if (!recipients(row.roles).includes(role)) continue;
       need(keyName(row.key), 'Invalid decision key');
-      need(!seen.has(row.key), 'Conflicting ' + scope + ' defaults for ' + role + ': ' + row.key);
+      if (seen.has(row.key)) throw new DecisionConflict(
+        'Conflicting ' + scope + ' defaults for ' + role + ': ' + row.key, row.key, scope);
       seen.add(row.key);
       need(row.locked === undefined || typeof row.locked === 'boolean', 'locked must be a boolean');
       const decision = {...provenance(row),scope,scopeId,locked:row.locked === true};
@@ -59,8 +71,11 @@ function decisionsFor(scopes, role) {
       const history = [];
       if (prior) {
         const {history:ancestors,...parent} = prior;
-        need(!parent.locked || isDeepStrictEqual(parent.value,decision.value),
-          'Locked decision ' + row.key + ' from ' + parent.scope + ' conflicts with ' + scope);
+        if (parent.locked && !isDeepStrictEqual(parent.value,decision.value)) {
+          const origin = ancestors.find(entry => entry.locked) ?? parent;
+          throw new DecisionConflict('Locked decision ' + row.key + ' from ' + origin.scope +
+            ' conflicts with ' + scope, row.key, scope, origin.scope);
+        }
         history.push(...ancestors,parent);
         decision.locked ||= parent.locked;
       }

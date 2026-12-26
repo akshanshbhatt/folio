@@ -57,7 +57,7 @@ The original draft put the binding in `studio.json`. [Studio responses](../../sr
 }
 ```
 
-**Proposed operator command** from the checkout, with the project folder in `$p`.
+Use the [Workshop inspection guide](../studio-identity.md) from the checkout, with the project folder in `$p`.
 
 ```sh
 node src/cli.mjs studio identity "$p" gears --target scene/axle
@@ -148,7 +148,7 @@ Provide agents with allowed values and logical asset IDs only. Keep native files
 
 ## Acceptance and rollout
 
-Proposed tests in `tests/studio-identity.test.mjs` should use isolated directories and synthetic artwork. Start each slice by documenting the concrete command or user action and expected result. Write the failing case before its implementation.
+The [inspection tests](../../tests/studio-identity.test.mjs) use disposable projects and the shared Workshop library. Start each slice by documenting the concrete command or user action and expected result. Write the failing case before its implementation.
 
 | ID | Fixture or operation | Required result |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
 import {isDeepStrictEqual, parseArgs} from 'node:util';
 import {lstatSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {json} from './common.mjs';
+import {json, safeId} from './common.mjs';
 import {changeStudio, getStudio, initStudio, openStudio, readVideo, studioBinding, studioContext, videoFolder} from './studio.mjs';
 import {ReviewConflict, ReviewError, ReviewNotFound} from './review-engine.mjs';
 import {channelChoices} from './scene-renderers.mjs';
@@ -23,6 +23,8 @@ folio studio edit-video DIR VIDEO --base N [--title NAME] [video settings]
 folio studio performance DIR VIDEO --base N [--standout yes|no] [--tags 'tag one, tag two'] [--note TEXT]
   Use performance.revision from context, or 0 for the first mark. Clear tags or notes with --tags '' or --note ''.
 folio studio context DIR VIDEO [--target script|scene/ID] [--agent NAME] [--channel DIR [--episode ID]]
+folio studio identity DIR VIDEO --target scene/ID [--json]
+  Inspect the designer's rules and assets locally. An unbound video returns null. See docs/studio-identity.md.
 folio studio ops --help   List videos, stages, scenes, dependencies and revisions. Preview and apply a Script edit.
 folio studio renderer DIR VIDEO --target scene/ID --base N --use folio|remotion|hyperframes|blender [--channel DIR [--episode ID]]
 folio studio compare DIR VIDEO --target KEY --from N [--to N]
@@ -44,7 +46,7 @@ const allowed = {
   init:projectFlags, demo:'format renderers', serve:'port open tailscale channel episode recordings trace-dir', discover:'', list:'', search:'video',
   add:videoFlags, 'edit-project':'base '+projectFlags, 'edit-video':'base '+videoFlags, rename:'base title',
   performance:'base standout tags note', context:'target agent channel episode', compare:'target from to', jobs:'id',
-  renderer:'target base use channel episode',
+  identity:'target', renderer:'target base use channel episode',
   save:'target base if-assignment file outputs workflow stage role summary status agent', note:'target base author text',
   restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
   render:'version channel episode source-version recordings voice-worker approve-voice profile subs trace-dir trace-browser', deliver:'version dir trace-dir trace-browser',
@@ -145,6 +147,24 @@ async function execute(argv,report) {
   if (action === 'demo') {
     const {createStudioDemo} = await import('./studio-demo.mjs');
     return print(await createStudioDemo(dir, o));
+  }
+  if (action === 'identity') {
+    const shot = o.target?.startsWith('scene/') && o.target.slice(6);
+    if (!safeId(shot) || shot.length > 80 || shot === 'projects') throw new ReviewError('Choose one shot with --target scene/ID.');
+    let identity;
+    try {
+      const {root} = openStudio(dir,{checkPins:true});
+      const check = pinProject(root,videoId);
+      identity = await import('./studio-identity.mjs');
+      check();
+      const selection = identity.resolveIdentity(root,{video:videoId,shot});
+      check();
+      return print(selection);
+    } catch (error) {
+      // Only the resolver's public diagnostics and our folder conflict are safe to expose.
+      if (error instanceof ReviewConflict || (identity && error instanceof identity.IdentityError)) throw error;
+      throw new ReviewError('Cannot inspect identity. Check the Studio project, video and private library.');
+    }
   }
   if (action === 'jobs') {
     try {
