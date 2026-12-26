@@ -10,9 +10,9 @@ const paths=[
   '/usr/bin/chromium','/usr/bin/google-chrome','/usr/bin/chromium-browser'
 ];
 // Each production receives its own temporary browser profile.
-export function launchLocalBrowser(){
+export function launchLocalBrowser({handleSIGINT=true,handleSIGTERM=true}={}){
   const executablePath=process.env.FOLIO_BROWSER || process.env.FOLIOFILM_BROWSER || paths.find(exists);
-  return chromium.launch({executablePath,headless:true});
+  return chromium.launch({executablePath,headless:true,handleSIGINT,handleSIGTERM});
 }
 
 export async function webPlate(channel,shot,theme,width){

@@ -118,11 +118,26 @@ test('browser queue holds, cancels and reorders real renders and deliveries by k
   const master = await render('master');
   assert.equal(master.priority,'low');
   const paused = await pauseActive(master);
+  const bookmark = page.url();
+  assert.equal(new URL(bookmark).searchParams.get('job'),master.id);
   await page.reload();
   await row(master).getByRole('button',{name:'Resume'}).waitFor();
+  assert.equal(await page.locator('#jobStatus').getAttribute('data-job-id'),master.id);
   const waiting = await render('review');
   assert.equal(waiting.version,'v3');
   await order(master,waiting);
+  assert.equal(new URL(page.url()).searchParams.get('job'),waiting.id);
+  // 07-B · A reopened bookmark must still follow the older attempt. Neither
+  // the waiting review nor another client may change the selected job.
+  const observer = await browser.newPage();
+  const submissions = [];
+  observer.on('request',req => {if (req.method()==='POST') submissions.push(req.url());});
+  await observer.goto(bookmark);
+  const observed = observer.locator('#jobStatus');
+  await observed.waitFor();
+  assert.equal(await observed.getAttribute('data-job-id'),master.id);
+  assert.equal(await observed.getAttribute('data-status'),'paused');
+  assert.ok((await observed.textContent()).includes(paused.progress.message));
   assert.equal((await control(waiting,'Pause')).status,'paused');
   assert.equal(state(waiting).startedAt,undefined);
   await page.goto(studio.url);
@@ -134,6 +149,10 @@ test('browser queue holds, cancels and reorders real renders and deliveries by k
   await row(waiting).waitFor({state:'detached'});
   assert.equal((await control(master,'Resume')).status,'running');
   const ready = await until(master,'succeeded');
+  await observer.locator('#jobStatus[data-status=succeeded]').waitFor();
+  assert.equal(await observed.getAttribute('data-job-id'),master.id);
+  assert.deepEqual(submissions,[]);
+  await observer.close();
   assert.ok(ready.pausedMs > 0);
   assert.equal(ready.result.version,'v2');
   assert.equal(studioContext(root,video).review.active,'v2');

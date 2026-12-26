@@ -88,9 +88,74 @@ Under the project queue lock, the server compares the ordered IDs of waiting job
 
 Each render retains its reserved version and source when moved. The last successful render for a video becomes active. Delivery stays tied to its selected master. A worker checks inputs again before starting, observes controls at checkpoints and protects the final save against interruption.
 
-The dispatcher holds requests in memory and can continue after the server closes. Studio keeps the last 12 finished browser attempts per video in `.folio/studio-jobs/VIDEO.json`. After a dispatcher or machine failure, the operator checks the outputs and explicitly retries unfinished work. Studio never replays the queue files as commands. Direct CLI jobs and the optional review worker run independently.
+The dispatcher holds authorized requests in memory and can continue after the server closes. It checks the attempt and the original directories on claim, at checkpoints and on completion. Studio never replays the queue files as commands. A project accepts up to 128 unfinished browser jobs. Direct CLI jobs and the optional review worker run independently.
+
+### How an interrupted job settles
+
+Suppose Studio registers v2 and the dispatcher exits. The active version tells you which cut Studio selected. The job history tells you whether the dispatcher recorded the result. The two writes can finish independently.
+
+~~~mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 16
+    padding: 6
+---
+flowchart TD
+    A[Dispatcher stopped] --> B{Saved result?}
+    B -->|Yes| C[Keep result]
+    B -->|No| D{Final save started?}
+    D -->|No| E[Failed]
+    D -->|Yes| F[Outcome unknown]
+    F --> G[Inspect files]
+~~~
+
+The dispatcher records permission for the final save under the queue lock before waking the worker. It archives the result in `.folio/studio-jobs/VIDEO.json` before removing the queue entry. Readers check the queue first and then the history. A matching result wins even if the queue entry survives. The next writer repairs that entry and restores any matching successor’s input version. If the two records disagree, Studio refuses the operation and leaves both records for inspection.
+
+An interruption during the save leaves the outcome unknown whether v2 exists or not. Studio keeps these attempts beyond the usual 12 most recent records per video, reserves their cut numbers and delivery paths, and rejects retries. A stale form must reload. Follow the [interrupted save guide](studio.md#check-an-interrupted-save) before starting a separate job. The owner check uses a local host name and process ID. A renamed host, reused process ID or inaccessible machine can leave a job apparently running. Confirm ownership on the original host before taking any action.
 
 [Local delivery](studio.md#delivery-checks) stages the current Studio master and supporting files, verifies copied bytes, rechecks freshness and moves the finished package into a new folder outside the project. The browser restricts this to a sibling folder with an optional suffix. The CLI can choose another destination. The package records metadata, file hashes and warnings about unresolved review requests or incomplete release checks. Approval and publication remain separate human decisions. [Studio roadmap](studio-roadmap.md)
+
+### When a voice request can run
+
+A proof of `rolling-wheel` with the `one-turn` shot has three sentences. With a new custom worker cache, [the first command](voice.md#review-missing-takes) asks for three requests and sends zero. If the service returns the first take and loses the second reply, the next review covers two passages. Recover the second from the provider if possible. The third has never left Folio.
+
+~~~mermaid
+flowchart TD
+    A[Review missing takes] -->|Approve| B[Lock one take]
+    B --> C[Recheck inputs]
+    C --> D[Save unknown]
+    D --> E[Ask worker once]
+    E -->|Verified| F[Save WAV and receipt]
+    E -->|Lost reply| H[Check history]
+~~~
+
+The [voice cache](../src/voice-cache.mjs) uses one receipt per distinct passage. A review covers the ordered shot selection, worker and voice settings, working directory, cache and current missing receipts. A receipt change invalidates the original approval. A second renderer must check again under the same writer lock. No lock is held while waiting for the editor to approve or for earlier pictures to render.
+
+Folio records uncertainty before dispatch. A stop in that window can require a history check even if no request left the machine. Only a verified local refusal can change the state to **not sent**. An unmatched WAV and receipt block custom generation. Ready takes must match the request key, byte count, SHA-256 and PCM layout. The WAV and receipt are separate files on a trusted local filesystem. They cannot prove who created the audio or whether anyone was charged. A custom program can still make its own retries. Inspect it and disable them before use.
+
+### Recheck access before saving
+
+An editor taps **Save** on the wheel demo while another writer holds the project lock. The host revokes that browser before the lock opens. The pending request must leave the saved revision untouched. The same rule applies to a render waiting for a queue slot and a note waiting for a review lock. The [admission tests](../tests/studio-remote-admission.test.mjs) exercise these boundaries with disposable data.
+
+~~~mermaid
+flowchart TD
+    A[Check browser and origin] --> B[Check edit token]
+    B --> C[Wait for writer lock]
+    C --> D{Still paired?}
+    D -->|Yes| E[Apply change]
+    D -->|No| F[Stop before saving]
+~~~
+
+The [remote listener](../src/studio-remote.mjs) binds each session to one browser credential and Tailscale device. The edit token changes on re-pairing or host restart. Studio also identifies the project separately so a new project at the same address cannot inherit a pending edit. The server checks permission again after reading the request, waiting for the lock and preparing any frame captures. A denied request cannot publish notes, submit a review or start a dispatcher.
+
+The [pairing store](../src/studio-pairings.mjs) keeps the existing private file location so the host can revoke earlier credentials. The project identifier also covers the filesystem device and folder creation time. An old record without a matching identifier needs a new owner code. A volume change can require pairing again. The identifier travels in the authenticated project response and remote media URLs. It cannot grant access by itself. A browser needs a valid cookie, the correct device and a matching project to stream a file.
+
+If one tab pairs again, an older tab cannot use **Forget this browser** with its old edit token. The host checks its Tailscale device list every 30 seconds. A missing or replaced device loses active media streams at the next refresh. A changed project folder shuts down the remote listener.
+
+For example, a paired editor registers a second cut while the first cut is still preparing. If the owner revokes the browser while it waits, Studio releases the waiting claim without probing or hashing the second movie. It checks access again after loading the preparation module and while waiting for the cut, registry and review locks. These checks use the current session. Full file and review checks still run at entry and publication. Preparation already in progress can finish, but the revoked request cannot publish its result. A read-only preparation already underway can finish, but the revoked request cannot activate the cut.
+
+A browser can lose access **after** a change commits. The host keeps that change and any admitted job. The stale browser receives no pending result or project-specific error. Follow the [remote access guide](studio.md#use-studio-over-tailscale), check the latest saved text, review round or job history and decide whether another action is needed. Reconnecting never grants permission to repeat an old request.
 
 ## Product boundary
 

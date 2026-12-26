@@ -1,17 +1,18 @@
 // Optional regeneration. The checked-in performance is sufficient for an ordinary run.
 import {mkdtempSync,mkdirSync,rmSync,writeFileSync,existsSync,readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {join,resolve} from 'node:path';
+import {dirname,join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {parseArgs} from 'node:util';
 import {voiceSession,wav} from '../../src/speech.mjs';
 import {ff,json,write} from '../../src/common.mjs';
 import {spawnSync} from 'node:child_process';
-const {values}=parseArgs({options:{script:{type:'string'},out:{type:'string'},'voice-worker':{type:'string'}}});
-if(!values.script||!values.out||existsSync(values.out))throw Error('Supply --script script.json --out NEW_DIR [--voice-worker config.json]');
+const {values}=parseArgs({options:{script:{type:'string'},out:{type:'string'},'voice-worker':{type:'string'},'approve-voice':{type:'string'}}});
+if(!values.script||!values.out||existsSync(values.out))throw Error('Supply --script script.json --out NEW_DIR [--voice-worker config.json [--approve-voice TOKEN]]');
 const script=json(values.script),scratch=mkdtempSync(join(tmpdir(),'folio-history-voice-'));
 const spec={name:'af_bella',speed:1,lang:'en-us'};
-const session=voiceSession({cache:join(scratch,'cache'),brand:{voice:spec},workerConfig:values['voice-worker']});
+const cache=values['voice-worker']?join(dirname(resolve(values.out)),'.folio','voice'):join(scratch,'cache');
+const session=voiceSession({cache,brand:{voice:spec},workerConfig:values['voice-worker'],approveVoice:values['approve-voice']});
 try{
   const buffers=[],beats=[],rate=24000;
   let samples=0;
@@ -20,7 +21,7 @@ try{
     if(i)silence(9600);
     const startSample=samples;silence(4800);
     const offset=samples;
-    const take=await session.cue({id:'paper-sneeze'},beat);
+    const take=await session.cue({id:'paper-sneeze',shots:script.beats},beat);
     buffers.push(take.bytes);samples+=take.bytes.length/2;
     silence(7200);
     const spans=take.spans.map(s=>({start:(offset+Math.round(rate*s.start))/rate,end:(offset+Math.round(rate*s.end))/rate,text:s.text}));

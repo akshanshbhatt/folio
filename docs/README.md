@@ -32,7 +32,7 @@ Studio and the workflow engine have different units of work. In Studio you save 
 
 ## Work with an editor or agent
 
-Start with the [subscription walkthrough](subscriptions.md) for a manual exchange. For automation, read the [Studio handoff files](studio.md#project-files-and-handoff), [review worker contract](studio.md#review-worker-contract), [workflow adapter contract](workflows.md#connect-a-program-or-agent) and [provider configuration](models.md).
+Start with the [subscription walkthrough](subscriptions.md) for a manual exchange. To inspect a project locally, [trace dependencies](studio-traversal.md) and [preview a Script edit](studio-operations.md). For automation, read the [Studio handoff files](studio.md#project-files-and-handoff), [review worker contract](studio.md#review-worker-contract), [workflow adapter contract](workflows.md#connect-a-program-or-agent) and [provider configuration](models.md).
 
 Submitting a review saves it locally. A watcher reports pending work. For automatic revisions, [assign Codex or Antigravity to a stage](agent-handoff.md) or run a trusted worker. An agent name in a project records a preference. It does not sign in to a service or start a process.
 
