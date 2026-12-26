@@ -30,8 +30,6 @@ flowchart TD
 
 Identity work can proceed independently of discovery. The shared pilot needs both before a complete look can be handed to Studio. This diagram describes implementation dependencies. A video can still start from an existing cut or a manual task.
 
-The [local project backend proposal](08-project-storage.md) covers which files own a decision, how a save survives a lost reply and when an index would help.
-
 ## One pilot across all six decisions
 
 Workshop is a synthetic series proposed for the tests. The first video, `gears`, uses a wide frame. The second, `pulleys`, is a Short. Each has a `scene/axle` assignment for the designer. The same marker v2 points to a different subject. The ordered label choices are right, left and above, with space reserved for captions.
@@ -47,6 +45,8 @@ The open-source example must use redistributable fixtures. Real channel identiti
 For future work, follow the [development process](../development/README.md). Link the decision, implementation PRs and verified guide as each proposal is adopted.
 
 ## Script revisions
+
+The [local storage decision](08-project-storage.md) keeps project files authoritative. Guarded Script edits share the draft and receipt in one revision. See [recovery and remaining risks](08-project-storage.md#what-makes-a-retry-safe) before retrying a save.
 
 The [Script pilot](https://github.com/akshanshbhatt/folio/pull/13) implements the guarded edit in [proposal 09](09-agent-operations.md). See the [Workshop walkthrough](../studio-operations.md), [CLI tests](../../tests/studio-operations.test.mjs), [agent input checks](../../tests/studio-agent-inputs.test.mjs) and [concurrent saves](../../tests/studio-operation-races.test.mjs).
 
