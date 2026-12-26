@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, linkSync, writeFileSync, existsSync, readdirSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, linkSync, writeFileSync, existsSync, readdirSync, renameSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -201,4 +201,29 @@ test('a pinned HTML delivery preserves links to companion files and excludes pat
   symlinkSync(privateFile,alias);
   assert.throws(()=>pinEdition(other,report(),{leak:alias},root,exported),/outside/);
   assert.equal(existsSync(other),false);
+});
+
+test('02-H · unexpected files during final access checks cannot enter a verified edition', t => {
+  const {base,root,report} = project(t), target = join(base,'edition');
+  const beforePublish = () => {
+    const stage = readdirSync(base).find(name => name.startsWith('.folio-edition-'));
+    writeFileSync(join(base,stage,'PRIVATE'),'unexpected');
+  };
+  assert.throws(() => pinEdition(target,report(),{},root,undefined,{beforePublish}),/Unexpected files/);
+  assert.equal(existsSync(target),false);
+});
+
+test('02-H · a replaced staging directory survives failed publication and cannot pass as our edition', t => {
+  const {base,root,report} = project(t), target = join(base,'edition');
+  let stage;
+  const beforePublish = () => {
+    stage = join(base,readdirSync(base).find(name => name.startsWith('.folio-edition-')));
+    renameSync(stage,join(base,'original'));
+    mkdirSync(stage);
+    writeFileSync(join(stage,'sentinel'),'preserve');
+    throw Error('Permission changed');
+  };
+  assert.throws(() => pinEdition(target,report(),{},root,undefined,{beforePublish}),/Permission changed/);
+  assert.equal(existsSync(target),false);
+  assert.equal(readFileSync(join(stage,'sentinel'),'utf8'),'preserve');
 });

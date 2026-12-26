@@ -146,6 +146,24 @@ Specification 05 should feed the accepted selection to assignments and renders. 
 
 Provide agents with allowed values and logical asset IDs only. Keep native files, local paths and provenance notes on the host. Preserve the [edition policy](../series/library-format.md#pin-a-delivery) for editable source files and dependencies. A role's access grant and a redistribution grant are separate. Missing permissions exclude source bytes from export. Missing files during a rebuild require relinking by verified digest.
 
+### Prepare one handoff
+
+The [Workshop handoff](../studio-identity-handoff.md) uses existing series registration, impact and adoption. A working change still needs a reviewed Studio acceptance on its target. Check the saved bytes and current designer permissions before sharing. A different live selection blocks a new handoff of that revision. Old private records and editions remain independently verifiable.
+
+~~~mermaid
+flowchart TD
+  A[Verify access] --> B{Export?}
+  B -->|Yes| D[Check grants]
+  B -->|No| C[Scoped brief]
+  D --> E{Approved?}
+  E -->|No| F[Stop]
+  E -->|Yes| G[Verify and pin]
+~~~
+
+An agent gets only the visible values, lock flags and logical asset choices. A trusted renderer gets those inputs plus controls and file stamps. Hash the canonical versioned renderer inputs separately from the approval. Actual placement, job dispatch and render signatures remain with 04 and 05.
+
+An edition requires a distinct approval over the saved receipt, currently permitted bytes and public attribution, local owner and destination. Reject conflicting grants for identical content. Copy from verified private storage using digest names. Recheck permissions, contents and destination before publishing. Keep incomplete directories private and preserve any replacement owned by another writer.
+
 ## Acceptance and rollout
 
 The [inspection tests](../../tests/studio-identity.test.mjs) use disposable projects and the shared Workshop library. Start each slice by documenting the concrete command or user action and expected result. Write the failing case before its implementation.

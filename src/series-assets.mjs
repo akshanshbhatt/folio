@@ -1,9 +1,10 @@
 // Resolve the files a particular contributor can use. Edition archives have a
 // separate sharing decision for each source and each dependency.
-import {constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
+import {constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync,
   readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {dirname, extname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import {digest, safeId} from './common.mjs';
+import {copyIdentityFile} from './identity-copy.mjs';
 import {localPath, realFile, stamp} from './project-file.mjs';
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -128,7 +129,10 @@ function archiveSource(tmp, root, source, include, archive) {
   const output = join(tmp, file);
   if (!archive.files.has(file)) {
     mkdirSync(dirname(output), {recursive: true});
-    copyFileSync(from, output, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+    if (archive.byDigest) {
+      need(path === source.sha256, 'Expected a digest-named identity source');
+      copyIdentityFile(root,dirname(output),source);
+    } else copyFileSync(from, output, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
     archive.files.add(file);
   }
   entry.path = file;
@@ -148,11 +152,11 @@ function archiveSelection(tmp, root, item, archive) {
     dependencies:item.dependencies.map(dep => archiveSource(tmp, root, dep, item.redistribute, archive))};
 }
 
-function archiveReport(tmp, root, report) {
+function archiveReport(tmp, root, report, byDigest) {
   need(object(report) && safeId(report.series) && safeId(report.episode) && Array.isArray(report.shots),
     'A series edition needs a resolved episode report');
   names(report.shots.map(shot => shot.id), 'edition shot IDs', safeId);
-  const archive = {files:new Set(), permissions:new Map()};
+  const archive = {files:new Set(), permissions:new Map(), byDigest};
   return report.shots.map(shot => {
     need(object(shot.roles), 'Expected shot roles in edition report');
     const roles = Object.fromEntries(Object.entries(shot.roles).map(([role,packet]) => {
@@ -246,29 +250,39 @@ function workflowReceipt(workflow) {
   return {id:workflow.id, stage:workflow.stage, revision:workflow.revision, stages};
 }
 
-export function pinEdition(dir, report, files = {}, root, exportRoot) {
+function ownsDirectory(path, owner) {
+  if (!owner) return false;
+  const stat = lstatSync(path,{bigint:true,throwIfNoEntry:false});
+  return stat?.isDirectory() && stat.dev === owner.dev && stat.ino === owner.ino && stat.birthtimeNs === owner.birthtimeNs;
+}
+
+export function pinEdition(dir, report, files = {}, root, exportRoot, {beforePublish,byDigest = false} = {}) {
   const target = resolve(dir);
   need(!lstatSync(target, {throwIfNoEntry:false}), 'Choose a new edition directory');
   const parent = dirname(target);
   mkdirSync(parent,{recursive:true});
   const tmp = mkdtempSync(join(parent,'.folio-edition-'));
-  let reserved = false;
+  const prepared = lstatSync(tmp,{bigint:true});
+  let reserved;
   try {
     const body = {version:1,series:report.series,episode:report.episode,
-      shots: archiveReport(tmp,root,report), files:archiveDeliverables(tmp,files,exportRoot)};
+      shots: archiveReport(tmp,root,report,byDigest), files:archiveDeliverables(tmp,files,exportRoot)};
     if (report.workflow) body.workflow = workflowReceipt(report.workflow);
     const manifest = {...body,revision:digest(body)};
     writeFileSync(join(tmp,editionName), JSON.stringify(manifest,null,2)+'\n');
-    verifyEdition(tmp);
+    beforePublish?.();
+    need(ownsDirectory(tmp,prepared), 'Edition staging folder changed');
+    verifyEdition(tmp,manifest.revision);
     // mkdir is exclusive, even if another publisher chose the same name while
     // this edition was being assembled. rename only replaces our reservation.
     mkdirSync(target,{mode:0o700});
-    reserved = true;
+    reserved = lstatSync(target,{bigint:true});
+    need(ownsDirectory(tmp,prepared) && ownsDirectory(target,reserved), 'Edition folders changed');
     renameSync(tmp,target);
-    reserved = false;
+    reserved = undefined;
     return manifest;
   } finally {
-    rmSync(tmp,{recursive:true,force:true});
-    if (reserved && existsSync(target)) rmdirSync(target);
+    if (ownsDirectory(tmp,prepared)) rmSync(tmp,{recursive:true,force:true});
+    if (ownsDirectory(target,reserved)) rmdirSync(target);
   }
 }
