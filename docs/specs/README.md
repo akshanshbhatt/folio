@@ -103,3 +103,7 @@ For 07-D, [check the queue after a disk or quota error](../studio.md#when-the-pr
 ## Local production traces
 
 For 07-E in [proposal 07](https://github.com/akshanshbhatt/folio/pull/10), [trace one CLI render or delivery](../studio-tracing.md). The [trace checks](../../tests/studio-trace.test.mjs) cover missing or replaced destinations, partial writes and limited coverage. The [browser checks](../../tests/studio-trace-browser.test.mjs) use a blank page. The [CLI exercise](../../tests/studio-render.test.mjs) checks the verified film against its receipt and completes delivery even when saving a trace fails.
+
+## Playback accuracy
+
+For 07-F in [proposal 07](https://github.com/akshanshbhatt/folio/pull/10), [step through a cut in both qualities](../interactive-review.md#check-the-same-frame-in-both-qualities). The [browser test](../../tests/review-browser.test.mjs) reads frame numbers from the picture and checks a transcript cue, audio pulse, keyboard steps and a saved pin. Check [playback controls](../../tests/review-playback.test.mjs), [saved captures](../../tests/review-rounds.test.mjs) and [frame timing and range strips](../../tests/review-media.test.mjs) together. The [interactive check](../../tests/runtime-interactive.test.mjs) rejects a wrong picture even when its presentation time matches.

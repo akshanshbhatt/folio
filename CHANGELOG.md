@@ -6,6 +6,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Studio and review
 
+- [Check the same frame in both playback qualities](docs/interactive-review.md#check-the-same-frame-in-both-qualities). Review Desk keeps rounded frame notes and captures on the intended picture at fractional frame rates. A range strip stops before the first excluded frame.
 - [Trace a local render or delivery](docs/studio-tracing.md) to see which phases ran and whether Folio reused a verified film. Tracing is optional and reports gaps separately from production errors.
 - [Recover when the project disk fills up](docs/studio.md#when-the-project-disk-fills-up). Studio keeps the last confirmed job state, warns before another submission and stops a worker's dispatcher on a storage failure.
 - [Return to one browser job](docs/studio.md#follow-one-job-across-a-reconnect) from its bookmarked address, even when another render is queued. Agents can read the same attempt by ID with `studio jobs` while Studio is stopped.
