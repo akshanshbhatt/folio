@@ -437,9 +437,10 @@ export async function applyScriptPlan(folder, reviewedPlan, accept, signal) {
   });
 }
 
-export async function changeStudio(folder, op) {
+export async function changeStudio(folder, op, checkAccess) {
   const {root} = openStudio(folder);
   return withLock(join(root, '.folio', 'studio.lock'), () => {
+    checkAccess?.();
     const {project} = openStudio(root);
     if (op.action === 'project') {
       checkBase(op.base, project.revision);
@@ -482,7 +483,7 @@ export async function changeStudio(folder, op) {
       return comment;
     }
     throw new ReviewError('Unknown studio action.');
-  });
+  }, {checkpoint:checkAccess});
 }
 
 function replaceSettings(file, previous, next) {

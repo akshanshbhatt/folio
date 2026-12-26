@@ -65,13 +65,14 @@ export function watchStudioFolders(...paths) {
 }
 
 export async function registerStudioCut(root, video, {version, file, bundle, manifest, expectedVersion, build},
-  {signal, checkCurrent, withCommit} = {}) {
+  {signal, checkAccess, checkCurrent, withCommit} = {}) {
   if (typeof version !== 'string' || !/^v\d+[a-zA-Z0-9._-]*$/.test(version)) throw Error('Supply a version such as v1 or v2.');
   if (!!file === !!bundle || (bundle && manifest)) throw Error('Supply --file MP4 [--manifest JSON] or --bundle DIR.');
 
   // Pin the selected input before waiting for another writer. A different
   // project, video or movie can replace the original at an identical path.
   signal?.throwIfAborted();
+  checkAccess?.();
   const base = realpathSync(root);
   const dir = videoFolder(base, video?.id);
   const {id, title} = video;
@@ -163,13 +164,14 @@ export async function registerStudioCut(root, video, {version, file, bundle, man
   const locked = task => {
     checkPaths();
     return withLock(studioPath(dir, '.studio-cut.lock'), () => {
+      checkAccess?.();
       checkPaths();
       return task();
-    }, {signal});
+    }, {signal,checkpoint:checkAccess});
   };
   const register = (path, commit) => new ReviewStore(storeDir).registerCut({
     project:id, title, root:dir, version, video:path, manifest:data,
-  }, {signal, checkCurrent:check, withCommit:commit});
+  }, {signal, checkAccess, checkCurrent:check, withCommit:commit});
 
   if (source.startsWith(dir + sep)) {
     // Native renders take the Studio editor lock before the cut lock. Neither

@@ -48,13 +48,13 @@ export async function startStudioServer(folder, port = 8766, options = {}) {
       return ctx;
     },
     async change(op, checkAccess) {
-      if (op.action === 'job') return jobs.start(op);
-      if (op.action === 'job-control') return controlJob(root,op);
-      if (op.action !== 'cut') return changeStudio(root, op);
+      if (op.action === 'job') return jobs.start(op,checkAccess);
+      if (op.action === 'job-control') return controlJob(root,op,checkAccess);
+      if (op.action !== 'cut') return changeStudio(root, op, checkAccess);
       const {video, candidates, directory, review} = studioContext(root, op.video);
       if (!candidates.includes(op.name)) throw new ReviewError('Choose an unregistered MP4 from this video’s cuts folder.');
       const result = await registerStudioCut(root, video, {version:op.version,
-        file:join(directory, 'cuts', op.name), expectedVersion:review?.active ?? null}, {checkCurrent:checkAccess});
+        file:join(directory, 'cuts', op.name), expectedVersion:review?.active ?? null}, {checkAccess});
       return {version:result.version};
     },
     asset(videoId, rel) {

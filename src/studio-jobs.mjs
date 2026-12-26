@@ -96,7 +96,7 @@ function checkDelivery(root,queue,job) {
   }
 }
 
-function admit(root,source,op,send) {
+function admit(root,source,op,send,checkAccess) {
   validate(op);
   videoFolder(root,op.video);
   return lockedQueue(root,queue => {
@@ -142,12 +142,13 @@ function admit(root,source,op,send) {
       options = {version:job.version,dir:root+'-'+deliveryName(job),expected};
     }
     const bound = {...job,binding:jobBinding(root,op.video)};
+    checkAccess?.();
     const pid = send({root,job:bound,options,source,base:settings.base,snapshot:savedInputs(root,ctx,source)});
     // Keep the cut we expect separate from the trusted source in the dispatcher.
     const predecessor = render ? {version:expected.active} : undefined;
     queue.push({...bound,host:hostname(),pid,predecessor});
     return job;
-  });
+  },checkAccess);
 }
 
 // A dispatcher holds this server's authorized inputs in memory. Multiple
@@ -168,7 +169,7 @@ export function jobService(root,source) {
     return child.pid;
   }
   return {
-    start:op => admit(root,source,op,send),
+    start:(op,checkAccess) => admit(root,source,op,send,checkAccess),
     close() {
       closed = true;
       if (child?.connected) child.disconnect();

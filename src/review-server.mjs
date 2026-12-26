@@ -162,11 +162,6 @@ async function authorize(remote, req, res, url) {
     sendJson(res,200,{paired:true});
     return false;
   }
-  if (req.method === 'POST' && url.pathname === '/api/remote/logout' && auth.authorized(req)) {
-    auth.logout(req,res);
-    sendJson(res,200,{paired:false});
-    return false;
-  }
   // Same-origin subrequests can include a Strict cookie that was withheld
   // from the initial navigation. Serve the pairing assets in either case.
   if (req.method === 'GET' && ['/pair.js','/pair.css'].includes(url.pathname)) {
@@ -185,9 +180,10 @@ async function authorize(remote, req, res, url) {
 
 export function createReviewServer({storeDir = null, studio = null, remote = null} = {}) {
   const store = new ReviewStore(storeDir,remote ? studio.owns : null);
-  const token = randomBytes(24).toString('base64url');
+  const localToken = randomBytes(24).toString('base64url');
 
   const server = createServer(async (req, res) => {
+    let checkAccess;
     try {
       const host = req.headers.host || '';
       const addr = server.address();
@@ -208,23 +204,37 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
       if (remote && !session) return;
       const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
       const isHead = req.method === 'HEAD';
+      const token = remote ? session.token : localToken;
+      if (remote && session.token && remote.auth.scope && req.method === 'GET' && parts[0] === 'api') {
+        res.setHeader('X-Folio-Project',remote.auth.scope);
+      }
+      if (remote && session.token) checkAccess = () => {
+        if (!remote.peers.has(req.socket.remoteAddress) || !remote.auth.authorized(req)) {
+          throw new ReviewError('Pair this browser again.',401);
+        }
+      };
       const written = result => {
-        if (studio) res.setHeader('X-Folio-Revision', studio.changed());
+        // Submission may already have committed before a handoff yields.
+        // Keep that revision visible without disclosing its contents.
+        const revision = studio?.changed();
+        checkAccess?.();
+        if (studio) res.setHeader('X-Folio-Revision', revision);
         sendJson(res,200,result);
       };
+      const staleToken = () => sendJson(res,403,{code:'STALE_TOKEN',error:'Reconnect to Studio before editing.'},isHead);
 
       if (req.method === 'POST') {
         const origin = req.headers.origin || '';
+        if (remote && (!token || req.headers['x-folio-token'] !== token)) return staleToken();
         if ((origin && origin !== `http://${host}`) || req.headers['x-folio-token'] !== token) {
           return sendJson(res, 403, {error: 'Reload the local review desk before editing.'});
         }
+        if (remote && url.pathname === '/api/remote/logout') {
+          remote.auth.logout(req,res);
+          return sendJson(res,200,{paired:false});
+        }
         const body = await readJsonBody(req);
-        const checkAccess = () => {
-          if (remote && (!remote.peers.has(req.socket.remoteAddress) || !remote.auth.authorized(req))) {
-            throw new ReviewError('Pair this browser again.',401);
-          }
-        };
-        checkAccess();
+        checkAccess?.();
         if (studio && url.pathname === '/api/studio') {
           if (typeof body.action === 'string' && body.action.startsWith('agent-')) {
             if (remote) throw new ReviewError('Manage agent connections on the Studio host.',403);
@@ -244,7 +254,7 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
           if (remote && !['comment','delete-comment','submit','decide'].includes(op)) {
             throw new ReviewError('Agent actions are local only.',403);
           }
-          if (op === 'comment') return written(await store.upsertComment(pid, body));
+          if (op === 'comment') return written(await store.upsertComment(pid, body, checkAccess));
           const {round_id: rid, comment_id: cid, expected_updated_at: expected} = body;
           const updates = {
             'delete-comment': () => store.deleteDraftComment(pid, rid, cid, expected),
@@ -254,7 +264,7 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
             address: () => store.markCommentAddressed(pid, rid, cid, body.reply, body.version, body.files_changed, body.agent),
           };
           if (Object.hasOwn(updates, op)) {
-            const result = await store.withProjectLock(pid, updates[op]);
+            const result = await store.withProjectLock(pid, updates[op], checkAccess);
             if (studio?.agents && op === 'submit') {
               // Submit has already committed. A failed dispatch must not make
               // the browser resubmit or lose the saved notes.
@@ -279,11 +289,13 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
           return sendJson(res, 200, {token,remote:access,revision:studio.revision(),data:studio.read(url.searchParams,!remote)}, isHead);
         }
         if (studio && url.pathname === '/api/studio/agents') {
+          if (remote && (!token || req.headers['x-folio-token'] !== token)) return staleToken();
           if (req.headers['x-folio-token'] !== token) throw new ReviewError('Reload Studio.',403);
           return sendJson(res,200,studio.agents.view(url.searchParams.get('video'),!remote),isHead);
         }
         if (studio && url.pathname === '/api/studio/revision') {
-          return sendJson(res,200,{revision:studio.revision()},isHead);
+          return sendJson(res,200,{revision:studio.revision(),
+            ...(remote ? {token,remembered:!!session.remembered} : {})},isHead);
         }
         if (studio && url.pathname === '/api/remote') {
           if (remote || req.headers['x-folio-token'] !== token) {
@@ -316,6 +328,14 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
           }
           return sendJson(res, 200, {...data, token, ...(studio ? {studio:true} : {})}, isHead);
         }
+        // A player can request the next range or retry an old URL after a
+        // different project takes this port, before the next revision poll.
+        if (remote && ['review-media','studio-asset'].includes(parts[0])) {
+          const scopes = url.searchParams.getAll('scope');
+          if (!remote.auth.scope || scopes.length !== 1 || scopes[0] !== remote.auth.scope) {
+            return sendJson(res,409,{error:'Check the project with the owner before loading this media.'},isHead);
+          }
+        }
         if (studio && parts.length === 2 && parts[0] === 'studio-asset') {
           const rel = url.searchParams.get('path') || '';
           const filePath = studio.asset(parts[1], rel);
@@ -330,12 +350,16 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
       }
       return sendJson(res, 404, {error: 'Not found.'}, isHead);
     } catch (err) {
+      if (res.destroyed || res.headersSent) return res.destroy();
+      // A pending edit can fail after revocation. Its conflict details
+      // belong only to a browser that still has access.
+      try { checkAccess?.(); } catch (denied) { err = denied; }
       const code = err instanceof ReviewError ? err.statusCode : err instanceof URIError ? 400 : 500;
-      sendJson(res, code, {error: err.message || 'Internal error.'});
+      sendJson(res,code,{error:remote && code >= 500 ? 'Check Studio on the host.' : err.message || 'Internal error.'});
     }
   });
 
-  return {server, store, token};
+  return {server, store, token:localToken};
 }
 
 export async function startReviewServer({storeDir = null, port = 8765, host = '127.0.0.1', studio = null} = {}) {

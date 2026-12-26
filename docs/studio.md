@@ -128,7 +128,9 @@ Work from another device while your project and render queue stay on the host. T
 - **Turn off** disconnects everyone and ends temporary sessions. Remembered browsers can reconnect when you enable access on the same host, project folder and port. Stopping Studio has the same effect. Disconnecting leaves queued and running jobs in place.
 - Folio sets no time limit on remembered access. Use a regular window and retain site data. Folio renews the browser cookie during use. [Browsers can expire or remove cookies](https://developer.chrome.com/blog/cookie-max-age-expires), including after a long absence. A missing cookie, changed Tailscale device identity or address, or a different browser profile requires another code. Revoke any unused entries on the host.
 
-If you paired with an earlier version of Studio, restart it, check **Keep paired until revoked** and pair once more. Existing temporary sessions stay temporary.
+**After upgrading**, check **Paired browsers** on the host. An entry marked **Pair again** cannot connect. Older grants lack the folder identity needed to distinguish a replacement project at the same location. Revoke unused entries. For a device you still trust, issue a fresh code and pair in its usual profile. Select **Keep paired until revoked** again if you want access after a restart.
+
+Before returning to an older Studio build, turn off remote access and revoke saved browsers on the host. Older builds can still recognize their original credentials. Switching between Node and Bun on the same build preserves remembered access to the same project and port.
 
 **Who can edit?** Pair only trusted devices. A paired browser can read project data including paths, stream and download available files, edit stages, submit reviews and run jobs on the host. When [automatic handoff](agent-handoff.md) is enabled, a paired browser can submit notes that consume the host’s subscription. A running review worker may also act on submissions. There is no viewer-only role. Only the local browser can issue codes or manage access.
 
@@ -139,6 +141,12 @@ For lower-bandwidth playback, [prepare a streaming copy on the host](interactive
 **Connection details.** Studio uses HTTP over [Tailscale’s encrypted connection](https://tailscale.com/docs/concepts/tailscale-encryption). Browsers may show an HTTP warning or require manual copying. Use the exact address shown. Studio needs a directly assigned [Tailscale IPv4 address](https://tailscale.com/docs/concepts/tailscale-ip-addresses) and a visible peer. Allow the chosen TCP port (default 8766) between these devices in your Tailscale policy and host firewall. Keep the port private. Avoid port forwarding, public proxies and untrusted services on the same address. Studio periodically rechecks Tailscale status and disables access if the check fails or the address changes.
 
 To start with remote access enabled for this run, use `folio studio serve DIR --tailscale --open`. The terminal prints both addresses. Get the code from **Remote access** in local Studio. For remembered browsers, reuse the same port on restart. Avoid `--port 0`, which picks a free port each time. The standalone `npm run review` server stays local.
+
+### If the session ends during an edit
+
+Keep the draft tab open. Ask the host for a new code. Choose **Pair again** to open a separate tab in the same browser profile. Enter the code there. When the draft tab reconnects, check the latest saved version before choosing **Save revision**. If the last reply was lost, look for the revision, review note or job on the host first. Pairing never replays these actions.
+
+[Recover a Script or Review Desk draft](remote-recovery.md)
 
 ## Working in Studio
 

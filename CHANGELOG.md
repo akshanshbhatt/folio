@@ -6,6 +6,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Studio and review
 
+- [Keep a draft when remote access ends](docs/remote-recovery.md). Pair again in a second tab, check the saved version and return to the open Script or Review Desk note. Studio rejects pending changes and render requests if the browser loses access while waiting to save.
 - [Keep editing while a cut is checked](docs/studio.md#keep-editing-while-a-cut-is-checked). Studio prepares the media in a worker and checks for edits again before switching versions. A late response leaves an open draft on its original revision.
 - [Check an interrupted save](docs/studio.md#check-an-interrupted-save). Studio drops completed attempts from the queue and blocks retries when a cut or delivery may already have landed. Stalled workers, [FFmpeg pipes](docs/registration-performance.md#if-drawing-stops) and [external scenes](docs/renderers.md#recover-from-a-stalled-scene-render) have time limits.
 - [Read a Script from a fresh process](docs/studio.md#read-a-script-from-a-fresh-process) without starting the renderer, loading native drawing tools or initializing the Studio server.

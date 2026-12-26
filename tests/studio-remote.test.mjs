@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {copyFileSync, mkdtempSync, rmSync} from 'node:fs';
-import {join} from 'node:path';
+import {copyFileSync, mkdtempSync, readdirSync, rmSync} from 'node:fs';
+import {dirname,join} from 'node:path';
+import {setTimeout as wait} from 'node:timers/promises';
+import {treeHash,write} from '../src/common.mjs';
+import {withLock} from '../src/integrity.mjs';
 import {tmpdir} from 'node:os';
 import {prepareStream} from '../src/review-stream.mjs';
 import {pairing,tailnet} from '../src/studio-remote.mjs';
 import {createStudioDemo} from '../src/studio-demo.mjs';
 import {startStudioServer} from '../src/studio-server.mjs';
-import {initStudio,studioContext} from '../src/studio.mjs';
+import {changeStudio,initStudio,studioContext} from '../src/studio.mjs';
 import {launchLocalBrowser} from '../src/webplate.mjs';
 
 function fixture(t) {
@@ -74,7 +77,7 @@ test('pairing codes rotate, expire, lock after eight failures and grant one addr
 
 test('local Studio stays local without the setting and protects pairing details',async t=>{
   const {root} = initStudio(fixture(t));
-  const {url,server,token,remote} = await startStudioServer(root,0);
+  const {url,server,token,remote} = await startStudioServer(root,0,{pairingDir:join(fixture(t),'private')});
   t.after(()=>new Promise(done=>server.close(done)));
   assert.equal(server.address().address,'127.0.0.1');
   assert.deepEqual(remote,{enabled:false,local:true});
@@ -93,7 +96,7 @@ test('Tailscale pairing gates Studio, video ranges and Review Desk and writes ba
   skip:process.env.FOLIO_TAILSCALE_TEST !== '1' && 'Set FOLIO_TAILSCALE_TEST=1 to open a temporary Tailscale listener',
 }, async t=>{
   const demo = await createStudioDemo(fixture(t),{format:'hd'});
-  const {url,server,store,token} = await startStudioServer(demo.root,0);
+  const {url,server,store,token} = await startStudioServer(demo.root,0,{pairingDir:join(fixture(t),'private')});
   const playback = await prepareStream(store,demo.video);
   const outside = fixture(t);
   copyFileSync(demo.file,join(outside,'other.mp4'));
@@ -135,13 +138,15 @@ test('Tailscale pairing gates Studio, video ranges and Review Desk and writes ba
   await client.waitForSelector('#remoteAccess.connected');
   assert.equal((await pair(origin,code)).status,401);
   const api = client.context().request;
-  const state = await (await api.get(origin+'/api/studio')).json();
+  const snapshot = await api.get(origin+'/api/studio');
+  const state = await snapshot.json();
+  const scope = '&scope='+snapshot.headers()['x-folio-project'];
   assert.deepEqual(state.remote,{local:false,enabled:true});
   assert.ok(!JSON.stringify(state).includes(code) && state.token !== token);
   const listing = await (await api.get(origin+'/api/review/projects')).json();
   assert.deepEqual(listing.projects.map(p=>p.project_id),[demo.video]);
   assert.equal((await api.get(origin+'/api/review/other')).status(),404);
-  assert.equal((await api.get(origin+'/review-media/other?path=other.mp4')).status(),404);
+  assert.equal((await api.get(origin+'/review-media/other?path=other.mp4'+scope)).status(),404);
   const headers = {origin, 'X-Folio-Token':state.token};
   assert.equal((await api.get(origin+'/api/remote',{headers})).status(),403);
   const post = (path,data,options=headers) => api.post(origin+path,{headers:options,data});
@@ -154,10 +159,10 @@ test('Tailscale pairing gates Studio, video ranges and Review Desk and writes ba
     assert.equal((await post('/api/studio',{action:'remote-access',operation:'disable'},h)).status(),403);
   }
   assert.equal((await post('/api/review/rolling-wheel/start',{},headers)).status(),403);
-  const range = await api.get(origin+media,{headers:{Range:'bytes=0-1023'}});
+  const range = await api.get(origin+media+scope,{headers:{Range:'bytes=0-1023'}});
   assert.equal(range.status(),206);
   assert.equal((await range.body()).length,1024);
-  const probe = await api.get(origin+stream,{headers:{Range:'bytes=0-1'}});
+  const probe = await api.get(origin+stream+scope,{headers:{Range:'bytes=0-1'}});
   assert.equal(probe.status(),206);
   assert.equal(probe.headers()['content-range'],'bytes 0-1/'+playback.bytes);
   assert.equal((await probe.body()).length,2);
@@ -176,7 +181,7 @@ test('Tailscale pairing gates Studio, video ranges and Review Desk and writes ba
   await client.waitForFunction(()=>document.querySelector('video')?.readyState>=2);
   const video = client.locator('video').first();
   assert.equal(await client.getByLabel('Playback quality').inputValue(),'stream');
-  assert.equal(await video.evaluate(v=>v.currentSrc),origin+stream);
+  assert.ok(await video.evaluate(v=>v.currentSrc)===origin+stream+scope);
   // A decoded poster and a successful range probe do not prove playback.
   await client.click('#playBtn');
   await client.waitForFunction(()=>document.querySelector('video').currentTime > 0.25);
@@ -214,4 +219,60 @@ test('Tailscale pairing gates Studio, video ranges and Review Desk and writes ba
   await assert.rejects(fetch(origin+media,{signal:AbortSignal.timeout(2000)}));
   assert.equal((await fetch(url)).status,200);
   assert.deepEqual(errors,[]);
+});
+
+test('10-L · host revocation blocks a waiting save and render before admission', {
+  skip:process.env.FOLIO_TAILSCALE_TEST !== '1' && 'Set FOLIO_TAILSCALE_TEST=1 to open a temporary Tailscale listener',
+}, async t=>{
+  const temp=fixture(t),channel=join(temp,'channel'),video='mark';
+  const {root}=initStudio(join(temp,'project'));
+  await changeStudio(root,{action:'add',data:{id:video,title:'Mark'}});
+  write(join(channel,'brand.json'),{});
+  const {url,token,remote,server}=await startStudioServer(root,0,{tailscale:true,channel,pairingDir:join(temp,'private')});
+  t.after(()=>new Promise(done=>server.close(done)));
+  const local=new URL('/api/studio',url);
+  async function host(operation,opts={}) {
+    const response=await fetch(local,{method:'POST',headers:{origin:local.origin,'X-Folio-Token':token},
+      body:JSON.stringify({action:'remote-access',operation,...opts})});
+    assert.equal(response.status,200);
+    return response.json();
+  }
+  const {origin}=new URL(remote.url);
+  const {code}=await host('pair',{remember:true});
+  const paired=await fetch(origin+'/api/remote/pair',{method:'POST',headers:{origin},
+    body:JSON.stringify({code})});
+  assert.equal(paired.status,200);
+  const cookie=paired.headers.get('set-cookie').split(';')[0];
+  const info=await fetch(new URL('/api/remote',url),{headers:{'X-Folio-Token':token}});
+  const [{id}]=(await info.json()).pairings;
+  const api=origin+'/api/studio';
+  const initial=await (await fetch(api+'?video='+video,{headers:{cookie}})).json();
+  const submit=body=>fetch(api,{method:'POST',headers:{cookie,origin,'X-Folio-Token':initial.token},
+    body:JSON.stringify({video,...body})});
+  const lock=join(root,'.folio/studio.lock'),queue=join(root,'.folio/studio-jobs/.start.lock');
+  const claims=path=>readdirSync(dirname(path)).filter(name=>name.includes('.claim-')).length;
+  const before=treeHash(join(root,'videos'));
+  let attempts;
+  await withLock(lock,()=>withLock(queue,async()=>{
+    const counts=[claims(lock),claims(queue)];
+    attempts=Promise.all([
+      submit({action:'save',target:'script',base:0,outputs:{text:'An unsaved line.'}}),
+      submit({action:'job',base:initial.data.jobs.base,kind:'render',profile:'review',trusted:true}),
+    ]);
+    for(let i=0;i<500&&(claims(lock)===counts[0]||claims(queue)===counts[1]);i++)await wait(10);
+    assert.deepEqual([claims(lock),claims(queue)],counts.map(n=>n+1));
+    const revoked=await host('revoke',{id});
+    assert.equal(revoked.pairings.length,0);
+  }));
+  for(const response of await attempts) {
+    assert.equal(response.status,401);
+    assert.equal((await response.json()).token,undefined);
+  }
+  assert.equal(treeHash(join(root,'videos')),before);
+  assert.deepEqual(readdirSync(dirname(queue)),[]);
+  const current=await (await fetch(local+'?video='+video)).json();
+  assert.equal(current.revision,initial.revision);
+  assert.deepEqual(current.data.jobs.history,[]);
+  assert.deepEqual(current.data.jobs.queue,[]);
+  assert.equal((await fetch(api,{headers:{cookie}})).status,401);
 });
