@@ -2,8 +2,8 @@
 // stay with the host. An assignment cannot add guides or run a command.
 import {digest} from './common.mjs';
 import {isSkillId} from './skill-files.mjs';
-import {toolBlocker, toolOptions} from './skill-index.mjs';
-import {stages} from './studio.mjs';
+import {toolBlocker, toolOptions, validateSkillGraph} from './skill-index.mjs';
+import {stages} from './studio-stages.mjs';
 
 function requireField(ok, message, code = 'INVALID_REQUEST') {
   if (!ok) throw Object.assign(new Error(message), {code});
@@ -109,7 +109,8 @@ function canonical(value) {
 }
 const pin = ({id,version,digest}) => ({id,version,digest});
 
-export function resolveSkills(registry, request) {
+export function resolveSkills(registry, request, {looks} = {}) {
+  validateSkillGraph(registry,{looks});
   const {available, ...normalized} = validate(registry,request);
   const {requested, tools, inputs} = normalized;
   const reasons = [], blockers = [], bindings = new Map();

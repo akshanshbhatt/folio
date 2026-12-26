@@ -3,7 +3,7 @@ import {dirname, isAbsolute, join} from 'node:path';
 import {marked} from 'marked';
 import {isAlias, isMap, parseDocument, visit} from 'yaml';
 import {digest, duplicateJsonKey, safeId} from './common.mjs';
-import {stages} from './studio.mjs';
+import {stages} from './studio-stages.mjs';
 
 export const isSkillId = value => safeId(value) && value.length <= 64;
 const stageIds = new Set(stages.map(s => s.id));
@@ -44,9 +44,16 @@ function source(path, slot, canonical = false) {
 }
 
 function parseJson(text, slot) {
-  let result;
-  try { result = JSON.parse(text); }
+  let result, invalidVersion = false;
+  try {
+    result = JSON.parse(text, (key, value, context) => {
+      // A fractional token can round to the supported version during parsing.
+      if (key === 'schemaVersion' && typeof value === 'number' && context.source !== String(value)) invalidVersion = true;
+      return value;
+    });
+  }
   catch { fail('Correct the JSON syntax in '+slot+'.'); }
+  if (invalidVersion) fail('Use a plain integer for schemaVersion in '+slot+'.');
   if (duplicateJsonKey(text) !== undefined) fail('Remove the duplicate JSON key in '+slot+'.');
   return result;
 }
@@ -93,7 +100,11 @@ function referencesExample(body) {
     } else if (references) {
       let found = false;
       marked.walkTokens([block], token => {
-        if (token.type === 'link' && token.href === 'references/example.md' && token.raw.includes('](')) found = true;
+        // Image alt text can contain link tokens but never renders clickable links.
+        if (token.type === 'image') token.tokens = [];
+        // Inline links end in ")" even with a title. Reference links end in "]".
+        if (token.type === 'link' && token.href === 'references/example.md' &&
+            token.text.trim() && token.raw.endsWith(')')) found = true;
       });
       if (found) return true;
     }

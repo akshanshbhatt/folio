@@ -1,6 +1,6 @@
 # Find a production skill
 
-Run these commands from the checkout root after [local setup](../README.md#local-setup). They read instructions and preview choices. They never edit a project, run a tool, contact a provider or install a package.
+Run these commands from the checkout root after [local setup](../README.md#local-setup). They read the local registry and stage definitions without starting Studio or loading renderers. They never edit a project, run a tool, contact a provider or install a package.
 
 ## Find a label rule from two stages
 
@@ -24,7 +24,9 @@ Inputs    anchor, label, layout
 Outputs   label-box
 ```
 
-Use `show` to see the description, parent stages, roles, tool alternatives and links. Follow a linked ID with another `show`. Only `requires` means the other skill must run first. Suggestions are opt-in and related links are for browsing. Keep a set of visited IDs when following links automatically. Reverse dependencies include a path from each consumer back to the skill.
+Use `show` to see the description, parent stages, roles, tool alternatives and links. Follow a linked **skill ID** with another `show`. Only `requires` means the other skill must run first. Suggestions are opt-in and related links are for browsing. Keep a set of visited IDs when following links automatically. Reverse dependencies include a path from each consumer back to the skill.
+
+Read the [placement instructions](../skills/folio-label-placement/SKILL.md) for the method. For the picture capability, open the guide for [Folio native](../skills/guides/folio-native/GUIDE.md), [Remotion](../skills/guides/remotion/GUIDE.md) or [HyperFrames](../skills/guides/hyperframes/GUIDE.md). Use a guide ID with `list --tool` to find skills that support it.
 
 To read the tiny worked example locally, ask for it explicitly.
 
@@ -89,7 +91,11 @@ Use up to 64 lowercase ASCII letters or digits with single hyphens between group
 
 Each key in `toolGuides` names a required capability and its nonempty array lists alternative guide IDs. Each registry guide entry has an `id` and `version` and points to `guides/<id>/GUIDE.md`. These are reading guides. A host determines which operations it has verified separately. The [Workshop host file](../examples/skills/workshop.json) contains `schemaVersion` 1, an `available` array of guide IDs and an optional `looks` object mapping look IDs to required skill IDs. The default inventory is empty.
 
-Use UTF-8 files up to 1 MiB each, with a maximum of 32 KiB for frontmatter. A registry load supports up to 1,024 entries across all skills and guides. Use ordinary Markdown links in the References section. A link inside a code sample or a raw HTML block does not count.
+Use UTF-8 files up to 1 MiB each, with a maximum of 32 KiB for frontmatter. Write `schemaVersion` as the integer `1`. A registry load supports up to 1,024 entries across all skills and guides. Use a direct Markdown link with a visible label under References. An image description, code sample or raw HTML block cannot stand in for the link.
+
+Folio checks every dependency before browsing or planning, including when a host calls the planner directly. For example, a Scenes skill cannot require an audio-only skill. Fix that stage mismatch or remove the dependency. If a required cycle appears, follow the reported path and correct the link before trying again.
+
+The combined registry can contain up to 65,536 guide choices after inheritance. Each skill counts the choices it inherits, including one slot for each capability with no common choice. If the registry exceeds the limit, narrow the local list to the skills and prerequisites you need.
 
 Try `skills check --registry /path/to/registry.json` before using the new list. A duplicate ID, repeated key, unknown field, invalid reference, missing file or symlink invalidates the entire load. Fix the reported package and relative file or omit the local list. No persistent index or project migration is needed.
 

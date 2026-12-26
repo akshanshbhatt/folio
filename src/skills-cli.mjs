@@ -96,7 +96,9 @@ export async function skillsCli(args) {
     if (o.registry) registries.push(resolve(o.registry));
     const files = loadSkillFiles(registries);
     const host = readHost(o.host);
-    const index = createSkillIndex(files,host);
+    // The planner validates the graph itself so direct host calls get the
+    // same checks. Build it only once per command.
+    const index = o.command === 'resolve' ? null : createSkillIndex(files,host);
     switch (o.command) {
       case 'check':
         return print({skills:files.skills.size,guides:files.guides.size},o.json);
@@ -110,7 +112,7 @@ export async function skillsCli(args) {
           invalid('Supply a request object. Only the host can declare guide availability.','INVALID_REQUEST');
         }
         const {resolveSkills} = await import('./skill-plan.mjs');
-        const plan = resolveSkills(files,{...request,available:host.available});
+        const plan = resolveSkills(files,{...request,available:host.available},host);
         if (plan.blockers.length) process.exitCode = 3;
         return print(plan,o.json);
       }

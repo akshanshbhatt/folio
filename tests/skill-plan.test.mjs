@@ -14,6 +14,18 @@ const index = (skills, guides = []) => ({
 });
 const request = (requested, overrides = {}) => ({stage:'scenes', requested, inputs:[], tools:{}, available:[], ...overrides});
 
+test('01-D the host planner validates graph references before issuing pins', () => {
+  const plan = records => resolveSkills(index(records), request(['root']));
+  const root = skill('root',{requires:['base']});
+  assert.throws(()=>plan([root,skill('base',{stages:['audio']})]),{code:'INCOMPATIBLE_STAGE'});
+  for (const field of ['requires','suggests','related']) {
+    assert.throws(()=>plan([skill('root',{[field]:['absent']})]),{code:'UNKNOWN_SKILL'});
+  }
+  assert.throws(()=>plan([root,skill('base',{requires:['root']})]),
+    {code:'REQUIRED_CYCLE',message:/base -> root -> base/});
+  assert.throws(()=>plan([skill('root',{toolGuides:{picture:['absent']}})]),{code:'UNKNOWN_TOOL'});
+});
+
 test('01-C shared requirements, input sets and multiple bindings have one stable plan across 100 shuffles', () => {
   let seed = 42;
   const shuffle = values => {

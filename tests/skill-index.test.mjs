@@ -38,6 +38,15 @@ test('01-D reject broken references and report the complete required cycle', () 
   assert.throws(() => index(loop),{code:'REQUIRED_CYCLE',message:/a -> b -> c -> a/});
 });
 
+test('01-A a shared package cannot expand into unbounded inherited guide choices', () => {
+  const toolGuides = Object.fromEntries(Array.from({length:256},(_,i)=>['cap-'+i,['remotion']]));
+  const rows = [skill('base',{toolGuides})];
+  for (let i=1; i<256; i++) rows.push(skill('s'+i,{requires:['base']}));
+  assert.doesNotThrow(()=>index(rows));
+  assert.throws(()=>index([...rows,skill('extra',{requires:['base']})]),
+    {code:'INVALID_REGISTRY',message:/65,536/});
+});
+
 test('01-G browsing only returns public metadata and cannot change the index', () => {
   const record = skill('a',{toolGuides:{picture:['remotion']}});
   const tree = index([{...record, directory:'private', example:'sentinel'}]);

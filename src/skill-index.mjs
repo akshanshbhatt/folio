@@ -1,4 +1,4 @@
-import {stages} from './studio.mjs';
+import {stages} from './studio-stages.mjs';
 import {isSkillId} from './skill-files.mjs';
 
 // Combine a skill's own guide declarations with its prerequisites, or the
@@ -36,6 +36,9 @@ function fail(code, message) {
 // shared prerequisite contributes its effective choices to every parent.
 function indexTools(skills, ids) {
   const tools = new Map(), active = new Set();
+  // One large prerequisite can be inherited by every row in a listing.
+  // Bound the expanded choices before building the blocker descriptions.
+  let remaining = 65_536;
   for (const root of ids) {
     const pending = [root];
     while (pending.length) {
@@ -43,7 +46,11 @@ function indexTools(skills, ids) {
       if (tools.has(id)) { pending.pop(); continue; }
       const skill = skills.get(id);
       if (active.has(id)) {
-        tools.set(id, toolOptions([skill],skill.requires.map(child => tools.get(child))));
+        const options = toolOptions([skill],skill.requires.map(child => tools.get(child)));
+        for (const guides of options.values()) remaining -= Math.max(1,guides.length);
+        if (remaining < 0) fail('INVALID_REGISTRY',
+          'Limit the registry to 65,536 guide choices including inherited choices. Narrow the local list.');
+        tools.set(id, options);
         active.delete(id);
         pending.pop();
         continue;
@@ -61,7 +68,7 @@ function indexTools(skills, ids) {
   return tools;
 }
 
-export function createSkillIndex({skills,guides}, {available = [], looks} = {}) {
+export function validateSkillGraph({skills,guides}, {available = [], looks} = {}) {
   const ids = [...skills.keys()].sort(), ready = new Set(available);
   const parents = new Map(ids.map(id => [id,[]]));
   const reference = id => isSkillId(id) ? ' '+id : '';
@@ -94,7 +101,12 @@ export function createSkillIndex({skills,guides}, {available = [], looks} = {}) 
   for (const [look, roots] of Object.entries(looks ?? {})) {
     for (const id of roots) requireSkill(id,'look '+look);
   }
-  const tools = indexTools(skills,ids);
+  return {ids, ready, parents, tools:indexTools(skills,ids), requireSkill, requireStage, requireTool};
+}
+
+export function createSkillIndex(registry, host = {}) {
+  const {skills} = registry, {looks} = host;
+  const {ids,ready,parents,tools,requireSkill,requireStage,requireTool} = validateSkillGraph(registry,host);
 
   function list({stage,tool,look} = {}) {
     if (stage !== undefined) requireStage(stage,'the stage filter');

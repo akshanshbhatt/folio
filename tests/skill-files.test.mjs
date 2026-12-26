@@ -50,6 +50,30 @@ function fixture(t) {
   return {root, file, put, registry, load: () => loadSkillFiles([registry])};
 }
 
+test('01-A a fractional schema version cannot round to the supported integer', t => {
+  const {put,load,file} = fixture(t);
+  const rounded = value => JSON.stringify(value).replace('"schemaVersion":1','"schemaVersion":1.00000000000000000001');
+  put('registry.json', rounded(list));
+  assert.throws(load, {code:'INVALID_REGISTRY',message:/registry\.json/});
+  put('registry.json', list);
+  put(id+'/skill.json', rounded(manifest));
+  assert.throws(load, {code:'INVALID_REGISTRY',message:/skill\.json/});
+  put('host.json', rounded({schemaVersion:1, available:[]}));
+  assert.throws(() => readJsonFile(file('host.json'),'host'), {code:'INVALID_REGISTRY',message:/host/});
+});
+
+test('01-A only a direct link with a label in References can identify the example', t => {
+  const {put,load} = fixture(t);
+  const setLink = link => put(id+'/SKILL.md',text.replace('[Study](references/example.md)',link));
+  for (const link of ['![x [Study](references/example.md)](photo.png)',
+    '[`a](b`][ref]\n\n[ref]: references/example.md', '[](references/example.md)']) {
+    setLink(link);
+    assert.throws(load, {code:'INVALID_REGISTRY',message:/References/});
+  }
+  setLink('- [**Study**](<references/example.md> "Small check")');
+  assert.doesNotThrow(load);
+});
+
 test('01-A only registered sources contribute public records and portable pins', t => {
   const a = fixture(t), b = fixture(t);
   a.put(id+'/references/notes.md', 'local only');
