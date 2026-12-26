@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {existsSync, mkdtempSync, rmSync, symlinkSync} from 'node:fs';
+import fs, {existsSync, mkdtempSync, rmSync, symlinkSync} from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -28,6 +29,77 @@ function observeInboxes(t) {
   return reads;
 }
 
+async function registeredWheel(t) {
+  const {root, store, folder, review} = workspace(t);
+  await changeStudio(root, {action:'add', data:{id:'wheel', title:'Wheel'}});
+  await changeStudio(root, {action:'save', video:'wheel', target:'script', base:0, outputs:{text:'Watch the axle.'}});
+  const video = join(folder('wheel'), 'cuts', 'first.mp4');
+  ff(['-f','lavfi','-i','color=s=160x90:r=24:d=1','-f','lavfi','-i','sine=duration=1',
+    '-c:v','libx264','-c:a','aac',video]);
+  store.registerVersion({project:'wheel', version:'v1', root:folder('wheel'), video});
+  const dir = review('wheel');
+  return {store, dir, version:join(dir, 'versions/v1'), context:() => studioContext(root, 'wheel', 'script')};
+}
+
+test('07-A · Script context reads each selected review record once and skips the waveform', async t => {
+  const {store, dir, version, context} = await registeredWheel(t);
+  const before = context();
+  assert.equal(before.assignment.base, 1);
+  assert.deepEqual(before.review.rounds, []);
+  await store.upsertComment('wheel', {scope:'global', text:'Check the axle'});
+  store.submitRound('wheel', 'round-001');
+
+  const paths = [store.registryPath, join(dir,'project.json'), join(dir,'inbox.json'),
+    join(version,'manifest.json'), join(dir,'rounds/round-001/round.json'), join(version,'waveform.json')];
+  const reads = [];
+  const read = fs.readFileSync;
+  const spy = t.mock.method(fs, 'readFileSync', (file, ...args) => {
+    reads.push(file);
+    return read(file, ...args);
+  });
+  syncBuiltinESMExports();
+  let after;
+  try {
+    after = context();
+  } finally {
+    spy.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(paths.map(path => reads.filter(file => file === path).length), [1,1,1,1,1,0]);
+  assert.deepEqual(after.assignment, before.assignment);
+  assert.equal(after.review.active, 'v1');
+  assert.equal(after.review.rounds[0].status, 'submitted');
+  assert.equal(after.review.rounds[0].notes[0].text, 'Check the axle');
+  const desk = store.getState('wheel');
+  assert.ok(desk.waveform.peaks.some(n => n > 0));
+  assert.equal(desk.inbox.pending_rounds[0].round_id, 'round-001');
+  assert.deepEqual(after.review.watcher, desk.watcher);
+});
+
+test('07-A · a damaged waveform affects the desk but leaves Script context available', async t => {
+  const {store, version, context} = await registeredWheel(t);
+  const original = context();
+  write(join(version, 'waveform.json'), '{');
+  assert.throws(() => store.getState('wheel'), SyntaxError);
+  assert.deepEqual(context(), original);
+  write(join(version, 'manifest.json'), '{');
+  assert.throws(context, SyntaxError);
+});
+
+test('07-A · replacing the review folder during lookup cannot mix two cuts', async t => {
+  const {dir, context} = await registeredWheel(t);
+  const read = ReviewStore.prototype._readInbox;
+  t.mock.method(ReviewStore.prototype, '_readInbox', function(path) {
+    const inbox = read.call(this, path);
+    fs.renameSync(dir, dir + '-original');
+    fs.cpSync(dir + '-original', dir, {recursive:true});
+    write(join(dir, 'rounds/round-001/round.json'), {round_id:'round-001', comments:[{text:'Other cut'}]});
+    return inbox;
+  }, {times:1});
+  assert.throws(context, /review folder changed/i);
+  assert.equal(context().review.rounds[0].notes[0].text, 'Other cut');
+});
+
 test('07-A · a Script read skips other cuts, including before the first registration', async t => {
   const {root, store, folder, review} = workspace(t);
   for (const id of ['gears', 'wheel']) {
@@ -52,7 +124,7 @@ test('07-A · a Script read skips other cuts, including before the first registr
   assert.equal(assignment.target, 'script');
   assert.equal(cut.active, 'v1');
   assert.equal(cut.rounds[0].notes[0].text, 'Check the axle');
-  assert.deepEqual([...new Set(reads)], [review('wheel')]);
+  assert.deepEqual(reads, [review('wheel')]);
 
   const registry = json(store.registryPath);
   registry.projects.wheel.project_root = folder('gears');
