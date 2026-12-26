@@ -34,7 +34,7 @@ function check({file,width,height,quality},fps,seconds) {
   });
 }
 
-export async function makePlaybackInput(dir,fps,seconds=600) {
+export async function makePlaybackInput(dir,fps,seconds=600,{includeProxy=true}={}) {
   assert.ok([30,60].includes(fps) && seconds>=cycle && seconds<=600 &&
     Number.isInteger(seconds) && seconds%cycle===0);
   assert.ok(lstatSync(dir).isDirectory() && readdirSync(dir).length===0);
@@ -49,12 +49,15 @@ export async function makePlaybackInput(dir,fps,seconds=600) {
     '-vf',['scale=3840:2160:flags=neighbor','format=yuv420p','drawbox=w=iw:h=270:c=black:t=fill',...bars].join(','),
     '-c:v','libx264','-threads','4','-preset','ultrafast','-crf','24',
     '-g',String(cycle*fps),'-sc_threshold','0',video]);
-  const store = new ReviewStore(join(work,'store'));
-  store.registerVersion({root:work,project:'chart',version:'v1',video});
-  const stream = await prepareStream(store,'chart','v1');
-  const proxy = store.resolveMediaPath('chart',stream.video_rel);
+  const sources = [['original',video,3840,2160]];
+  if (includeProxy) {
+    const store = new ReviewStore(join(work,'store'));
+    store.registerVersion({root:work,project:'chart',version:'v1',video});
+    const stream = await prepareStream(store,'chart','v1');
+    sources.push(['proxy',store.resolveMediaPath('chart',stream.video_rel),960,540]);
+  }
   const cuts = [];
-  for (const [quality,source,width,height] of [['original',video,3840,2160],['proxy',proxy,960,540]]) {
+  for (const [quality,source,width,height] of sources) {
     const file = join(root,quality+'.mp4');
     // Repeating AAC packets introduces encoder padding at each cycle.
     encode(['-stream_loop',String(seconds/cycle-1),'-i',source,
