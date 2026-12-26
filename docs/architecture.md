@@ -157,6 +157,12 @@ For example, a paired editor registers a second cut while the first cut is still
 
 A browser can lose access **after** a change commits. The host keeps that change and any admitted job. The stale browser receives no pending result or project-specific error. Follow the [remote access guide](studio.md#use-studio-over-tailscale), check the latest saved text, review round or job history and decide whether another action is needed. Reconnecting never grants permission to repeat an old request.
 
+## Performance and the desktop decision
+
+Keep Node as the host, with the same production operations available to Studio and headless agents. Keep drawing and encoding in workers and media tools. The current performance work does not require a desktop shell or a second player. Revisit packaging if editing, reopening projects or managing background work remains difficult. Revisit a native component when a reproducible bottleneck remains after narrower fixes and the replacement preserves the same picture, timing and recovery behavior.
+
+For example, if an edit is slow, [follow the handoff](studio-tracing.md#follow-an-agent-or-audio-request) before changing the player. Time waiting in the queue, waiting for the first provider response and saving a valid result have different remedies. Use [verified render reuse](registration-performance.md) to investigate repeated drawing and [playback checks](playback-performance.md) for missed frames. Local observations cannot establish another machine’s performance or a provider’s billing.
+
 ## Product boundary
 
 Folio coordinates tools and files. Detailed editing depends on what each adapter can read and write. A workflow can call a service via a creator-configured command, which runs with the creator's permissions. The service determines its usage, credentials and cost.

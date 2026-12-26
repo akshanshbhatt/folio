@@ -9,6 +9,7 @@ import {limits} from './studio-operation-schema.mjs';
 import {nextVersion, jobSnapshot} from './studio-jobs.mjs';
 import {runReviewWorker} from './studio-worker.mjs';
 import {prepareRevisionLabels, revisionInstructions, revisionSchema, validateRevision} from './studio-revision.mjs';
+import {beginExecution} from './execution-trace.mjs';
 
 const need = (ok,message) => { if (!ok) throw new ReviewError(message); };
 const author = p => (p.agent === 'codex' ? 'Codex' : 'Antigravity')+' · '+p.model;
@@ -70,7 +71,7 @@ export function draftKey(ctx) {
   return digest(base,inputs,brief(ctx,target));
 }
 
-export async function draftStage({root,video,job,ask,progress,signal}) {
+export async function draftStage({root,video,job,ask,progress,signal,timing}) {
   const {target,instruction} = job;
   const get = () => studioContext(root,video,target);
   const ctx = get();
@@ -82,6 +83,7 @@ export async function draftStage({root,video,job,ask,progress,signal}) {
     ctx.assignment.guide, JSON.stringify(brief(ctx,target)), 'Owner direction: '+instruction].join('\n');
   const {profile} = job.assignments[0];
   const draft = await ask(profile,prompt,draftSchema,[]);
+  timing?.phase('validation');
   need(typeof draft?.text === 'string' && draft.text.trim() && draft.text.length <= 250000 &&
     typeof draft.summary === 'string' && draft.summary.length <= 2000, 'The agent did not return a valid text draft.');
   if (target === 'script') need(draft.text.length <= limits.textUnits && draft.text.isWellFormed() && draft.summary.isWellFormed(),
@@ -90,6 +92,7 @@ export async function draftStage({root,video,job,ask,progress,signal}) {
   await progress('Saving draft');
   signal.throwIfAborted();
   need(draftKey(get()) === job.input, 'The saved stage or its inputs changed. Start a fresh draft.');
+  timing?.phase('save');
   const entry = await changeStudio(root,{action:'save',video,target,agent:author(profile),base:ctx.assignment.base,
     inputs:ctx.assignment.inputs,assignmentDigest:ctx.assignment.digest,
     outputs:{...current?.outputs,text:draft.text},summary:draft.summary,status:'draft'});
@@ -145,11 +148,12 @@ async function finishReplies(root,video,job,owner) {
   });
 }
 
-export async function reviseCut({root,video,job,ask,progress,signal,render}) {
+export async function reviseCut({root,video,job,ask,progress,signal,render,timing}) {
   const getContext = () => studioContext(root,video);
   const ctx = getContext();
   const owner = 'Studio job '+job.id;
   if (job.prepared && ctx.review?.active===job.prepared.version) {
+    timing?.phase('save');
     await progress('Registering replies');
     return finishReplies(root,video,job,owner);
   }
@@ -169,12 +173,16 @@ export async function reviseCut({root,video,job,ask,progress,signal,render}) {
         'The outstanding notes changed. Check Review Desk.');
       const combined = {edits:[],replies:{},blocked:''}, authors = {};
       for (const group of job.assignments) {
+        timing?.phase('prepare');
         const {prompt,images} = groupRequest(context,round,group,cut);
         const key = digest(group,prompt,images.map(path=>digest(readFileSync(path))));
         const cached = job.results[key];
         const plan = cached ?? await ask(group.profile,prompt,revisionSchema(group.notes),images);
+        if (cached) beginExecution(group.profile.agent)?.finish('cached');
+        timing?.phase('validation');
         validateRevision(plan,group.notes,cut.duration_sec);
         if (!cached) {
+          timing?.phase('save');
           job.results[key] = plan;
           await progress('Checking edits',{results:job.results});
         }
@@ -182,6 +190,7 @@ export async function reviseCut({root,video,job,ask,progress,signal,render}) {
         Object.assign(combined.replies,plan.replies);
         for (const id of group.notes) authors[id] = author(group.profile);
       }
+      timing?.phase('validation');
       try { validateRevision(combined,outstanding,cut.duration_sec); }
       catch (error) {
         await progress('Resolving conflicting edits',{results:{}});
@@ -191,7 +200,9 @@ export async function reviseCut({root,video,job,ask,progress,signal,render}) {
       const version = nextVersion(context.review,video,queue,history);
       await progress('Rendering '+version);
       signal.throwIfAborted();
+      timing?.phase('render');
       const output = await render({dir:context.directory,activeVersion:job.cut,version,outstanding,result:combined,signal});
+      timing?.phase('save');
       const notes = Object.fromEntries(round.comments.map(c=>[c.comment_id,digest({...c,remapped_times:null})]));
       await progress('Registering '+version,{prepared:{...output,authors,notes}});
       return {...output,authors};
