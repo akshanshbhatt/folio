@@ -24,7 +24,9 @@ folio studio performance DIR VIDEO --base N [--standout yes|no] [--tags 'tag one
   Use performance.revision from context, or 0 for the first mark. Clear tags or notes with --tags '' or --note ''.
 folio studio context DIR VIDEO [--target script|scene/ID] [--agent NAME] [--channel DIR [--episode ID]]
 folio studio identity DIR VIDEO --target scene/ID [--json]
-  Inspect the designer's rules and assets locally. An unbound video returns null. See docs/studio-identity.md.
+  Inspect the designer's rules and assets locally. An unbound video returns null.
+  Use --plan to review, then --accept APPROVAL_DIGEST --base N to save.
+  Use --saved latest|N to verify or --relink N to restore missing copies. See docs/studio-identity.md.
 folio studio ops --help   List videos, stages, scenes, dependencies and revisions. Preview and apply a Script edit.
 folio studio renderer DIR VIDEO --target scene/ID --base N --use folio|remotion|hyperframes|blender [--channel DIR [--episode ID]]
 folio studio compare DIR VIDEO --target KEY --from N [--to N]
@@ -46,7 +48,7 @@ const allowed = {
   init:projectFlags, demo:'format renderers', serve:'port open tailscale channel episode recordings trace-dir', discover:'', list:'', search:'video',
   add:videoFlags, 'edit-project':'base '+projectFlags, 'edit-video':'base '+videoFlags, rename:'base title',
   performance:'base standout tags note', context:'target agent channel episode', compare:'target from to', jobs:'id',
-  identity:'target', renderer:'target base use channel episode',
+  identity:'target plan accept base saved relink', renderer:'target base use channel episode',
   save:'target base if-assignment file outputs workflow stage role summary status agent', note:'target base author text',
   restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
   render:'version channel episode source-version recordings voice-worker approve-voice profile subs trace-dir trace-browser', deliver:'version dir trace-dir trace-browser',
@@ -123,7 +125,7 @@ async function execute(argv,report) {
   const flags = Object.values(allowed).join(' ').split(' ').filter(Boolean);
   const {values, positionals, tokens} = parseArgs({args:argv, allowPositionals:true, tokens:true,
     options:{...Object.fromEntries(flags.map(k => [k, {type:'string'}])),
-      'trace-browser':{type:'boolean'}, tailscale:{type:'boolean'}, renderers:{type:'boolean'}, once:{type:'boolean'}, open:{type:'boolean'}, json:{type:'boolean'}, help:{type:'boolean', short:'h'}}});
+      plan:{type:'boolean'}, 'trace-browser':{type:'boolean'}, tailscale:{type:'boolean'}, renderers:{type:'boolean'}, once:{type:'boolean'}, open:{type:'boolean'}, json:{type:'boolean'}, help:{type:'boolean', short:'h'}}});
   const [action, dir, videoId] = positionals;
   if (!action || values.help) return console.log(help);
   if (!Object.hasOwn(allowed, action)) throw Error('Unknown Studio command: '+action+'. See folio studio --help.');
@@ -156,8 +158,12 @@ async function execute(argv,report) {
       const {root} = openStudio(dir,{checkPins:true});
       const check = pinProject(root,videoId);
       identity = await import('./studio-identity.mjs');
+      const {target,...options} = o;
+      const snapshots = Object.keys(options).length && await import('./identity-snapshots.mjs');
       check();
-      const selection = identity.resolveIdentity(root,{video:videoId,shot});
+      const request = {video:videoId,shot};
+      const selection = snapshots ? await snapshots.identityOperation(root,request,options)
+        : identity.resolveIdentity(root,request);
       check();
       return print(selection);
     } catch (error) {
