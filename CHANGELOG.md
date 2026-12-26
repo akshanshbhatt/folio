@@ -6,6 +6,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Studio and review
 
+- [Recover when the project disk fills up](docs/studio.md#when-the-project-disk-fills-up). Studio keeps the last confirmed job state, warns before another submission and stops a worker's dispatcher on a storage failure.
 - [Return to one browser job](docs/studio.md#follow-one-job-across-a-reconnect) from its bookmarked address, even when another render is queued. Agents can read the same attempt by ID with `studio jobs` while Studio is stopped.
 - [Keep a draft when remote access ends](docs/remote-recovery.md). Pair again in a second tab, check the saved version and return to the open Script or Review Desk note. Studio rejects pending changes and render requests if the browser loses access while waiting to save.
 - [Keep editing while a cut is checked](docs/studio.md#keep-editing-while-a-cut-is-checked). Studio prepares the media in a worker and checks for edits again before switching versions. A late response leaves an open draft on its original revision.

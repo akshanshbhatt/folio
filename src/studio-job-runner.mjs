@@ -46,5 +46,7 @@ try {
     progress:{phase:'complete',message:job.kind === 'render' ? 'Cut registered in Review Desk' : 'Local delivery saved'}}});
 } catch (err) {
   const error = String(err?.message || 'The job failed.').slice(0,1500);
-  parentPort.postMessage({result:err === cancelled ? {status:'cancelled'} : {status:'failed',error}});
+  // Keep the failure code on the dispatcher channel, outside saved results.
+  const code = typeof err?.code === 'string' ? err.code : undefined;
+  parentPort.postMessage({code,result:err === cancelled ? {status:'cancelled'} : {status:'failed',error}});
 }

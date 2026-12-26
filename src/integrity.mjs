@@ -1,10 +1,10 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {hostname} from 'node:os';
 import {basename,join,dirname,relative,sep} from 'node:path';
-import {openSync,readSync,closeSync,readdirSync,lstatSync,statSync,writeFileSync,mkdirSync,linkSync,unlinkSync,renameSync,rmSync,readFileSync} from 'node:fs';
+import {openSync,readSync,closeSync,readdirSync,lstatSync,statSync,mkdirSync,linkSync,unlinkSync,renameSync,rmSync,readFileSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
-import {duplicateJsonKey,inside,json,write} from './common.mjs';
+import {duplicateJsonKey,inside,json,write,writeExclusive} from './common.mjs';
 import {watchOutputFiles} from './export-files.mjs';
 import {subtitleText} from './subtitles.mjs';
 import {studioMasterSize} from './render-size.mjs';
@@ -169,7 +169,16 @@ function sameLockFile(path,original,contents) {
 }
 function releaseLockFile(path,original,contents) {
   if(!sameLockFile(path,original,contents))return;
-  try{unlinkSync(path);}catch(error){if(error.code!=='ENOENT')throw error;}
+  try{unlinkSync(path);}catch(error){
+    if(error.code==='ENOENT')return;
+    // Leaving our live PID on a lock can strand the next writer. Retry
+    // cleanup once, never the task, and still report the storage failure.
+    if(error.code==='ENOSPC'||error.code==='EDQUOT'){
+      try{if(sameLockFile(path,original,contents))unlinkSync(path);}
+      catch{ /* Preserve the original failure. */ }
+    }
+    throw error;
+  }
 }
 // Use an atomic hard link to a fully written token. A second lock elects one
 // reaper if an owner dies. A different host's active lock is always respected.
@@ -178,8 +187,7 @@ export async function withLock(lock,task,{signal,deadline=Date.now()+30*60*1000,
   mkdirSync(dirname(lock),{recursive:true});
   const owner={host:hostname(),pid:process.pid,id:randomUUID()}, token=lock+'.claim-'+owner.id;
   const contents=JSON.stringify(owner);
-  writeFileSync(token,contents,{flag:'wx'});
-  const original=lstatSync(token,{bigint:true});
+  const original=writeExclusive(token,contents);
   let held=false;
   try{
     while(!held) {

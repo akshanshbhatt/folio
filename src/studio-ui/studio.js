@@ -119,6 +119,13 @@ async function request(params = {}, body, signal, envelope = false) {
     method:'POST', headers:{'Content-Type':'application/json','X-Folio-Token':token}, body:JSON.stringify(body),
   } : {cache:'no-store', signal});
   if (response.status === 401) live?.expired();
+  // The status alone is enough to stop queue writes, even if the body
+  // was cut off before the host's recovery instructions arrived.
+  if (response.status === 507) {
+    const details = await response.json().catch(() => null);
+    const message = typeof details?.error === 'string' && details.error;
+    throw Object.assign(Error(message || 'Check Studio on the host.'), {status:507});
+  }
   const result = await response.json();
   if (response.status === 403 && result.code === 'STALE_TOKEN') live?.stale();
   if (!response.ok) throw Object.assign(Error(result.error || 'Could not open project.'), {status:response.status});
@@ -1213,7 +1220,8 @@ async function load(ifCurrent, compareCount, background = false) {
   // while the read was travelling over a slower connection.
   const serial = generation;
   const safe = () => !ifCurrent || (serial === generation && canRefresh(ifCurrent) &&
-    (!background || (!document.hidden && !$('jobIssue')?.dataset.unconfirmed && !$('trustRender')?.checked && !$('standoutFormat')?.value &&
+    (!background || (!document.hidden && !$('jobIssue')?.dataset.unconfirmed && !$('queueError')?.dataset.unconfirmed &&
+      !$('trustRender')?.checked && !$('standoutFormat')?.value &&
       !document.querySelector('.patterns [data-tag]:not([data-tag=""])[aria-pressed=true]'))));
   if (!safe()) return false;
   const signal = background ? AbortSignal.timeout(10000) : undefined;

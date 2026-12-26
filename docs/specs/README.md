@@ -95,3 +95,7 @@ The [reuse change](https://github.com/akshanshbhatt/folio/pull/17) continues 07-
 ## Job status after reconnecting
 
 For 07-B in [proposal 07](https://github.com/akshanshbhatt/folio/pull/10), [follow a single attempt](../studio.md#follow-one-job-across-a-reconnect) through an interruption. The [browser checks](../../tests/studio-job-reconnect.test.mjs) keep the open draft and the [CLI checks](../../tests/studio-job-status.test.mjs) read the same ID without starting work. After worker loss, [check the last save](../studio.md#check-an-interrupted-save) before trying again.
+
+## Storage failures in the job queue
+
+For 07-D, [check the queue after a disk or quota error](../studio.md#when-the-project-disk-fills-up). The [admission check](../../tests/studio-storage-admission.test.mjs) follows one request after handoff. The [queue checks](../../tests/studio-queue-storage.test.mjs) cover partial writes and the gap between recording a result and retiring a job. The [dispatcher checks](../../tests/studio-storage-dispatch.test.mjs) stop later work. The [browser check](../../tests/studio-job-storage-browser.test.mjs) keeps a warning and draft through a background update.

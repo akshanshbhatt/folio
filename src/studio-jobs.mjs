@@ -154,14 +154,22 @@ function admit(root,source,op,send,checkAccess) {
 // A dispatcher holds this server's authorized inputs in memory. Multiple
 // servers share one ordered file and must claim the same single project slot.
 export function jobService(root,source) {
-  let child, closed = false;
+  let child, draining, closed = false;
   function send(request) {
     need(!closed,'Studio is closing. Reopen the project to submit work.');
+    if (draining) throw Object.assign(Error('Studio dispatcher is stopping.'),{code:draining});
     if (!child?.connected) {
       const next = fork(new URL('./studio-dispatch.mjs',import.meta.url),[],{
         execArgv:[],detached:true,stdio:['ignore','ignore','ignore','ipc'],
       });
       next.on('error',() => { if (next.connected) next.disconnect(); });
+      next.on('message',message => {
+        const code = message?.storageFailure;
+        if (child === next && (code === 'ENOSPC' || code === 'EDQUOT')) draining = code;
+      });
+      next.once('exit',() => {
+        if (child === next) { child = undefined; draining = undefined; }
+      });
       need(next.pid,'Could not start the Studio job dispatcher.');
       child = next;
     }
