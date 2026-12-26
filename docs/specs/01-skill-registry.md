@@ -1,12 +1,12 @@
 # 01 · Skill registry and traversal
 
-**Proposal for implementation.** The commands and data contracts below are design targets. Existing Folio commands are linked separately.
+**Decision · Use one local registry.** Stages share skills by ID. Agents can browse required and optional links, inspect a small reference on request and preview the exact versions of skills and guides an assignment would use. The [Workshop walkthrough](../skills.md) covers the shipped CLI. Running assignments and saving accepted snapshots belong to the later Studio handoff.
 
 ## Business case
 
 ### The problem
 
-A producer asks for one small change. Move the label away from a spinning axle in the vertical edit. The picture editor knows the tool, the art director knows the placement rules and the producer knows which version of the marker was approved. Today an agent can follow links in the [motion skill](../../skills/folio-motion-studio/SKILL.md), but each handoff still depends on someone collecting the right instructions and pointing out which bits apply.
+A producer asks for one small change. Move the label away from a spinning axle in the vertical edit. The picture editor knows the tool, the art director knows the placement rules and the producer knows which version of the marker was approved. Before the registry, an agent could follow links in the [motion skill](../../skills/folio-motion-studio/SKILL.md), but each handoff depended on someone collecting the right instructions and pointing out which bits apply.
 
 At series scale, copying the instructions into every stage makes corrections expensive. A folder tree also gives a shared skill only one obvious home. A designer may look under Scenes, while a cover artist starts at Thumbnail. Both need to find the same placement rule.
 
@@ -14,13 +14,13 @@ At series scale, copying the instructions into every stage makes corrections exp
 
 ### Who benefits
 
-- As a creator, I can work manually, ask for one skill by name or approve several together. I can see why each prerequisite was included.
+- As a creator, I can work manually, ask for one skill by name or preview several together. I can see why each prerequisite was included.
 - As an agent, I can start from the assigned stage, follow required steps and fetch one small worked example when I need it.
 - As a maintainer, I can trace which stages and other skills rely on a changed instruction before releasing an update.
 
-**Pilot targets** On Workshop, resolve the wide `gears` and vertical `pulleys` assignments to the same approved placement skill without duplicating instructions. For each pilot plan, every selected item must have a reason and a content pin. Reordering discovery must yield identical bytes across 100 shuffled runs. Measure setup effort by counting manual guide lookups for the second video with and without resolution. Target zero manual lookups once the producer selects the task. These are acceptance targets pending measurement.
+**Pilot evidence** — The wide [gears](../../examples/skills/gears.json) and vertical [pulleys](../../examples/skills/pulleys.json) requests resolve to the same placement skill, native picture guide and plan digest. Their role order differs. The [planner checks](../../tests/skill-plan.test.mjs) preserve the same serialized preview through 100 shuffles, including the reasons for shared prerequisites. The target of zero manual guide lookups for a creator's second video still needs a user trial.
 
-**Scope** This proposal covers local discovery, traversal and the plan contract. Identity and assets belong to 02, skill contents and tool qualification to 03, reusable looks to 04, Studio handoff to 05 and continuity checks to 06. Hosting a marketplace, installing third-party code, running tools and changing stage dependencies are outside scope.
+**Scope** This decision covers local discovery, traversal and the plan contract. Identity and assets belong to 02, skill contents and tool qualification to 03, reusable looks to 04, Studio handoff to 05 and continuity checks to 06. Hosting a marketplace, installing third-party code, running tools and changing stage dependencies are outside scope.
 
 ## Design choices
 
@@ -28,7 +28,7 @@ At series scale, copying the instructions into every stage makes corrections exp
 
 [Bazel’s dependency model](https://bazel.build/concepts/dependencies) distinguishes direct prerequisites from the full set reached through them. Apply that rule to required instructions. Keep browsing links separate so a reader can return from typography to composition without creating a scheduling loop. A single nested taxonomy would duplicate shared skills. Free-text recommendations alone would make the selected route hard to reproduce.
 
-[The npm lockfile](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/) records an exact resolved dependency tree. Borrow the snapshot principle per assignment. Folio already preserves revision-specific inputs in its [series workflow](../series/README.md). Keep one installed revision per ID in a registry and retain the chosen bytes with accepted work. This avoids a package solver while supporting old revisions.
+[The npm lockfile](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/) records an exact resolved dependency tree. Borrow the snapshot principle per assignment. Folio already preserves revision-specific inputs in its [series workflow](../series/README.md). Keep one installed revision per ID in a registry. A preview pins the selected content. Retaining the chosen bytes with accepted work is a requirement for 05.
 
 ### From browsing to a plan
 
@@ -50,7 +50,7 @@ flowchart TD
 
 Each registered directory `skills/<id>/` contains `SKILL.md`, `skill.json` and `references/example.md`. The first file links directly to the example under a References heading. Use a single concise example as specified in 03. The registry reads only explicitly registered directories from the shipped list and a separately enabled, trusted local list. A project cannot add a directory to either list. Build the search index in memory from validated metadata. Deleting a cache must have no effect on results.
 
-The proposed `skill.json` for the Workshop pilot is complete.
+The [Workshop manifest](../../skills/folio-label-placement/skill.json) declares one skill for two stages. Its [instructions](../../skills/folio-label-placement/SKILL.md) link to the worked example under References.
 
 ```json
 {
@@ -71,13 +71,15 @@ The proposed `skill.json` for the Workshop pilot is complete.
 
 - Require a lowercase ASCII ID matching `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 64 characters, identical to the directory and frontmatter `name`. Require a nonblank `description` up to 1,024 characters. Validate metadata without evaluating YAML tags or aliases.
 - Use exact three-part numeric versions. Reject duplicate IDs across roots, repeated object keys, unknown schema versions or fields, duplicate array members and unresolved references. A revised published package needs a new version. A renamed skill receives a new ID. Never reinterpret a saved ID.
-- `stages` is a nonempty set of [Studio stage IDs](../../src/studio.mjs). Input and output names identify roles within the assignment. A skill declares the roles it needs even if it can obtain them from a prerequisite. Validate unique output ownership. A prerequisite must support every stage where its dependent can run.
+- `stages` is a nonempty set of [Studio stage IDs](../../src/studio-stages.mjs). Input and output names identify roles within the assignment. A skill declares the roles it needs even if it can obtain them from a prerequisite. Validate unique output ownership. A prerequisite must support every stage where its dependent can run.
 - `requires` names direct prerequisites. `suggests` is an opt-in extension. `related` is a navigation link. Index reverse links for impact queries. If two optional links point to each other, display each once per visited ID. Only `requires` must be acyclic.
-- Each key in `toolGuides` is a required capability. Values are alternative guide IDs from 03. Empty objects support tool-independent tasks. A multi-tool operation declares several keys.
+- Each key in `toolGuides` is a required capability. Its value lists alternative guide IDs from the [registry](../../skills/registry.json). Empty objects support tool-independent tasks. A multi-tool operation declares several keys.
+
+The [loader](../../src/skill-files.mjs) accepts up to 1,024 combined skills and guides, 1 MiB per file and 32 KiB of frontmatter. Use the literal integer `1` for `schemaVersion` and a direct Markdown link with a visible label. The [index](../../src/skill-index.mjs) allows up to 65,536 guide choices across all skills after inheritance, counting at least one slot per capability. This keeps a shared prerequisite from expanding into millions of entries. If the limit is reached, narrow the local list while keeping required links intact.
 
 ### Read-only entry points
 
-Under the proposed `folio skills` CLI, `list --stage scenes` starts a branch. `show folio-label-placement` returns the summary, parents, prerequisites, suggestions, related skills and reverse dependencies. A caller traverses by ID and can keep its own breadcrumb. `show folio-label-placement --example` reads just that example in a trusted local session. `check` validates all entries, paths and graph invariants. `resolve --request <file> --json` accepts the request below, with `available` supplied separately by the host.
+Under the `folio skills` CLI, `list --stage scenes` starts a branch. `show folio-label-placement` returns the summary, parents, prerequisites, suggestions, related skills and reverse dependencies. A caller traverses by ID and can keep its own breadcrumb. `show folio-label-placement --example` reads just that example in a trusted local session. `check` validates all entries, paths and graph invariants. `resolve --request <file> --json` accepts the request below, with `available` supplied separately by the host.
 
 ```json
 {
@@ -88,11 +90,22 @@ Under the proposed `folio skills` CLI, `list --stage scenes` starts a branch. `s
 }
 ```
 
-The same index should support three entry points. Filter by stage, ask `list --tool hyperframes` for skills with a compatible path, or follow `list --look technical-drawing` to the requirements of a registered look from 04. A combined query takes the intersection and displays unavailable choices with reasons. A look query without a look catalog reports that missing dependency. Reverse search lists direct and transitive users with their paths, without disclosing projects outside the authorized scope. A guide match alone does not prove the entire path can run.
+The same index supports three entry points. Filter by stage, ask `list --tool hyperframes` for skills with a compatible path, or follow `list --look technical-drawing` to the requirements of a look in the host catalog. This is a projection for browsing. Authoring reusable looks belongs to 04. A combined query takes the intersection and displays unavailable choices with reasons. A look query without a look catalog reports that missing dependency. Reverse search lists one shortest path per direct or transitive consumer in the loaded registries. It never scans projects. A guide match alone does not prove the entire path can run.
 
-This standalone request selects the native guide. The complete pilot also exercises the Remotion and HyperFrames alternatives.
+The [Workshop host](../../examples/skills/workshop.json) models only the native guide as available. Remotion and HyperFrames are alternatives for browsing. No installed tool is qualified by this fixture. To see the shared rule and preview the wide assignment, run these commands from the checkout.
 
-The host calls `resolveSkills({stage, requested, tools, available, inputs})` with the validated registry in scope. `available` lists only guide IDs the host has verified for every operation requested of each tool in this resolution, following 03. Querying the registry never launches an executable. The Workshop `axle` shot supplies the marker anchor, label text and layout resolved for the `designer` role. After rendering, the full recipe resolves `folio-cut-check` separately with the actual `plate` input and the `ffmpeg` finishing guide. The marker revision `v2` and `technical-drawing` look belong in separate production inputs.
+~~~sh
+node src/cli.mjs skills list \
+  --stage thumbnail
+node src/cli.mjs skills resolve \
+  --request examples/skills/gears.json \
+  --host examples/skills/workshop.json \
+  --json
+~~~
+
+Expect `folio-label-placement` in both results. The preview binds `picture` to `folio-native`. Omit `--host` and the preview reports `TOOL_UNAVAILABLE` with a null digest. Listing and previewing keep the example private.
+
+The host loads trusted files with `loadSkillFiles` and calls [`resolveSkills(registry, {...request, available})`](../../src/skill-plan.mjs). Both browsing and planning validate the graph. The host supplies `available` separately from the four request fields. It lists only guides verified for the operations requested in this resolution. The CLI rejects any request file that claims availability. Querying the registry never launches an executable.
 
 1. Validate requested roots against the stage. An empty selection returns a valid manual plan with empty lists. Expand required edges once per ID, retaining every immediate parent for the explanation. Return the full cycle path on a back edge.
 2. Sort prerequisites before dependents. Break ties by ASCII ID among ready nodes. Check each input against supplied roles and outputs from transitive prerequisites. Two independent roots cannot implicitly feed each other. Report ambiguous output writers.
@@ -101,7 +114,9 @@ The host calls `resolveSkills({stage, requested, tools, available, inputs})` wit
 
 ### What a retry means
 
-A queued job verifies its pins before dispatch. An unavailable snapshot requires a new preview. An accepted revision keeps its original snapshot.
+The CLI can preview a plan and recheck an example against a loaded package. If a file changes, reload the registry and inspect the new preview before relying on it. A new CLI process loads a new registry. Compare its digest with the earlier one.
+
+The diagram shows the handoff contract for 05. Only Preview and Blocked apply to the current CLI. A future queued job must verify its pins before dispatch. An unavailable snapshot requires a new preview. An accepted revision must keep its original snapshot.
 
 ```mermaid
 stateDiagram-v2
@@ -118,17 +133,17 @@ Use [Folio’s digest helper](../../src/common.mjs) on each permitted file buffe
 
 ### Failure handling and privacy
 
-Malformed registry data fails `check` and blocks skill-assisted dispatch. Manual editing remains available. Return exit status 0 for success, 2 for invalid input or registry, and 3 for a valid but blocked request. Examples of recoverable codes include `MISSING_INPUT` and `TOOL_CHOICE_REQUIRED`. Path errors identify the package and relative slot. Reject missing files, nonregular files, path escapes and symlinked ancestors inside the trusted root. Recheck content when opening a pinned file.
+Malformed registry data fails `check` and prevents a preview. Manual editing remains available. Return exit status 0 for success, 2 for invalid input or registry, and 3 for a valid but blocked request. Examples of recoverable codes include `MISSING_INPUT` and `TOOL_CHOICE_REQUIRED`. Path errors identify the package and relative slot. Reject missing files, nonregular files, path escapes and symlinked ancestors inside the trusted root. Recheck content when opening a pinned file.
 
 Treat Markdown as data with no permission to execute code, contact services or change account settings. Keep examples, source paths and private instructions outside Studio payloads. Preserve the [existing archive allowlist](../../tools/motion-skills.py). An installed private skill never joins a public bundle through discovery.
 
 ## Delivery and acceptance
 
-Document the planned CLI transcript, schema, two-video fixture and error codes first. For each slice, add a failing test for the listed case, implement the smallest matching behavior and run the documented example against the result. Use temporary directories.
+The [implementation](https://github.com/akshanshbhatt/folio/pull/8) covers the local cases below. Replay the [guide](../skills.md) and run the [package](../../tests/skill-files.test.mjs), [graph](../../tests/skill-index.test.mjs), [resolution](../../tests/skill-plan.test.mjs), [CLI](../../tests/skills-cli.test.mjs), [startup](../../tests/studio-performance-cli.test.mjs) and [archive](../../tests/motion-skills.test.mjs) checks. Use disposable local lists and synthetic host inventory.
 
 | ID | First failing case | Required result |
 | --- | --- | --- |
-| 01-A | Install two IDs with the same name or mismatched frontmatter | `check` fails before replacing a valid index |
+| 01-A | Install two IDs with the same name or mismatched frontmatter | `check` fails without publishing a partial index |
 | 01-B | Browse Scenes and Thumbnail, then follow reciprocal related links | Both paths show one placement ID and navigation terminates |
 | 01-C | Resolve two roots sharing a prerequisite with 100 input permutations | One prerequisite precedes both roots, both reasons survive and all digests match |
 | 01-D | Add a required cycle, missing input or second writer | Each returns a distinct diagnosis and no runnable plan |
@@ -138,6 +153,6 @@ Document the planned CLI transcript, schema, two-video fixture and error codes f
 | 01-H | Open a legacy project and select no skills | No project writes, provider calls or changes to existing commands |
 | 01-I | Start from a stage, tool and fixture look, then traverse back from placement | All routes reach the same ID. Only authorized consumers appear in reverse results. |
 
-**Rollout** Start with file checks and browsing, then add resolution, then pinned job handoff through 05. Preserve [existing installation commands](../motion-studio.md#set-up-locally) and leave unregistered skill directories usable through their original clients. Introduce sidecars for existing skills only after their examples pass 03. Disabling registry integration returns producers to manual selection and leaves saved receipts readable.
+**Rollout and recovery** — Existing projects require no migration. Omit a broken local list or return to manual work while correcting it. Follow the [existing installation instructions](../motion-studio.md#set-up-locally) for unregistered skills. Adopt new sidecars as each example passes the requirements of 03. The Studio handoff in 05 must check the same pins before dispatch.
 
 **Open decisions** Does demand justify multiple installed versions of one ID? How long should unaccepted job snapshots survive cancellation? Start with one active version and remove abandoned temporary snapshots after job cleanup. Retain accepted inputs according to project policy.
