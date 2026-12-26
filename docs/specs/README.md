@@ -75,6 +75,13 @@ For 10-L in [proposal 10](https://github.com/akshanshbhatt/folio/pull/19), [reco
 - The [host checks](../architecture.md#recheck-access-before-saving) cover [pairing](../../tests/studio-pairings.test.mjs), [revocation](../../tests/studio-remember.test.mjs), [pending requests](../../tests/studio-remote-admission.test.mjs) and [media access](../../tests/studio-remote.test.mjs).
 - The [browser exercises](../../tests/studio-session-recovery.test.mjs) preserve the original revision and review pin. The [restart check](../../tests/studio-remote-restart.test.mjs) keeps one editor open across Node → Bun → Node.
 
+## Paired runtime trials and rollback
+
+For 10-H and 10-K in [proposal 10](https://github.com/akshanshbhatt/folio/pull/19), use the [contributor procedure](../../CONTRIBUTING.md#run-paired-trials-and-rehearse-rollback) and the [decision rules](../runtime-trials.md). A local pass is evidence for review. Node remains the default.
+
+- Measure [a Script assignment](../runtime-assignment.md), [editing during a render](../runtime-interactive.md), a [recorded proof](../../tests/fixtures/runtime-proofs.mjs) and [long cuts](../runtime-cuts.md). The [decision tests](../../tests/runtime-qualification.test.mjs) reject incomplete comparisons and enforce each limit independently.
+- [Rehearse rollback](../runtime-rollback.md) with the [installation checks](../../tests/runtime-rollback.test.mjs). Stop before activating a partial install or switching while work is unresolved.
+
 ## Cut registration and render reuse
 
 The [registration change](https://github.com/akshanshbhatt/folio/pull/16) covers the first part of 07-C and registration safeguards in 07-D. [Try a concurrent edit](../studio.md#keep-editing-while-a-cut-is-checked) and [measure reuse](../registration-performance.md) with the public wheel proof. See the checks for [media preparation](../../tests/review-preparation.test.mjs), [late results](../../tests/studio-registration.test.mjs), [cache integrity](../../tests/integrity.test.mjs) and [timing output](../../tests/measure-registration.test.mjs).

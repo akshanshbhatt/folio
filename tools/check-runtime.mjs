@@ -20,10 +20,12 @@ const bun = flag === '--bun';
 const agents = flag === '--agents';
 const workers = flag === '--workers';
 const media = flag === '--media';
+const rollback = flag === '--rollback';
+const trial = ['--trial-agents','--trial-interactive','--trial-proofs','--trial-cuts'].includes(flag);
 const remote = flag === '--remote' || flag === '--remote-tailscale';
 if (process.versions.bun || process.platform === 'win32' || extra.length ||
-    !(bun || agents || workers || media || remote ? bin && isAbsolute(bin) : flag === '--node' && bin === undefined)) {
-  console.error('Usage on POSIX: node tools/check-runtime.mjs --node | --bun /path/to/bun | --agents /path/to/bun | --workers /path/to/bun | --media /path/to/bun | --remote /path/to/bun | --remote-tailscale /path/to/bun');
+    !(bun || agents || workers || media || remote || trial || rollback ? bin && isAbsolute(bin) : flag === '--node' && bin === undefined)) {
+  console.error('Usage on POSIX: node tools/check-runtime.mjs --node | --bun /path/to/bun | --agents /path/to/bun | --workers /path/to/bun | --media /path/to/bun | --remote /path/to/bun | --remote-tailscale /path/to/bun | --rollback /path/to/bun | --trial-{agents,interactive,proofs,cuts} /path/to/bun');
   process.exit(1);
 }
 
@@ -31,23 +33,47 @@ let stage = 'setup';
 const abort = new AbortController();
 for (const signal of ['SIGINT','SIGTERM']) process.on(signal, () => abort.abort('interruption'));
 
-async function launch(executable, args, cwd, env, {timeout=15000,discard=false,onStart}={}) {
+async function launch(executable, args, cwd, env, {timeout=15000,discard=false,onStart,measure,descendants=true}={}) {
   abort.signal.throwIfAborted();
-  const child = spawn(executable,args,{cwd,env,detached:true,stdio:['ignore',discard?'ignore':'pipe','pipe']});
+  const stdio=['ignore',discard?'ignore':'pipe','pipe'];
+  if (measure) {
+    assert.ok(trial && (measure === true || measure === 'tree'));
+    const mode = measure==='tree' ? (descendants?'family':'tree') : 'leaf';
+    args=['-I','-S',join(root,'tests/fixtures/runtime-meter.py'),mode,executable,...args];
+    executable='python3';
+    stdio.push('pipe');
+  }
+  const child = spawn(executable,args,{cwd,env,detached:true,stdio});
   const {pid} = child;
-  // Own one POSIX group per command, including any fork and FFmpeg children.
-  let stopped = false;
+  let stopped = false, fallback;
+  function killGroup() {
+    try { process.kill(-pid,'SIGKILL'); } catch { /* already closed */ }
+  }
   function stop() {
     if (stopped || !pid) return;
     stopped = true;
-    try { process.kill(-pid,'SIGKILL'); } catch { /* already closed */ }
+    // Give the meter time to stop descendants in other groups while
+    // their parentage is still visible. Bound a stalled supervisor.
+    if (measure==='tree') {
+      // An orphan holding stderr open must not block 'close' indefinitely.
+      const disconnect = () => { for (const pipe of child.stdio) pipe?.destroy(); };
+      if (child.exitCode===null && child.signalCode===null) {
+        child.once('exit',disconnect);
+        if (child.kill('SIGTERM')) {
+          fallback = setTimeout(killGroup,8000);
+          return;
+        }
+      } else disconnect();
+    }
+    killGroup();
   }
   const timer = setTimeout(stop,timeout);
   abort.signal.addEventListener('abort',stop);
-  const output = {stdout:[],stderr:[]};
+  const output = {stdout:[],stderr:[],...(measure?{metrics:[]}:{})};
   for (const [key,chunks] of Object.entries(output)) {
     let bytes = 0;
-    child[key]?.on('data', chunk => {
+    const pipe = key==='metrics' ? child.stdio[3] : child[key];
+    pipe?.on('data', chunk => {
       bytes += chunk.length;
       if (bytes > 1024*1024) stop();
       if (!stopped) chunks.push(chunk);
@@ -58,20 +84,27 @@ async function launch(executable, args, cwd, env, {timeout=15000,discard=false,o
     const [status] = await once(child,'close');
     // A closed test runner can leave a dispatcher parked with no open pipes.
     // Allow normal shutdown, then invalidate the run and stop the entire group.
-    if (workers || media || remote) {
+    if (workers || media || remote || rollback || trial) {
       for (let i = 0; i <= 100; i++) {
         try { process.kill(-pid,0); }
         catch (error) { if (error.code === 'ESRCH') break; throw error; }
-        if (i === 50) stop();
+        if (i === 50) stopped ? killGroup() : stop();
         await wait(20);
       }
     }
     assert.ok(!stopped && status !== null);
     // Replacement characters could hide a difference in the wire bytes.
     const utf8 = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
-    return {pid,status,stdout:utf8.decode(Buffer.concat(output.stdout)),stderr:utf8.decode(Buffer.concat(output.stderr))};
+    const result = {pid,status,stdout:utf8.decode(Buffer.concat(output.stdout)),stderr:utf8.decode(Buffer.concat(output.stderr))};
+    if (!measure) return result;
+    assert.equal(status,0);
+    const metrics=JSON.parse(utf8.decode(Buffer.concat(output.metrics)));
+    for (const key of ['pid','peakBytes']) assert.ok(Number.isSafeInteger(metrics[key]) && metrics[key]>0);
+    assert.ok(Number.isFinite(metrics.ms) && metrics.ms>0 && Number.isInteger(metrics.status));
+    return {...result,...metrics};
   } finally {
     clearTimeout(timer);
+    clearTimeout(fallback);
     abort.signal.removeEventListener('abort',stop);
   }
 }
@@ -97,6 +130,21 @@ async function check(cwd, owned, registry) {
       return result;
     }
     return {runtime,executable,run};
+  }
+  if (rollback || trial) {
+    const runners=[runner('node'),runner('bun')];
+    const {runtimeVersions}=await import('../tests/fixtures/runtime-suites.mjs');
+    const {environment}=await import('../tests/fixtures/runtime-environment.mjs');
+    const versions=await runtimeVersions(runners);
+    for (const engine of runners) engine.version=versions[engine.runtime];
+    const metadata=environment(cwd,versions,runners);
+    const note=name=>{stage=name;};
+    const result=rollback
+      ? await (await import('../tests/fixtures/runtime-rollback.mjs')).checkRollback(cwd,runners,note)
+      : await (await import('../tests/fixtures/runtime-qualification.mjs')).trial(cwd,runners,flag.slice(8),note);
+    stage='source changed';
+    assert.deepEqual(environment(cwd,versions,runners),metadata);
+    return {...result,environment:metadata};
   }
   if (agents) {
     const {checkOperations} = await import('../tests/fixtures/runtime-operations.mjs');
