@@ -1,13 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {digest} from './common.mjs';
+import {canonical, digest} from './common.mjs';
 import {limits, OperationError, validatePacket} from './studio-operation-schema.mjs';
-
-function canonical(value) {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
-}
 
 function contextFields({project, video, items}) {
   const discussion = items.script.comments;

@@ -19,6 +19,7 @@ For a production that spans several tools, [choose a backend](production.md), [s
 | Render saved work and deliver it | [Render inputs](studio.md#stage-fields-the-renderer-reads) · [Project queue](studio.md#browser-jobs) · [Delivery checks](studio.md#delivery-checks) | A verified review cut or master and a separate local delivery folder |
 | Find a production skill | [Skill registry](skills.md) | Browse by stage, tool or look and check the prerequisites before an assignment |
 | Repeat a production process | [Design a workflow](workflow-design.md) · [Run, revise and review it](workflows.md) | A graph of jobs with declared owners, inputs, outputs and approvals |
+| Inspect a shot’s look | [Creative identity](studio-identity.md) | Compare the rules, font and artwork shared by two Studio videos |
 | Keep continuity across episodes | [Series guide](series/README.md) · [Commands](series/commands.md) | Reusable assets, performance settings, story context and a way to trace affected shots |
 | Animate a diagram or map | [Motion studio](motion-studio.md) · [Map studio](map-studio.md) | Editable direction, timed tracks, rendered footage and decoded frame checks |
 

@@ -84,6 +84,8 @@ node src/cli.mjs studio rename "$P" sunrise --base 2 --title "First light"
 - Only supplied settings change. Use `--finish ""` or `--release ""` to clear a date. Set `--format unset`, `hd`, `uhd`, `short` or `custom`. Switching to custom requires both `--width` and `--height`. Planning accepts integers from 1 through 16384 per side. [Master output](#render-from-saved-stages) has tighter limits.
 - Data commands print JSON on stdout. Add `--json` for a JSON error on stderr with `error` and `code` fields and a nonzero exit status. A conflicting edit has code `409`. For `serve`, `--json` prints the local URL and root at startup.
 
+To [inspect the look of a shot](studio-identity.md), run `studio identity DIR VIDEO --target scene/ID` locally. It previews the designer’s rules and selected files. A video without a library mapping returns `null`.
+
 ### Read a Script from a fresh process
 
 An agent needs the current Script assignment before drafting. Run this example from the checkout in a POSIX shell. Setup creates a disposable project. The context command starts a new Node process and reads the project without opening Studio or loading the browser, drawing library or movie renderer.

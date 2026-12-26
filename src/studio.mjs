@@ -177,9 +177,9 @@ function versions(folder, required = false) {
   if (!required && !lstatSync(folder, {throwIfNoEntry: false})) return [];
   return readdirSync(folder).filter(s => /^v[1-9]\d*\.json$/.test(s)).map(s => Number(s.slice(1, -5))).sort((a,b) => a-b);
 }
-function readRevision(folder, version, {guardScript = false, checkPins = guardScript} = {}) {
+function readRevision(folder, version, {guardScript = false, checkPins = guardScript, exactNumbers = guardScript} = {}) {
   need(Number.isSafeInteger(version) && version > 0, 'Choose a saved revision.');
-  const data = studioRecord(local(folder, revisionFile(version), false), checkPins, {exactNumbers:guardScript});
+  const data = studioRecord(local(folder, revisionFile(version), false), checkPins, {exactNumbers});
   need(data.version === version && data.schema === 1, 'Invalid stage revision.');
   const parent = dirname(folder);
   const target = (basename(parent) === 'scenes' ? 'scene/' : '') + basename(folder);
@@ -196,6 +196,17 @@ function readRevision(folder, version, {guardScript = false, checkPins = guardSc
 }
 export function revision(root, videoId, target, version) {
   return readRevision(targetFolder(videoFolder(root, videoId), target), version);
+}
+// A designer preview needs just the latest Visual ideas output. Do not
+// scan the rest of the assignment, discussions or review history.
+export function visualRevision(root, videoId) {
+  const folder = targetFolder(videoFolder(root,videoId),'visuals');
+  const latest = versions(folder).at(-1);
+  if (!latest) return null;
+  const entry = readRevision(folder,latest,{checkPins:true,exactNumbers:true});
+  const {outputs} = entry;
+  need(plain(outputs) && isDeepStrictEqual(outputs,outputFor(outputs,'visuals')), 'Check the saved Visual ideas outputs.');
+  return entry;
 }
 export function verifyStudioRevision(root, videoId, target, version) {
   const folder = targetFolder(videoFolder(root, videoId), target);
