@@ -61,6 +61,26 @@ Keep the README focused on one working path. Put longer procedures and technical
 
 Run `node tools/docs-screenshots.mjs` to preview the Studio board, Remote access dialog and Review Desk screenshots in a temporary folder. It uses the bundled demo, the local browser and a disposable Studio project. Only that browser session gets the monochrome artwork. On a connected Tailscale host, `FOLIO_TAILSCALE_TEST=1` briefly enables access to that demo to capture the duration checkbox alone. Never include real addresses or pairing codes. With the wheel test setup and `FOLIO_WHEEL_TEST=1`, the script also renders all four widescreen cuts and captures the comparison at frame 55. To refresh the checked-in images, run `node tools/docs-screenshots.mjs docs/diagrams`, inspect each updated PNG and run `node --test tests/documentation.test.mjs`.
 
+## Check a runtime before comparing speed
+
+Before timing a [Bun trial](https://github.com/akshanshbhatt/folio/pull/19), verify which engine ran the work and whether the tests can detect a failure. Node remains the default. Start with [local setup](#run-a-local-proof) in a clean checkout. Use a POSIX shell with trusted tools on `PATH`, free of startup hooks, secrets and project overrides. The second command needs an independently installed Bun.
+
+~~~sh
+node tools/check-runtime.mjs --node
+node tools/check-runtime.mjs --bun \
+  "$(command -v bun)"
+~~~
+
+The Node driver launches the selected executable with a temporary home and working directory. It reads the Studio command list, then blocks a required import and expects that command to fail. It reads a synthetic project over loopback and checks the host, a forked child and its worker. The fork and worker exercise messaging separately from production jobs.
+
+The five-file pilot covers guarded drafts, competing saves, scoped reads and playback. In [one test](tests/studio-operation-races.test.mjs) a writer loses the reply after saving v2. A later edit creates v3. Retrying the original plan must recover the v2 receipt and leave v3 untouched. A [test-only adapter](tests/fixtures/runtime-fs.mjs) lets Bun observe the same simulated read, link and cleanup failures as Node.
+
+Each command prints one JSON report. Check the expected engine and version, all four roles, 40 passing tests, `blockedImport: true` and `registryRequests: 0`. A missing package must stay missing. The counter watches the temporary local registry. Use trusted executables and a trusted checkout since the driver cannot isolate arbitrary code or monitor every network destination.
+
+On a nonzero exit or missing report, discard the run. Inspect the named check, restore the trusted toolchain and repeat with fresh fixtures. A cleanup error can leave a `folio-runtime-*` directory in temporary storage. Verify ownership before removing anything. Never retry a production job for this check.
+
+To include the Bun controls in [the harness tests](tests/runtime-harness.test.mjs), set `FOLIO_BUN_BIN` to its absolute executable path. Without it, the Node suite skips the two Bun checks. A pass establishes that the pilot can run on this host. Performance, production recovery and migration still need separate evidence.
+
 ## Share a reproducible change
 
 - For a bug, include the smallest example that reproduces it, the command or UI steps, and the expected and observed results. Add a regression test when practical. Use temporary directories for mutable test data.
