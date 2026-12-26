@@ -25,7 +25,7 @@ const shortcut = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 const composing = e => e.isComposing || e.keyCode === 229;
 let home, ctx, token, timer, dirty = false, sketch, disposeJobs, disposeAgents;
 let edits = 0, board;
-let standouts, live, calendarMonth;
+let standouts, live, calendarMonth, updateSession;
 let writes = 0, generation = 0;
 const savingPerformance = new Set();
 
@@ -68,7 +68,7 @@ async function run(action, button) {
   const focused = button === document.activeElement;
   if (button) button.disabled = true;
   try { return await action(); }
-  catch (e) { notice(e.message); }
+  catch (e) { if (e.status !== 401 || !live) notice(e.message); }
   finally {
     if (button) button.disabled = false;
     if (focused && document.activeElement === document.body) {
@@ -100,18 +100,33 @@ function submit(form, action) {
     run(() => action(fields(form)), button);
   };
 }
+// A project can move out from under a still-open tab when the host
+// restarts on the same port. Never adopt another project's write token.
+let projectScope, wrongProject = false;
+const wrongProjectMessage = 'A different project is open at this address. Keep this draft here and check with the owner.';
+function checkProject(response) {
+  const scope = response.headers.get('X-Folio-Project');
+  if (projectScope === undefined) projectScope = scope;
+  if (scope !== projectScope) {
+    wrongProject = true;
+    live?.disconnected(wrongProjectMessage);
+    throw Error(wrongProjectMessage);
+  }
+}
 async function request(params = {}, body, signal, envelope = false) {
+  if (body && wrongProject) throw Error(wrongProjectMessage);
   const response = await fetch('/api/studio?' + new URLSearchParams(params), body ? {
     method:'POST', headers:{'Content-Type':'application/json','X-Folio-Token':token}, body:JSON.stringify(body),
   } : {cache:'no-store', signal});
   if (response.status === 401) live?.expired();
   const result = await response.json();
+  if (response.status === 403 && result.code === 'STALE_TOKEN') live?.stale();
   if (!response.ok) throw Object.assign(Error(result.error || 'Could not open project.'), {status:response.status});
   if (body) {
     live?.written(response.headers.get('X-Folio-Revision'));
     return result;
   }
-  token = result.token;
+  checkProject(response);
   return envelope ? result : result.data;
 }
 async function change(op) {
@@ -126,11 +141,14 @@ async function remoteState() {
   return response.json();
 }
 async function agentState() {
+  if (wrongProject) throw Error(wrongProjectMessage);
   const response = await fetch('/api/studio/agents?' + new URLSearchParams({video}), {
     cache:'no-store', headers:{'X-Folio-Token':token}, signal:AbortSignal.timeout(10000),
   });
   if (response.status === 401) live?.expired();
+  if (response.status === 403 && (await response.json()).code === 'STALE_TOKEN') live?.stale();
   if (!response.ok) throw Error('Could not check agent progress.');
+  checkProject(response);
   return response.json();
 }
 window.addEventListener('beforeunload', e => {
@@ -199,8 +217,9 @@ function editVideo(v = {}, suggestedTitle = '') {
 
 const dateKey = d => [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 const duration = seconds => [Math.floor(seconds/60), String(Math.floor(seconds%60)).padStart(2,'0')].join(':');
-const media = (id, cut) => '/review-media/' + id + '?path=' + encodeURIComponent(cut.video_rel);
-const assetUrl = (id, rel, download = false) => '/studio-asset/' + encodeURIComponent(id) + '?path=' + encodeURIComponent(rel) + (download ? '&download=1' : '');
+const mediaScope = () => projectScope ? '&scope=' + encodeURIComponent(projectScope) : '';
+const media = (id, cut) => '/review-media/' + id + '?path=' + encodeURIComponent(cut.video_rel) + mediaScope();
+const assetUrl = (id, rel, download = false) => '/studio-asset/' + encodeURIComponent(id) + '?path=' + encodeURIComponent(rel) + mediaScope() + (download ? '&download=1' : '');
 const newButton = `<button class="primary" id="new" aria-label="＋ New video">${icon('plus')} New video</button>`;
 function calendar(month = calendarMonth || new Date()) {
   calendarMonth = month;
@@ -1126,14 +1145,24 @@ window.addEventListener('keydown', e => {
     } else if (dirty) $('save')?.click();
   }
 });
+function unfinishedForm() {
+  const comment = $('comment')?.elements;
+  return $('working')?.value || comment?.text.value || (comment && comment.author.value !== 'Human') ||
+    $('cutForm')?.dataset.edited;
+}
+function canDisconnect() {
+  if (!clean()) return false;
+  if (!unfinishedForm() && !$('deliverySuffix')?.value && !writes && !sketch?.pending && !savingPerformance.size) return true;
+  notice('Keep this tab open. Finish or copy your unfinished work before disconnecting.');
+  return false;
+}
 // Completing a background render must never replace work typed during a read.
 function canRefresh(snapshot) {
   if (snapshot !== (ctx ?? home) || dirty || modal.open || writes || savingPerformance.size ||
-      sketch?.pending || document.querySelector('.queue-source')) return false;
-  if (!video) return !$('working')?.value;
+      sketch?.pending || unfinishedForm() || document.querySelector('.queue-source')) return false;
+  if (!video) return true;
   const player = document.querySelector('.cut video');
-  return (!player || player.paused) && !$('save').disabled && !$('comment').elements.text.value &&
-    $('comment').elements.author.value === 'Human' && !$('cutForm')?.dataset.edited;
+  return (!player || player.paused) && !$('save').disabled;
 }
 // A save refreshes stage versions and job inputs. Capture other drafts at the
 // last possible moment, including anything typed while the request was pending.
@@ -1207,6 +1236,9 @@ async function load(ifCurrent, compareCount, background = false) {
   const player = document.querySelector('.cut video');
   disposeJobs?.();
   disposeAgents?.();
+  // Only a mounted project snapshot and revision poll renew credentials.
+  // A delayed job read must not roll back the active browser's token.
+  token = projectState.token;
   home = project; ctx = current;
   if (ctx?.review) groupPlayback(ctx.review, projectState.remote?.local === false);
   standouts = tools?.createStandouts({home, esc, href, formats, dialog, modal, submit, save:savePerformance});
@@ -1239,9 +1271,16 @@ async function load(ifCurrent, compareCount, background = false) {
     if (player?.currentTime && next?.src === player.src) next.currentTime = player.currentTime;
     window.scrollTo(x,y);
   }
-  remoteTools?.mountRemote({button:$('remoteAccess'), dialog, modal, change, refresh:remoteState,
-    remote:projectState.remote, notice, clean});
-  if (liveTools) live = liveTools.watchProject({app:$('app'), modal, refresh:() => load(ctx ?? home,null,true)});
+  updateSession = remoteTools?.mountRemote({button:$('remoteAccess'), dialog, modal, change, refresh:remoteState,
+    remote:projectState.remote, token, notice, canDisconnect, expired:() => live?.expired()});
+  if (liveTools) live = liveTools.watchProject({
+    app:$('app'), modal, refresh:() => load(ctx ?? home,null,true), checkProject,
+    session(next) {
+      if (next) wrongProject = false;
+      if (next?.token) token = next.token;
+      updateSession?.(next);
+    },
+  });
   // Concurrent reads can straddle a write. Leave a mismatched pair pending
   // so that the next check fetches a consistent view.
   live?.snapshot(videoState && videoState.revision !== projectState.revision ? '' : projectState.revision);

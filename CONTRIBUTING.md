@@ -127,6 +127,31 @@ bun --no-env-file --no-install test --timeout 60000 \
 
 Check for zero skips. The tests kill a real proof process after the fake service accepts the first of three passages. The other engine must report an unknown outcome when given the old approval. Expect one admission in total, even on reopening again. A refusal before contact must record zero admissions. Inspect the [recovery instructions](docs/voice.md#recover-an-interrupted-request) before troubleshooting real work.
 
+### Check remote session recovery
+
+Use the [local proof tools](#run-a-local-proof) and a browser with H.264 playback. Start on loopback. Each engine runs the same disposable projects with temporary browser profiles. The first command uses a simulated remote listener on this computer.
+
+~~~sh
+node tools/check-runtime.mjs \
+  --remote "$(command -v bun)"
+~~~
+
+For example, let the temporary pairing expire while the Script editor holds an unsaved draft. The [browser checks](tests/studio-session-recovery.test.mjs) require the draft to stay open, a fresh code from the owner and an explicit save after pairing. A denied request must leave the saved text and job queue untouched.
+
+On a connected Tailscale host, the second command **opens temporary Tailscale listeners** for the disposable demo. It also checks the [remembered browser](tests/studio-remember.test.mjs) after restart, revocation, request forgery, video byte ranges and playback in Review Desk.
+
+~~~sh
+node tools/check-runtime.mjs \
+  --remote-tailscale \
+  "$(command -v bun)"
+~~~
+
+Look for both engine versions, matching counts per suite, `registryRequests: 0` and `jobAdmissions: 0`. The `recovery` row counts only the loopback browser checks. Expect four expired or revoked requests (401), one forbidden edit with a stale token (403), one conflict (409) and two explicit saves on each engine. The job checks also confirm at least one request reached the queue guard before revocation.
+
+A skip, missing host observation, timeout or mismatched result invalidates the comparison. Check the named stage on a fresh disposable project. Keep browser credentials, addresses, pairing codes and raw test output private.
+
+Both runs use browsers on the host. A [separate device check](docs/remote-device-check.md) verifies the connection from another physical device. Keep that result separate from these same-host tests.
+
 ## Share a reproducible change
 
 - For a bug, include the smallest example that reproduces it, the command or UI steps, and the expected and observed results. Add a regression test when practical. Use temporary directories for mutable test data.

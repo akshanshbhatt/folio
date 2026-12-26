@@ -5,6 +5,7 @@ import {cpSync, lstatSync, mkdtempSync, readFileSync, realpathSync, symlinkSync,
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
+import {passed, runtimeVersions} from './runtime-suites.mjs';
 
 const root = join(import.meta.dirname,'../..');
 // Pin the reviewed minimum and failure cases. Additions still have to run
@@ -113,32 +114,8 @@ function confirm(trace,name,{runtime,executable},version,count) {
   return {admissions:admissions.length,dispatchers:dispatchers.length,workers:workers.length};
 }
 
-function passed({status,stdout,stderr},[minimum,...required],bun) {
-  assert.equal(status,0);
-  const output = stdout+'\n'+stderr;
-  const pattern = bun ? /^\(pass\) (.+?)(?: \[[^\]]+\])?$/gm : /^ok \d+ - (.+)$/gm;
-  const names = [...output.matchAll(pattern)].map(match=>match[1]);
-  const count = names.length;
-  assert.ok(count >= minimum);
-  assert.equal(new Set(names).size,count);
-  for (const fragment of required) assert.ok(names.some(title=>title.includes(fragment)));
-  const summary = bun ? ' '+count+' pass\n 0 fail\nRan '+count+' tests across 1 file.' :
-    '# tests '+count+'\n# suites 0\n# pass '+count+'\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0';
-  assert.ok(output.includes('\n'+summary));
-  return names.sort();
-}
-
 export async function checkWorkers(cwd,runners,stage) {
-  const versions = {};
-  for (const {runtime,executable,run} of runners) {
-    const {pid,status,stdout,stderr} = await run([join(import.meta.dirname,'runtime-agent-preload.mjs')]);
-    assert.equal(status,0);
-    assert.equal(stdout,'');
-    const {version,...actual} = JSON.parse(stderr);
-    assert.match(version,/^\d+\.\d+\.\d+$/);
-    assert.deepEqual(actual,{runtime,executable,pid});
-    versions[runtime] = version;
-  }
+  const versions = await runtimeVersions(runners);
   stage('worker fixtures');
   const source = snapshot(cwd);
   const tests = {}, starts = {};

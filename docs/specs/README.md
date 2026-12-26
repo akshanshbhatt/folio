@@ -68,6 +68,13 @@ For 10-G and 10-J in [proposal 10](https://github.com/akshanshbhatt/folio/pull/1
 - The [media comparison](../../CONTRIBUTING.md#check-render-reuse-in-both-directions) checks both directions on copies. The [harness controls](../../tests/runtime-harness.test.mjs) test whether it catches a changed frame result or file time.
 - The [request states](../architecture.md#when-a-voice-request-can-run) explain [cache integrity and recovery](../../tests/voice-recovery.test.mjs), including a hard stop after admission. The [offline adapter](../../tests/elevenlabs-voice.test.mjs) checks the service boundary. The [render checks](../../tests/render-reuse-voice.test.mjs) keep accepted media intact.
 
+## Remote access and recovery
+
+For 10-L in [proposal 10](https://github.com/akshanshbhatt/folio/pull/19), [recover a draft](../remote-recovery.md) and [check playback on a second device](../remote-device-check.md). Compare [both runtimes](../../CONTRIBUTING.md#check-remote-session-recovery) separately from the physical device check.
+
+- The [host checks](../architecture.md#recheck-access-before-saving) cover [pairing](../../tests/studio-pairings.test.mjs), [revocation](../../tests/studio-remember.test.mjs), [pending requests](../../tests/studio-remote-admission.test.mjs) and [media access](../../tests/studio-remote.test.mjs).
+- The [browser exercises](../../tests/studio-session-recovery.test.mjs) preserve the original revision and review pin. The [restart check](../../tests/studio-remote-restart.test.mjs) keeps one editor open across Node → Bun → Node.
+
 ## Cut registration and render reuse
 
 The [registration change](https://github.com/akshanshbhatt/folio/pull/16) covers the first part of 07-C and registration safeguards in 07-D. [Try a concurrent edit](../studio.md#keep-editing-while-a-cut-is-checked) and [measure reuse](../registration-performance.md) with the public wheel proof. See the checks for [media preparation](../../tests/review-preparation.test.mjs), [late results](../../tests/studio-registration.test.mjs), [cache integrity](../../tests/integrity.test.mjs) and [timing output](../../tests/measure-registration.test.mjs).

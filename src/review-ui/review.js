@@ -1,11 +1,13 @@
 /* Folio Interactive Review Desk */
 import {containsPoint, paintMark, translateMark} from './marks.js';
 
+const mediaUrl = (id, file, scope) => '/review-media/' + encodeURIComponent(id) + '?path=' +
+  encodeURIComponent(file) + (scope ? '&scope=' + encodeURIComponent(scope) : '');
+
 // A stream is another encoding of the same cut. Its version never becomes the
 // target of an edit, a range, a bookmark or a local draft.
-export function cutPlayback(video, {browserTime, quality, notice, fallback}) {
+export function cutPlayback(video, {browserTime, quality, notice, fallback, url = mediaUrl}) {
   let original, stream, usingStream = false;
-  const url = (id, file) => '/review-media/' + encodeURIComponent(id) + '?path=' + encodeURIComponent(file);
   function findStream(id, data) {
     const preview = data.project.versions.find(v => v.stream_for === data.version);
     return preview && {...preview, url: url(id, preview.video_rel)};
@@ -112,7 +114,10 @@ function mountDesk() {
     const start = frameTime(t);
     return start > 0 && Math.abs(start - t) <= 0.00005 ? start + 0.0001 : t;
   }
+  let projectScope, wrongProject = false;
+  const media = (id, file) => mediaUrl(id, file, projectScope);
   const player = cutPlayback(video, {
+    url: media,
     browserTime,
     quality(stream, selected) {
       el.quality.classList.toggle('hidden', !stream);
@@ -151,14 +156,38 @@ function mountDesk() {
     toastTimer = setTimeout(() => el.toast.classList.remove('show'), 3500);
   }
 
+  const wrongProjectMessage = 'A different project is open at this address. Keep this draft here and check with the owner.';
+  function recovery(error) {
+    const pair = error.status === 401;
+    if (!pair && !wrongProject && error.code !== 'STALE_TOKEN') return;
+    el.reviewRecovery.querySelector('span').textContent = pair ?
+      'Remote access ended. Pair in a new tab to keep your notes.' : wrongProject ? wrongProjectMessage :
+      'Reconnecting to Studio. Check your notes before trying again.';
+    el.reviewRecovery.querySelector('a').hidden = !pair;
+    el.reviewRecovery.hidden = false;
+  }
+  function connected(data) {
+    state.token = data.token;
+    wrongProject = false;
+    el.reviewRecovery.hidden = true;
+  }
   async function request(url, body, signal) {
+    if (body && wrongProject) throw Error(wrongProjectMessage);
     const options = body ? {
       method: 'POST', headers: {'Content-Type': 'application/json', 'X-Folio-Token': state.token},
       body: JSON.stringify(body),
     } : {cache: 'no-store', signal};
     const r = await fetch(url, options);
     const j = await r.json();
-    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), {status:r.status});
+    if (!body && (r.ok || r.headers.has('X-Folio-Project'))) {
+      const scope = r.headers.get('X-Folio-Project');
+      if (projectScope === undefined) projectScope = scope;
+      if (scope !== projectScope) {
+        wrongProject = true;
+        throw Error(wrongProjectMessage);
+      }
+    }
+    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), {status:r.status, code:j.code});
     return j;
   }
 
@@ -174,10 +203,11 @@ function mountDesk() {
     try {
       await action();
     } catch (err) {
+      recovery(err);
       if (!state.data) showMessage('Could not load the desk', err.message);
       else {
         el.projectSelect.value = state.projectId;
-        toast(err.message);
+        if (err.status !== 401) toast(err.message);
       }
     } finally {
       el.selectors.inert = el.composer.inert = el.commentsList.inert = false;
@@ -187,8 +217,8 @@ function mountDesk() {
     }
   }
 
-  function localDraftKey() {
-    return `folio-review-draft::${state.projectId}::${state.version}`;
+  function localDraftKey(scope = projectScope) {
+    return `folio-review-draft::${state.projectId}::${state.version}` + (scope ? '::' + scope : '');
   }
 
   function saveDraft() {
@@ -208,14 +238,21 @@ function mountDesk() {
     updateComposerUI();
   }
 
+  let olderDraft;
   function restoreDraft() {
     draft = blankDraft();
+    olderDraft = null;
     state.frameDrafts.clear();
     state.markHistory = [];
     el.commentInput.value = '';
     state.localError = false;
     try {
       const d = JSON.parse(localStorage.getItem(localDraftKey()));
+      if (!d && projectScope) {
+        // A matching path alone cannot prove the identity of a directory.
+        const old = localStorage.getItem(localDraftKey(null));
+        if (old && JSON.parse(old)?.root === state.data.project_root_abs) olderDraft = old;
+      }
       if (!d || (d.root && d.root !== state.data.project_root_abs)) return;
       state.frameDrafts = new Map(d.frameDrafts || []);
       draft = {
@@ -231,6 +268,36 @@ function mountDesk() {
       state.localError = true;
     }
   }
+
+  function canRecover() {
+    return olderDraft && !hasDraft() && !hasRange() && !state.frameDrafts.size;
+  }
+  el.recoverOlder.onclick = () => {
+    if (!canRecover()) return;
+    pause();
+    el.olderTarget.textContent = state.data.project.title + ' · ' + state.version;
+    el.olderDraft.returnValue = 'cancel';
+    el.olderDraft.showModal();
+  };
+  el.olderDraft.onclose = () => {
+    if (el.olderDraft.returnValue !== 'move') return;
+    perform(async () => {
+      // Recheck the host and both storage entries after the user decides.
+      await request(stateUrl(state.projectId, state.version), null, AbortSignal.timeout(15000));
+      const legacy = localDraftKey(null), key = localDraftKey(), source = olderDraft;
+      if (!canRecover() || localStorage.getItem(legacy) !== source || localStorage.getItem(key) !== null) {
+        throw Error('The draft changed. Check your other tabs before moving it.');
+      }
+      // An old comment id must never target an edit in another project.
+      const copy = JSON.stringify({...JSON.parse(source), edit:null});
+      localStorage.setItem(key, copy);
+      if (localStorage.getItem(key) !== copy) throw Error('Could not verify the copy. Your older draft is still separate.');
+      restoreDraft();
+      if (state.localError) throw Error('Could not open the copy. Your older draft is still separate.');
+      seekTo(draft.t ?? now());
+      if (localStorage.getItem(legacy) === source) localStorage.removeItem(legacy);
+    });
+  };
 
   function resetDraft() {
     draft = blankDraft();
@@ -329,8 +396,7 @@ function mountDesk() {
     (version ? `?version=${encodeURIComponent(version)}` : '');
 
   async function refresh() {
-    const {projects, token} = await request('/api/review/projects');
-    state.token = token;
+    const {projects} = await request('/api/review/projects');
     el.projectSelect.replaceChildren(...projects.map(p => new Option(p.title, p.project_id)));
     if (!projects.length) {
       document.body.classList.add('empty');
@@ -355,7 +421,7 @@ function mountDesk() {
     const previousRound = state.activeRoundId;
     state.projectId = projectId;
     state.data = data;
-    state.token = data.token;
+    connected(data);
     state.version = data.version;
     el.projectSelect.value = projectId;
     document.body.classList.remove('empty');
@@ -984,6 +1050,7 @@ function mountDesk() {
 
   function updateComposerUI() {
     if (!state.data) return;
+    el.recoverOlder.classList.toggle('hidden', !canRecover());
     renderPendingFrames();
     const t = draftTime();
     const sc = sceneAtTime(t);
@@ -1071,10 +1138,10 @@ function mountDesk() {
       const thumbs = [];
       const rdRelBase = `review/rounds/${rd.round_id}`;
       if (c.annotated_frame_rel) {
-        thumbs.push(`<img loading="lazy" src="/review-media/${encodeURIComponent(state.projectId)}?path=${encodeURIComponent(rdRelBase + '/' + c.annotated_frame_rel)}" alt="Annotated frame">`);
+        thumbs.push(`<img loading="lazy" src="${media(state.projectId, rdRelBase + '/' + c.annotated_frame_rel)}" alt="Annotated frame">`);
       }
       if (c.motion_strip_rel) {
-        thumbs.push(`<img loading="lazy" src="/review-media/${encodeURIComponent(state.projectId)}?path=${encodeURIComponent(rdRelBase + '/' + c.motion_strip_rel)}" alt="Motion filmstrip">`);
+        thumbs.push(`<img loading="lazy" src="${media(state.projectId, rdRelBase + '/' + c.motion_strip_rel)}" alt="Motion filmstrip">`);
       }
       const repliesHtml = (c.replies || []).map((rep) => `
         <div class="cc-reply ${rep.role === 'owner' ? 'owner' : ''}">
@@ -1495,7 +1562,7 @@ function mountDesk() {
   new ResizeObserver(renderTimeline).observe(el.timelineScroll);
   const nudges = {ArrowLeft: [-0.01, 0], ArrowRight: [0.01, 0], ArrowUp: [0, -0.01], ArrowDown: [0, 0.01]};
   window.addEventListener('keydown', ev => {
-    if (!state.data || state.busy || el.shortcuts.open || ev.defaultPrevented ||
+    if (!state.data || state.busy || el.shortcuts.open || el.olderDraft.open || ev.defaultPrevented ||
         ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing || ev.keyCode === 229) return;
     const target = ev.target instanceof Element ? ev.target : document.body;
     if (target.matches('textarea, input, select') || target.isContentEditable) return;
@@ -1556,7 +1623,7 @@ function mountDesk() {
       const watcherChanged = fresh.watcher?.active !== state.data.watcher?.active ||
         JSON.stringify(fresh.handoff) !== JSON.stringify(state.data.handoff);
       state.data = fresh;
-      state.token = fresh.token;
+      connected(fresh);
       if (!state.activeRoundId) state.activeRoundId = fresh.rounds.at(-1)?.round_id;
       if (changed) renderReview();
       else {
@@ -1567,13 +1634,14 @@ function mountDesk() {
     } catch (error) {
       if (start === revision) {
         updateWatcherBadge(null);
-        el.watcherBadge.querySelector('span').textContent = error.status === 401 ? 'Pair again in Studio' : 'Reconnecting…';
-        if (error.status === 401) toast('Pair in another Studio tab to keep your unsaved marks here.');
+        el.watcherBadge.querySelector('span').textContent = 'Reconnecting…';
+        recovery(error);
       }
     } finally {
       polling = false;
     }
   }
   setInterval(poll, 5000);
+  document.addEventListener('visibilitychange', poll);
   perform(refresh);
 }

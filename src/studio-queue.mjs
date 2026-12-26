@@ -186,9 +186,10 @@ function archive(root, row) {
   }
 }
 
-export function lockedQueue(root, edit) {
+export function lockedQueue(root, edit, checkAccess) {
   const dir = folder(root,true);
   return withLock(join(dir,'.start.lock'), () => {
+    checkAccess?.();
     const {rows,queue,retired,dead} = snapshot(root);
     // A crash between renames also loses the waiting siblings' new input
     // pins. Repair from the matching result under the same claim lock.
@@ -204,7 +205,7 @@ export function lockedQueue(root, edit) {
     const result = edit(queue);
     if (JSON.stringify(queue) !== before) write(queueFile(root),queue.sort(byPriority));
     return result;
-  });
+  },{checkpoint:checkAccess});
 }
 
 export function checkLegacy(root) {
@@ -314,7 +315,7 @@ function reorder(queue, job, op) {
   [queue[index],queue[other]] = [neighbor,job];
 }
 
-export function controlJob(root, op) {
+export function controlJob(root, op, checkAccess) {
   validateControl(op);
   videoFolder(root,op.video);
   return lockedQueue(root, queue => {
@@ -345,7 +346,7 @@ export function controlJob(root, op) {
       throw new ReviewConflict('Job state changed. Check its current status.');
     }
     return publicJob(job);
-  });
+  },checkAccess);
 }
 
 // Only the dispatcher holding the private, admitted request can claim it.

@@ -66,6 +66,8 @@ Press **Space** or use the play button to play and pause. Drag the ruler or eith
 | **Audio** | Choose narration, music, SFX or mix. Shift-drag the sound track for an interval or open Transcript and click Note next to a line. |
 | **Global** | Give feedback about the whole cut, such as pacing or typography. |
 
+If remote access ends while you have a pin on the picture, [keep the note open and pair again](remote-recovery.md#recover-a-review-desk-note). Check the frame, mark and draft round before adding the note. A lost reply can mean the note is already there.
+
 ### Review with the keyboard
 
 Press **?** outside a field or use the **?** button beside Transcript for a shortcut list. **Tab** and **Shift + Tab** move between controls. On a focused button or note card, **Enter** or **Space** activates it. On the picture, **Space** controls playback.
