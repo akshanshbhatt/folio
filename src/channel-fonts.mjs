@@ -1,9 +1,10 @@
-import {GlobalFonts} from '@napi-rs/canvas';
+import {createRequire} from 'node:module';
 import {statSync} from 'node:fs';
 import {isAbsolute} from 'node:path';
 import {digest,inside} from './common.mjs';
 
 const loadedFamilies=new Set();
+const require=createRequire(import.meta.url);
 
 function fontAsset(channel,value,field) {
   if(typeof value!=='string'||!value.trim()||isAbsolute(value)) {
@@ -29,6 +30,7 @@ export function fontSources(channel,fonts) {
 
 export function stageBrand(channel,brand,inputs) {
   if(!brand.fonts?.length)return brand;
+  const {GlobalFonts}=require('@napi-rs/canvas');
   const filesByFamily=new Map();
   for(const font of fontSources(channel,brand.fonts)) {
     if(font.license)inputs.digestFiles([font.license]);

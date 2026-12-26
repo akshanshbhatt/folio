@@ -5,6 +5,7 @@ import {parseArgs} from 'node:util';
 import {spawn} from 'node:child_process';
 import {resolve} from 'node:path';
 import {exists, json} from './common.mjs';
+import {watchOutputFiles} from './export-files.mjs';
 import {ReviewStore} from './review-engine.mjs';
 import {startReviewServer} from './review-server.mjs';
 
@@ -20,6 +21,9 @@ folio review start --project ID --round round-001 [--agent NAME] [--store DIR]
 folio review address --project ID --round round-001 --comment c001 --version v2 --reply TEXT [--files a,b] [--agent NAME] [--store DIR]
 folio review decide --project ID --round round-001 --comment c001 --decision approved|reopened [--note TEXT] [--store DIR]
 folio review watch [--project ID] [--interval 1.5] [--timeout 0] [--store DIR]
+
+Use --project ID with inbox or watch to read one project's queue.
+Omit it to check all registered projects.
 
 See docs/interactive-review.md for the full review-and-revision workflow.`;
 
@@ -69,6 +73,9 @@ export async function reviewCli(argv) {
   });
 
   if (o.help) { console.log(HELP); return; }
+  if ((sub === 'watch' || sub === 'inbox') && o.project !== undefined && !o.project.trim()) {
+    throw Error('Supply a non-empty --project ID or omit --project to check all projects.');
+  }
   const store = new ReviewStore(o.store || null);
 
   if (sub === 'serve') {
@@ -108,7 +115,10 @@ export async function reviewCli(argv) {
     // Resolve relative paths like --video. Keep accepting earlier commands
     // that supplied the path from the caller's working directory.
     const manifestPath = o.manifest && resolve(o.root, o.manifest);
-    const manifest = manifestPath ? json(exists(manifestPath) ? manifestPath : resolve(o.manifest)) : null;
+    const source = manifestPath && (exists(manifestPath) ? manifestPath : resolve(o.manifest));
+    const files = watchOutputFiles('registration');
+    if (source) files.add(source);
+    const manifest = source ? json(source) : null;
     const res = await store.registerCut({
       project: o.project,
       title: o.title,
@@ -117,7 +127,7 @@ export async function reviewCli(argv) {
       video: o.video,
       manifest,
       notes: o.notes || '',
-    });
+    }, {checkCurrent:files.check});
     console.log(JSON.stringify({ok: true, project_id: res.project_id, version: res.version, duration_sec: res.manifest.render.duration_sec}, null, 2));
     return;
   }

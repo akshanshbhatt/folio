@@ -40,6 +40,10 @@
       <button id="submitRoundBtn" class="btn primary" disabled>Submit review</button>
     </div>
   </header>
+  <aside id="reviewRecovery" role="status" hidden>
+    <span></span>
+    <a href="/studio/" target="_blank" rel="noopener">Pair again</a>
+  </aside>
 
   <main class="workspace">
     <!-- LEFT STAGE: VIDEO + ANNOTATIONS + DUAL TRACK TIMELINE -->
@@ -163,6 +167,7 @@
       <div id="handoffBanner" class="handoff-banner hidden"></div>
 
       <div class="composer" id="composer">
+        <button id="recoverOlder" class="btn tiny ghost hidden" aria-haspopup="dialog">Recover older draft</button>
         <div id="pendingFrames" class="pending-frames hidden" aria-label="Unfinished frame notes"></div>
         <div class="scope-tools" role="group" aria-label="Note type">
           <button id="newFrameNoteBtn" data-scope="frame" title="Note on a single frame">Frame</button>
@@ -212,6 +217,15 @@
     </aside>
   </main>
 
+  <dialog id="olderDraft" aria-labelledby="olderTitle" aria-describedby="olderWarning">
+    <h2 id="olderTitle">Recover an older draft?</h2>
+    <p id="olderWarning">An older draft uses this folder name. Folio cannot verify the project. Check the video and version with the owner before moving the note.</p>
+    <p><strong id="olderTarget"></strong></p>
+    <form method="dialog">
+      <button class="btn" value="cancel" autofocus>Keep separate</button>
+      <button class="btn accent" value="move">Move draft to this cut</button>
+    </form>
+  </dialog>
   <dialog id="shortcuts" aria-labelledby="shortcutsTitle">
     <form method="dialog">
       <h2 id="shortcutsTitle">Keyboard shortcuts</h2>
