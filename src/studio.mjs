@@ -6,12 +6,12 @@ import {setImmediate as yieldToIO} from 'node:timers/promises';
 import {basename, dirname, join, resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {digest, duplicateJsonKey, json, safeId, write} from './common.mjs';
+import {digest, duplicateJsonKey, json, removeOwnedFile, safeId, write, writeExclusive} from './common.mjs';
 import {withLock} from './integrity.mjs';
 import {localPath, realFile, replaceJson} from './project-file.mjs';
 import {ReviewConflict, ReviewError, ReviewStore} from './review-engine.mjs';
 import {checkScriptPlan, scriptDigest, storyAvailable, verifyScriptPlan} from './studio-script.mjs';
-import {OperationError} from './studio-operation-schema.mjs';
+import {checkSavedOperation, OperationError} from './studio-operation-schema.mjs';
 import {relatedTargets, stages} from './studio-stages.mjs';
 export {stages};
 export const formats = {unset: null, hd: [1920, 1080], uhd: [3840, 2160], short: [1080, 1920], custom: null};
@@ -44,10 +44,10 @@ function subfolder(parent, name) {
 }
 function create(file, data) {
   const tmp = file + '.' + randomUUID() + '.tmp';
+  const original = writeExclusive(tmp, JSON.stringify(data,null,2) + '\n');
   try {
-    write(tmp, data);
     linkSync(tmp, file);
-  } finally { rmSync(tmp, {force: true}); }
+  } finally { removeOwnedFile(tmp, original); }
 }
 function date(value) {
   if (!value) return '';
@@ -80,7 +80,7 @@ export function initStudio(folder, options = {}) {
   return {root: realpathSync(root), project};
 }
 // An ambiguous or lossy read must never be used to approve a replacement.
-export function studioRecord(file, checkPins = false) {
+export function studioRecord(file, checkPins = false, {exactNumbers = false} = {}) {
   const bytes = readFileSync(file);
   try {
     const source = new TextDecoder('utf-8', {fatal:true}).decode(bytes);
@@ -88,7 +88,12 @@ export function studioRecord(file, checkPins = false) {
     // Track the containing object so fractional output settings remain valid.
     const inexact = checkPins ? new WeakSet() : null;
     const value = JSON.parse(source, checkPins ? function (key, item, context) {
-      if (typeof item === 'number' && context.source !== String(item)) inexact.add(this);
+      if (typeof item === 'number' && context.source !== String(item)) {
+        // A guarded text edit carries the whole Script configuration forward.
+        // Require Folio's saved spelling even for nested fractional settings.
+        if (exactNumbers) throw Error('Check the saved numbers.');
+        inexact.add(this);
+      }
       return item;
     } : undefined);
     if (checkPins) {
@@ -172,9 +177,9 @@ function versions(folder, required = false) {
   if (!required && !lstatSync(folder, {throwIfNoEntry: false})) return [];
   return readdirSync(folder).filter(s => /^v[1-9]\d*\.json$/.test(s)).map(s => Number(s.slice(1, -5))).sort((a,b) => a-b);
 }
-function readRevision(folder, version, checkPins = false) {
+function readRevision(folder, version, {guardScript = false, checkPins = guardScript} = {}) {
   need(Number.isSafeInteger(version) && version > 0, 'Choose a saved revision.');
-  const data = studioRecord(local(folder, revisionFile(version), false), checkPins);
+  const data = studioRecord(local(folder, revisionFile(version), false), checkPins, {exactNumbers:guardScript});
   need(data.version === version && data.schema === 1, 'Invalid stage revision.');
   const parent = dirname(folder);
   const target = (basename(parent) === 'scenes' ? 'scene/' : '') + basename(folder);
@@ -186,6 +191,7 @@ function readRevision(folder, version, checkPins = false) {
     need(plain(inputs) && Object.values(inputs).every(n => Number.isSafeInteger(n) && n >= 0) &&
       relatedTargets(target, 'input', () => []).every(key => Object.hasOwn(inputs, key)), 'Check the saved input versions.');
   }
+  if (guardScript) checkScriptRecord(folder,data);
   return data;
 }
 export function revision(root, videoId, target, version) {
@@ -193,7 +199,7 @@ export function revision(root, videoId, target, version) {
 }
 export function verifyStudioRevision(root, videoId, target, version) {
   const folder = targetFolder(videoFolder(root, videoId), target);
-  const {outputs} = readRevision(folder, version, true);
+  const {outputs} = readRevision(folder, version, {checkPins:true});
   need(plain(outputs), 'Check the saved outputs.');
   outputFor(outputs, target);
 }
@@ -230,7 +236,7 @@ function records(dir, keys, checkPins) {
     const latest = versions(folder).at(-1);
     const comments = join(folder, 'comments.json');
     return [target, {
-      current: latest ? readRevision(folder, latest, checkPins) : null,
+      current: latest ? readRevision(folder, latest, {checkPins,guardScript:checkPins && target === 'script'}) : null,
       comments: lstatSync(comments, {throwIfNoEntry:false}) ? studioRecord(local(folder, 'comments.json', false), checkPins) : [],
     }];
   }));
@@ -375,6 +381,36 @@ function scriptHost(folder, videoId, writing = false) {
   return {root, dir, project, video, binding:scriptBinding(dir)};
 }
 
+function checkScriptRecord(folder, entry) {
+  const {version, parent, inputs, outputs, status, agent, restoredFrom} = entry;
+  // readRevision already checked the target, version and required Story pin.
+  if (parent !== (version === 1 ? null : version - 1) || Object.keys(inputs).length !== 1 ||
+      !statuses.includes(status) || text(agent,'agent',150,true).trim() !== agent) {
+    throw new OperationError('UNAVAILABLE','history');
+  }
+  // outputFor projects a normal save onto the supported fields. A text-only
+  // edit must never silently discard another output in that projection.
+  if (!plain(outputs) || !isDeepStrictEqual(outputs,outputFor(outputs,'script'))) {
+    throw new OperationError('UNAVAILABLE','script');
+  }
+  if (Object.hasOwn(entry,'operation')) {
+    if (version === 1 || status !== 'draft' || Object.hasOwn(entry,'restoredFrom')) {
+      throw new OperationError('UNAVAILABLE','history');
+    }
+    checkSavedOperation(entry.operation,outputs.text);
+  } else if (Object.hasOwn(entry,'restoredFrom')) {
+    if (status !== 'draft' || !Number.isSafeInteger(restoredFrom) || restoredFrom < 1 || restoredFrom >= version) {
+      throw new OperationError('UNAVAILABLE','history');
+    }
+    // Restores can legitimately move Story backwards. Compare only the
+    // direct source here. The locked scan checks each earlier record in turn.
+    const source = readRevision(folder,restoredFrom,{checkPins:true});
+    if (agent !== source.agent || !isDeepStrictEqual(inputs,source.inputs) || !isDeepStrictEqual(outputs,source.outputs)) {
+      throw new OperationError('UNAVAILABLE','history');
+    }
+  }
+}
+
 function scriptItems(dir) {
   return itemsFor(dir, ['idea','story','script'], true);
 }
@@ -388,20 +424,32 @@ export function scriptSnapshot(folder, videoId) {
 // is the receipt, including after an interrupted return or a later edit.
 function previousOperation(dir, operation, plan) {
   const folder = targetFolder(dir, 'script');
-  let found;
+  const seen = new Set();
+  let previous, found;
   for (const [i, version] of versions(folder).entries()) {
     if (version !== i + 1) throw new OperationError('UNAVAILABLE', 'history');
-    const entry = readRevision(folder, version, true);
+    const entry = readRevision(folder, version, {guardScript:true});
     const prior = entry.operation;
-    if (prior?.operationId !== operation.operationId || prior.actorId !== operation.actorId) continue;
-    if (found || prior.requestFingerprint !== operation.requestFingerprint ||
-        entry.video !== plan.video || entry.target !== plan.target || version !== plan.revision ||
-        entry.outputs.text !== plan.text || !isDeepStrictEqual(entry.inputs, plan.inputs)) {
-      throw new OperationError('ID_REUSED', 'operationId');
+    if (prior) {
+      const key = prior.actorId + ':' + prior.operationId;
+      if (seen.has(key) || entry.agent !== previous.agent || entry.inputs.story < previous.inputs.story ||
+          previous.outputs.text === entry.outputs.text ||
+          !isDeepStrictEqual(previous.outputs.config,entry.outputs.config)) {
+        throw new OperationError('UNAVAILABLE','history');
+      }
+      seen.add(key);
+      if (prior.operationId === operation.operationId && prior.actorId === operation.actorId) found = entry;
     }
-    found = version;
+    previous = entry;
   }
-  return found;
+  if (!found) return;
+  if (found.operation.requestFingerprint !== operation.requestFingerprint) {
+    throw new OperationError('ID_REUSED','operationId');
+  }
+  if (found.version !== plan.revision || found.outputs.text !== plan.text || !isDeepStrictEqual(found.inputs,plan.inputs)) {
+    throw new OperationError('UNAVAILABLE','history');
+  }
+  return found.version;
 }
 
 export async function applyScriptPlan(folder, reviewedPlan, accept, signal) {

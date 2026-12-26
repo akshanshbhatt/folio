@@ -1,29 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {treeHash} from '../src/common.mjs';
-import {changeStudio, initStudio, revision} from '../src/studio.mjs';
+import {revision} from '../src/studio.mjs';
 import {studioOperation} from '../src/studio-operations.mjs';
-
-async function workshop(t) {
-  const root = mkdtempSync(join(tmpdir(),'folio-guarded-pins-'));
-  t.after(() => rmSync(root,{recursive:true,force:true}));
-  initStudio(root);
-  const video = 'gears', target = 'script';
-  const config = {version:1.25,inputs:{story:0.5}};
-  const save = (target,base,text) => changeStudio(root,{action:'save',video,target,base,outputs:{text,config}});
-  await changeStudio(root,{action:'add',data:{id:video,title:'Gears'}});
-  await save('story',0,'Show the axle.');
-  await save('script',0,'The axle stays still.');
-  await changeStudio(root,{action:'comment',video,target,base:1,author:'Editor',text:'Shorten.'});
-  const read = {version:1,operation:'read',video,target};
-  const preview = {version:1,operation:'plan',read:await studioOperation(root,read),text:'A fixed axle.'};
-  const plan = await studioOperation(root,preview);
-  const apply = {version:1,operation:'apply',plan,accept:plan.planDigest};
-  return {root,read,preview,apply,save,config};
-}
+import {workshop} from './fixtures/storage.mjs';
 
 async function refuseDamage(root, path, field, token, requests) {
   const file = join(root,path);

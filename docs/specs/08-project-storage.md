@@ -2,6 +2,8 @@
 
 **Accepted · local operations over project files.** Keep the editable files authoritative. Share validation and recovery in the host process. Start with guarded text edits to an existing Script. No new daemon, database, migration or remote write access. An index and compound publication each require a separate decision.
 
+[Implementation #35](https://github.com/akshanshbhatt/folio/pull/35) covers 08-A through 08-E for the local Script pilot. Follow the [Workshop recovery example](../studio-operations.md#recover-a-save-after-a-later-edit) to recover an interrupted save after a later edit.
+
 ## Business decision
 
 An editor moves a label while a writer drafts a new script. A second agent searches prior work. All three need to know which version is current, what changed, and whether it is safe to try a save again. Nobody should have to run a database server to open a personal project. Nobody should lose the last accepted edit because a cached answer looked current.
@@ -32,7 +34,7 @@ The [writer lock](../../src/integrity.mjs) coordinates cooperating processes. It
 
 The [Script pilot](https://github.com/akshanshbhatt/folio/pull/13) already ships the [09 contract](09-agent-operations.md#apply-once-under-the-writer-lock). The [local command](../../src/studio-operations.mjs) supports read, plan and apply. [Traversal](../../src/studio-traversal.mjs) has separate bounded reads. The [assignment digest](../../src/studio-script.mjs) covers Script and Story content, relevant Topic inputs, titles, brief, compute constraints, format and projected discussion. An unrelated settings revision need not invalidate a plan.
 
-The remaining risk is trusting a damaged record. A text edit can discard an unrecognized output. A receipt can appear valid even if the saved draft has the wrong parent. And a temporary filename can change hands during a failed save. Harden these existing boundaries. Ordinary Studio saves, agent jobs, direct CLI edits and HTTP clients do not acquire approval or replay semantics by sharing the writer.
+The review found three risks. A text edit could discard an unrecognized output. A receipt could appear valid even if the saved draft had the wrong parent. A temporary filename could change hands during a failed save. Ordinary Studio saves, agent jobs, direct CLI edits and HTTP clients do not acquire approval or replay semantics by sharing the writer.
 
 ## Tradeoffs and decision gates
 
@@ -116,7 +118,7 @@ Only index authorized fields needed for the query. Keep private material out of 
 
 ## Delivery and rollback
 
-Reuse the [two-process races and lost-reply checks](../../tests/studio-operation-races.test.mjs), [approval and publication faults](../../tests/studio-operations.test.mjs) and [exact pin checks](../../tests/studio-operation-pins.test.mjs). Start with the [Script guide](../studio-operations.md) and a failing Workshop example for unsafe replay or data loss. Exercise 08-A through 08-E with existing and new tests. Compare paths and file contents after refusal, verify old readers and check both the recovered receipt and latest draft. No new receipt store or automatic repair.
+The [history checks](../../tests/studio-storage.test.mjs) cover legacy reads, malformed records, revoked access and restores. A restored draft must match its source’s agent, inputs and outputs. The [publication checks](../../tests/studio-storage-publication.test.mjs) and [interrupted writers](../../tests/studio-storage-interruption.test.mjs) exercise cleanup and process death on either side of the link. Run these alongside [two-process races and lost replies](../../tests/studio-operation-races.test.mjs), [approval and publication faults](../../tests/studio-operations.test.mjs) and [exact pin checks](../../tests/studio-operation-pins.test.mjs). Compare paths and file contents after refusal, verify old readers and check both the recovered receipt and latest draft.
 
 The storage maintainer owns the remaining filesystem and retention risks. Revisit before extending write access beyond one host or promising durability. Keep 08-F deferred until the search gate is met and 08-G deferred until a compound write is required. Repeat the relevant failure checks before adopting either.
 
