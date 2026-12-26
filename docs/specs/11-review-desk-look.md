@@ -2,7 +2,7 @@
 
 **Proposed.** The Folio maintainer decides. This covers how [Review Desk](../interactive-review.md) looks, what it says and how it fits a phone. The baseline is [main at f467500](https://github.com/akshanshbhatt/folio/tree/f467500500f04d39c0a084f3f50d6b07fc51da9a). It needs no other proposal first. Studio keeps its current look until a separate decision. Nothing described as proposed below exists in the product yet.
 
-![A sketch of Review Desk on an ivory page with white panels. The wheel film sits on neutral grey with pin 1 beside 0 cm. The note reads Hold the ending one second longer. Submit review is the only dark button.](../diagrams/review-desk-ivory-sketch.png)
+![A sketch of Review Desk on an ivory page with white panels. The wheel film sits on neutral grey with pin 1 beside 0 cm. The note reads Hold the ending one second longer. Submit review is the only dark button.](../diagrams/review-desk-modern-sketch.png)
 
 *A sketch of the proposal, drawn over the real desk in a throwaway copy. It is not a shipped screen. It still shows `f397` and a clipped round name, which the [new words](#words) would fix. The logo is in documentation ink.*
 
@@ -72,7 +72,7 @@ What we borrow, and what we leave:
 
 **If the connection drops at step 5**, the desk says **We don’t know if your round was sent. Your note is saved in the project.** Choose **Check the round**. If it says **Submitted**, you are done. If it still says **Draft**, submit again. A round that already went through refuses a second submission.
 
-<img src="../diagrams/review-desk-ivory-sketch-phone.png" width="300" alt="Phone sketch with the wheel film fixed at the top, a note being typed below it, and Discard and Add note both in reach">
+<img src="../diagrams/review-desk-modern-sketch-phone.png" width="300" alt="Phone sketch with the wheel film fixed at the top, a note being typed below it, and Discard and Add note both in reach">
 
 *The same sketch in a 390 × 508 window, about what a phone leaves above its keyboard.*
 
@@ -165,14 +165,14 @@ Slice 1 commits these values as named CSS variables, so the repository owns them
 - **One filled button.** The desk already blocks **Submit review** while a note is unfinished, so the fill can sit on whichever step is next. **Add note** has it while you write, then **Submit review**. In a reply, **Approve change** has it. A selected tool gets a white pill with a clear edge. Amber appears only as a small light, such as the handle on the playhead.
 - **The film stays plain.** Neutral grey surrounds it. Panels, marks and illustrations never touch it. Nothing nearby moves on its own.
 - **Pencil marks show what a note is about.** Brick for a frame, ochre for a stretch, plum for sound and blue for the whole cut, on the card and on the timeline. A stretch has a dotted line and a sound note has a double one, so nobody depends on colour. The marks are worked out on the page and never saved. The pin on the picture keeps its saved colour, and the number ties the two together.
-- **Two typefaces.** Hedvig Letters Serif for headings and Host Grotesk for everything else, including notes and times. Nothing is under 13 px.
+- **Two typefaces.** Bricolage Grotesque for headings and Figtree for everything else, including notes and times. Figures in times share one width, so they hold still while the film plays. Nothing is under 13 px.
 - **Theme.** A switch offers Daylight or Screening room. The choice is saved in that browser as `folio-theme` and applied before the page paints by a small same-origin script. If storage is blocked, the switch works until the page closes.
 
 ### Fonts
 
 Put the files in a new `assets/ui-fonts/` folder with their licences and add two rows to [NOTICE](../../NOTICE.md). Both families use the SIL Open Font License 1.1. **Keep them out of `assets/fonts`.** The [renderer](../../src/render.mjs) hashes that folder into every shot, so a font added there would make every project redraw finished work.
 
-Trimmed to Latin letters, the two files came to 54 KB in the sketch. Other alphabets fall back to the system font. The server lists each file by name, as it does for `review.css`, behind the same pairing check. It sends `no-store` with everything today, so a remote reviewer would download the fonts on each visit. Give these files a content hash in their names and let the browser keep them. They hold no project data.
+Trimmed to Latin letters and the weights the desk uses, the two files came to 42 KB in the sketch. Other alphabets fall back to the system font. The server lists each file by name, as it does for `review.css`, behind the same pairing check. It sends `no-store` with everything today, so a remote reviewer would download the fonts on each visit. Give these files a content hash in their names and let the browser keep them. They hold no project data.
 
 ### Phone layout
 
@@ -245,7 +245,7 @@ Run 11-I and 11-J with every slice.
 | --- | --- | --- |
 | Which theme opens first? | Daylight, with Screening room one press away | It is the welcoming one. Following the system setting would switch the room around the film without asking. Regular users would notice the change on day one |
 | Do Folio’s ink drawings appear? | Not in these slices | The desk nearly always has a film on it. An empty desk could show one later |
-| May the browser keep the fonts? | Yes, for these files only | It saves about 54 KB per remote visit. Everything else stays `no-store` |
+| May the browser keep the fonts? | Yes, for these files only | It saves about 42 KB per remote visit. Everything else stays `no-store` |
 | Should Submit always ask? | Yes | Locking a round cannot be undone from the desk. It costs one more press each round |
 
 ## Decision record
