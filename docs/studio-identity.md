@@ -95,7 +95,7 @@ studioExample identity "$p" gears --target scene/axle --relink 1
 studioExample identity "$p" gears --target scene/axle --saved 1
 ~~~
 
-Expect revision 1 again. The owner chooses the replacement in the library. `--relink 1` verifies that the full current selection still matches revision 1, including byte counts and SHA-256 for the files and dependencies. It can restore missing private copies from that selection. It never replaces a damaged file or appends a revision. A different design, changed permission or missing control requires review. If the library has advanced, use a verified backup of the earlier library on a disposable project copy.
+Expect revision 1 again. The owner chooses the replacement in the library. `--relink 1` verifies that the full current selection still matches revision 1, including byte counts and SHA-256 for the files and dependencies. It can restore missing private copies from that selection. It never replaces a damaged file or appends a revision. A different design, changed permission or missing control requires review. If the project or library has advanced, a new plan cannot repair the old selection. Restore a verified backup on a disposable copy, including the original Visual ideas revision and library. Verify the saved revision there before restoring the missing file.
 
 ## Recover an interrupted save
 

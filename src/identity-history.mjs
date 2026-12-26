@@ -70,7 +70,7 @@ export function filesOf(selection) {
   return files;
 }
 
-export function verifyFiles(host,selection,{allowMissing = false} = {}) {
+export function verifyFiles(host,selection,{allowMissing = false,revision} = {}) {
   const folder = directory(shotFolder(host),['files']);
   const missing = new Set();
   for (const [sha256,bytes] of filesOf(selection)) {
@@ -79,7 +79,9 @@ export function verifyFiles(host,selection,{allowMissing = false} = {}) {
       missing.add(sha256);
       continue;
     }
-    if (!stat) throw new IdentityError('A saved file is missing. Check the library and relink this revision.');
+    if (!stat && revision) throw new IdentityError(
+      'A saved file is missing. Check the matching project and library, then run --relink '+revision+'.');
+    if (!stat) throw new IdentityError('A prepared file is missing. Check storage and verify the last saved revision.');
     check(stat.isFile() && stat.size === bytes && stamp(path).sha256 === sha256);
   }
   return missing;

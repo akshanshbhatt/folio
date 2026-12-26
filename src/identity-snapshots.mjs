@@ -14,6 +14,7 @@ import {openStudio, readVideo, studioBinding, videoFolder} from './studio.mjs';
 const conflict = () => new IdentityError('The project, base or selection changed. Review a fresh plan.',409);
 const previous = rows => rows.at(-1)?.receiptDigest ?? null;
 const view = ({revision,selection}) => ({revision,selection});
+const verifySaved = (host,row) => verifyFiles(host,row.selection,{revision:row.revision});
 const receipt = ({revision,selection},replayed) => ({revision,identityDigest:selection.identityDigest,replayed});
 
 function parse(options) {
@@ -43,7 +44,7 @@ function approval(host,base,parent,selection) {
 function review(host,action) {
   const rows = history(host);
   const row = action.saved && action.saved !== 'latest' ? rows[+action.saved-1] : rows.at(-1);
-  if (row) verifyFiles(host,row.selection);
+  if (row) verifySaved(host,row);
   let result;
   if (action.plan) {
     const selection = resolveIdentity(host.root,{video:host.video,shot:host.shot});
@@ -94,23 +95,27 @@ function save(host,action,guard) {
   const {root,video,shot} = host;
   const {base,accept,relink} = action;
   const rows = history(host);
+  if (relink && !rows[relink-1]) throw new IdentityError('No such saved identity revision.');
   const source = identitySource(root,video,shot);
   if (!source || source.manifest !== host.manifest) throw conflict();
   const {selection} = source;
   if (relink) {
-    if (rows[relink-1]?.selection.identityDigest !== selection.identityDigest) throw conflict();
+    if (rows[relink-1].selection.identityDigest !== selection.identityDigest) {
+      throw new IdentityError('The current inputs differ from revision '+relink+
+        '. Restore the matching project and library from a verified backup before relinking.',409);
+    }
   } else {
     const target = rows[base];
     const parent = rows[base-1]?.receiptDigest ?? null;
     if (base > rows.length || approval(host,base,parent,target?.selection ?? selection) !== accept) throw conflict();
     if (target) {
       if (target.approvalDigest !== accept) throw conflict();
-      verifyFiles(host,target.selection);
+      verifySaved(host,target);
       guard();
       if (previous(history(host)) !== previous(rows)) throw conflict();
       return receipt(target,true);
     }
-    if (base) verifyFiles(host,rows[base-1].selection);
+    if (base) verifySaved(host,rows[base-1]);
   }
 
   function unchanged() {

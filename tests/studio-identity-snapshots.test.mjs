@@ -82,9 +82,15 @@ test('02-E · a copied project needs fresh approval, a moved source can restore 
   const saved = join(store(moved),'files',plan.selection.assets[0].sha256);
   const record = readFileSync(join(store(moved),'v1.json'));
   rmSync(saved);
-  assert.match(command(moved,false,'--saved','latest').error,/relink/i);
+  for (const args of [['--saved','latest'],['--plan']]) {
+    assert.match(command(moved,false,...args).error,/--relink 1/);
+  }
+  assert.match(command(moved,false,'--relink','2').error,/no such saved/i);
   appendFileSync(replacement,' ');
-  command(moved,false,'--relink','1');
+  const mismatch = command(moved,false,'--relink','1');
+  assert.equal(mismatch.code,409);
+  assert.match(mismatch.error,/backup/i);
+  assert.doesNotMatch(mismatch.error,/plan/i);
   assert.throws(() => readFileSync(saved),{code:'ENOENT'});
   cpSync(original,replacement);
   assert.deepEqual(command(moved,true,'--relink','1'),{revision:1,selection:plan.selection});
