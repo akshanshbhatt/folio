@@ -46,9 +46,9 @@ The `capabilities` object records video frame callbacks, playback quality counte
 
 **Check the cut or handoff before retrying.** A missing trace alone is never a reason to repeat production. The exit status still describes the operation. On failure, `--json` keeps the command error on stderr and includes a trace summary if recording started. The saved trace uses only `outcome: "failure"` for the error. A complete trace can describe a failed operation.
 
-- For `trace-storage`, use an existing private local directory outside the project and delivery, with free space and hard link support. Folio skips missing, replaced or symlinked trace directories. A failed save reports `saved: false`. There is no automatic retry.
+- For `trace-storage`, use an existing private local directory outside the project and delivery, with free space and hard link support. Folio skips missing, replaced or symlinked trace directories. An existing handoff stays protected even when the delivery path includes `..`. A failed save reports `saved: false`. There is no automatic retry.
 - For `browser-coverage`, inspect the four flags or try the probe on a later run with a working local browser. Unrequested coverage is normal.
-- For `span-limit`, only the first 256 phase changes are kept. An unknown phase or missing measurement also marks gaps. Exclude incomplete traces from timing comparisons.
+- For `span-limit`, only the first 256 phase changes are kept. An unknown phase or missing measurement also marks gaps. A failed metrics callback cannot undo a registered cut or turn a completed delivery into a failed command. Exclude incomplete traces from timing comparisons.
 
 Folio uses a fresh random ID for each command. It saves no project identifiers, filenames, progress messages, prompts, media, credentials or provider errors in the trace. The regular CLI result can still contain private data. Even durations and sizes may reveal production details. Use a trusted folder outside sync services. Folio sends no traces to a collector.
 

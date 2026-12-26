@@ -11,6 +11,7 @@ import {createStudioDemo} from '../src/studio-demo.mjs';
 import {startStudioServer} from '../src/studio-server.mjs';
 import {changeStudio, initStudio, studioContext, videoFolder} from '../src/studio.mjs';
 import {compileEpisode, renderStudio} from '../src/studio-render.mjs';
+import {deliverStudio} from '../src/studio-delivery.mjs';
 import {launchLocalBrowser} from '../src/webplate.mjs';
 
 function workspace(t, video) {
@@ -142,6 +143,20 @@ test('Studio edits → registered native master → verified local delivery, wit
   assert.match(readFileSync(exported.files['direction.md'],'utf8'),/another second/);
   assert.equal(existsSync(join(output,'project')),false);
   reject(/new export directory/, ...deliver);
+
+  await t.test('07-E · a rejected delivery with a normalized destination keeps traces out of the handoff',()=>{
+    const before = readdirSync(output);
+    const report = reject(/new export directory/,'deliver','--version','v2',
+      '--dir',dir+'/missing/../Final handoff','--trace-dir',output);
+    assert.deepEqual(readdirSync(output),before);
+    assert.deepEqual([report.trace.status,report.trace.saved],['incomplete',false]);
+  });
+  await t.test('07-E · a failed metrics observer cannot report a saved handoff as failed',()=>{
+    const onMetrics = t.mock.fn(()=>{ throw Error('Observer unavailable'); });
+    const result = deliverStudio(root,id,{version:'v2',dir:join(dir,'Local copy'),onMetrics});
+    assert.equal(onMetrics.mock.callCount(),1);
+    assert.deepEqual(stamp(result.files['film.mp4']),receipt.files['film.mp4']);
+  });
 
   const tamper = join(cut.bundle,'script.md');
   const saved = readFileSync(tamper);

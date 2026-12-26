@@ -4,7 +4,7 @@ import {digest, probe} from './common.mjs';
 import {localPath, realFile, stamp} from './project-file.mjs';
 import {verifyMovie} from './render.mjs';
 import {studioContext} from './studio.mjs';
-import {nativeCut, studioJobContext} from './studio-render.mjs';
+import {nativeCut, reportFilmMetrics, studioJobContext} from './studio-render.mjs';
 import {exportVerifiedFiles} from './export-files.mjs';
 
 const need = (ok, msg) => { if (!ok) throw Error(msg); };
@@ -86,6 +86,6 @@ export function deliverStudio(root, videoId, {version, dir, expected, onProgress
       packaging(latest).signature === signature && stamp(join(bundle,'receipt.json')).sha256 === receiptHash,
     'Studio data changed during delivery. Check the cut and try again.');
   }});
-  onMetrics?.({frames:verified.frames,bytes:receipt.files['film.mp4']?.bytes});
+  reportFilmMetrics(onMetrics,verified.frames,receipt.files);
   return {...result, video:videoId, version, revision:qc.revision, warnings};
 }

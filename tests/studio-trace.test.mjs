@@ -138,3 +138,19 @@ test('07-E · a partial write after a successful operation cannot change its res
     assert.deepEqual(readdirSync(spec.dir),[]);
   } finally { fault.mock.restore(); syncBuiltinESMExports(); }
 });
+
+test('07-E · report a lost publication even if the link call succeeded',async t=>{
+  const spec = fixture(t);
+  const link = fs.linkSync;
+  const fault = t.mock.method(fs,'linkSync',(from,to)=>{
+    link(from,to);
+    fs.unlinkSync(to);
+    writeFileSync(to,'replacement');
+  });
+  syncBuiltinESMExports();
+  try {
+    const {trace,result} = await traceProduction(spec,reuse);
+    assert.deepEqual([result.file,trace.status,trace.saved],['Private path','incomplete',false]);
+    assert.equal(fs.readFileSync(join(spec.dir,`folio-${trace.id}.json`),'utf8'),'replacement');
+  } finally { fault.mock.restore(); syncBuiltinESMExports(); }
+});

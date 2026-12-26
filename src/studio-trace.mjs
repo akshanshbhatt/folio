@@ -24,7 +24,9 @@ function destination({dir,root,delivery}) {
   const original = inspect(requested);
   if (!original?.isDirectory()) return;
   const folder = realpathSync.native(requested);
-  if (!outside(root,folder) || (delivery && inspect(delivery) && !outside(delivery,folder))) return;
+  // Match exportVerifiedFiles, including a missing component before '..'.
+  const handoff = delivery && resolve(delivery);
+  if (!outside(root,folder) || (handoff && inspect(handoff) && !outside(handoff,folder))) return;
   return data => {
     const current = () => same(original,inspect(requested)) && realpathSync.native(requested)===folder;
     if (!current()) return false;
@@ -39,11 +41,11 @@ function destination({dir,root,delivery}) {
       } finally { closeSync(fd); }
       if (!current() || !same(owned,inspect(temp))) return false;
       linkSync(temp,file); // Never replace a previous observation.
-      return true;
     } finally {
       try { if (same(owned,inspect(temp))) unlinkSync(temp); }
       catch { /* A private scratch file can outlive a failed cleanup. */ }
     }
+    return current() && same(owned,inspect(file));
   };
 }
 
