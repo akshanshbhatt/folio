@@ -46,6 +46,10 @@ The [Script pilot](https://github.com/akshanshbhatt/folio/pull/13) implements th
 
 The read-only portion of 09-A covers [listing videos, targets and revisions](../studio-traversal.md) and [reviewing shared consumers](../studio-consumer-review.md). See the [CLI checks](../../tests/studio-traversal.test.mjs), [permission checks](../../tests/studio-traversal-scope.test.mjs) and [review limits](../../tests/studio-consumer-review.test.mjs). Wider assignment reads and delegated approval remain proposals.
 
+## Runtime qualification
+
+[Decision 10 · Keep Node](10-bun-runtime.md#decision-record). Bun shortened agent assignments but exceeded the agreed latency limit during interactive editing. Continue using [Node and npm](../../README.md#local-setup). Existing projects need no migration.
+
 ## CLI startup
 
 The [CLI change](https://github.com/akshanshbhatt/folio/pull/15) implements 07-A from [the performance proposal](https://github.com/akshanshbhatt/folio/pull/10). Start with the [fresh Script read](../studio.md#read-a-script-from-a-fresh-process). The [startup tests](../../tests/studio-performance-cli.test.mjs) check what the command loads. The [recorded channel](../../tests/channel-brand.test.mjs) and [cut import](../../tests/studio-cuts.test.mjs) tests cover the media commands.
