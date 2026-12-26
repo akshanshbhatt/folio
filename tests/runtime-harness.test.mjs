@@ -71,6 +71,42 @@ test('10-A · no fallback on unselected or substituted executables', t=>{
   rejected(run('--node','--project','PRIVATE'),/Usage/);
   rejected(run('--bun','bun'),/Usage/);
   rejected(run('--bun',process.execPath),/runtime identity/i);
+  rejected(run('--agents','bun'),/Usage/);
+  rejected(run('--agents',process.execPath),/runtime identity/i);
+  clean();
+});
+
+test('10-B/C/D · one reviewed Script can cross runtimes and recover after interruption', bunOnly, t=>{
+  const {run,clean}=setup(t);
+  const result=run('--agents',process.env.FOLIO_BUN_BIN);
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(result.stderr,'');
+  const report=JSON.parse(result.stdout);
+  assert.equal(report.node,process.versions.node);
+  assert.match(report.bun,/^\d+\.\d+\.\d+$/);
+  assert.deepEqual(report.directions,[
+    {plannedBy:'node',appliedBy:'bun',recoveredRevision:2,latestRevision:3,conflict:'STALE_INPUT'},
+    {plannedBy:'bun',appliedBy:'node',recoveredRevision:2,latestRevision:3,conflict:'STALE_INPUT'},
+  ]);
+  assert.equal(report.registryRequests,0);
+  clean();
+});
+
+test('10-D · a missed Bun publication fault withholds the entire comparison', bunOnly, t=>{
+  const {cwd,run,rejected,clean}=setup(t,{copy:true});
+  writeFileSync(join(cwd,'tests/fixtures/runtime-fs.mjs'),'');
+  rejected(run('--agents',process.env.FOLIO_BUN_BIN),/10-D/);
+  clean();
+});
+
+test('10-B · identical out-of-contract pages still invalidate the comparison', bunOnly, t=>{
+  const {cwd,run,rejected,clean}=setup(t,{copy:true});
+  const scope = join(cwd,'tests/fixtures/runtime-scope.mjs');
+  const source = readFileSync(scope,'utf8');
+  writeFileSync(scope,`const emit = console.log;
+    console.log = line => emit(JSON.stringify({...JSON.parse(line),unexpected:'hidden data'}));
+    `+source);
+  rejected(run('--agents',process.env.FOLIO_BUN_BIN),/10-B/);
   clean();
 });
 

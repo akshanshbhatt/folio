@@ -79,7 +79,7 @@ Each command prints one JSON report. Check the expected engine and version, all 
 
 On a nonzero exit or missing report, discard the run. Inspect the named check, restore the trusted toolchain and repeat with fresh fixtures. A cleanup error can leave a `folio-runtime-*` directory in temporary storage. Verify ownership before removing anything. Never retry a production job for this check.
 
-To include the Bun controls in [the harness tests](tests/runtime-harness.test.mjs), set `FOLIO_BUN_BIN` to its absolute executable path. Without it, the Node suite skips the two Bun checks. A pass establishes that the pilot can run on this host. Performance, production recovery and migration still need separate evidence.
+After both pilots pass, [check a lost Script reply across runtimes](docs/studio-operations.md#check-a-lost-reply-across-runtimes). Set `FOLIO_BUN_BIN` to the absolute Bun executable path to include the comparison and Bun controls in [the harness tests](tests/runtime-harness.test.mjs). Without it, the Node suite skips those cases. Performance, production job recovery and migration still need separate evidence.
 
 ## Share a reproducible change
 

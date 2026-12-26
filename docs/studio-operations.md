@@ -69,6 +69,21 @@ The two receipts refer to a single new draft. The comparison shows Script v1 sti
 
 Retrying the same plan returns the original receipt even if someone has since advanced the script. Each new preview creates a new operation ID.
 
+## Check a lost reply across runtimes
+
+This is a contributor experiment for [proposal 10](https://github.com/akshanshbhatt/folio/pull/19). Keep using Node for production. First [verify both runtimes](../CONTRIBUTING.md#check-a-runtime-before-comparing-speed). From the same clean checkout, run the following check with a trusted local Bun installation.
+
+~~~sh
+node tools/check-runtime.mjs --agents \
+  "$(command -v bun)"
+~~~
+
+The check makes disposable Workshop projects. Node previews a Script revision and Bun applies that plan with its reply discarded. A later edit saves v3. A fresh Node process retries the original approved plan. It must recover the v2 receipt while v3 remains current. The check swaps the roles and repeats. Approval is automatic only for these synthetic drafts.
+
+Look for one JSON report with both versions and two entries under `directions`. Each must show `recoveredRevision` 2, `latestRevision` 3 and `conflict` set to `STALE_INPUT`. The conflict comes from a separate run where Story changes after preview. Script must stay at v1 and the writer must keep the draft.
+
+The same command checks [read and cursor compatibility](studio-traversal.md#check-a-cursor-across-runtimes), competing writers, cancellation and failures on either side of publication. On a missing report or nonzero exit, discard the run and investigate the named check. Never use a live project for this experiment. An uncertain save requires the original plan and approval, even after a restart.
+
 ## Scope and recovery
 
 Run `studio ops --help` for usage or `studio ops DIR describe` for the version 1 contracts. The read contains the current script, Story, version pins, format, project direction and up to five recent script comments. Check `omittedComments` for earlier discussion. Script, Story and replacement text each have a limit of 12,000 UTF-16 units. Each request or result must fit in 128 KiB of UTF-8, including the final newline.

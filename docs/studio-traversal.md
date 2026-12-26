@@ -71,6 +71,12 @@ The [JavaScript review example](studio-consumer-review.md) collects all three re
 
 The graph describes what Studio needs for a new revision. An old draft may have recorded other inputs. Use [the guarded Script handoff](studio-operations.md) to read an existing Script and propose new words.
 
+## Check a cursor across runtimes
+
+The [cross-runtime check](studio-operations.md#check-a-lost-reply-across-runtimes) compares the exact replies from Node and Bun on one disposable project. For example, with a page size of one, the cursor after `gears` must lead to `pulleys` in either engine. After a visible membership change, both must reject that cursor with `STALE_CURSOR`. Start again at page one.
+
+The check also exercises a restricted host view. Hidden records must stay out of replies. If the host revokes access, discard the old page and ask the owner to confirm the scope. Switching runtimes, changing the page size or copying the project cannot restore access.
+
 ## Limits and recovery
 
 Use `ops describe` for version 1 schemas. The same discovery command works before choosing a project with `studioExample ops describe`. Folio also checks that labels match IDs and saved numbers match revision IDs. Lists return 20 items by default, up to 50. IDs sort in ASCII order. Use the same project, account, query and limit to continue with `nextCursor`. Stop at null. A cursor grants no access.

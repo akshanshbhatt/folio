@@ -52,6 +52,8 @@ The [CLI change](https://github.com/akshanshbhatt/folio/pull/15) implements 07-A
 
 The first checks for [proposal 10](https://github.com/akshanshbhatt/folio/pull/19) cover runtime identity and startup isolation (10-A and 10-I). [Run the pilot](../../CONTRIBUTING.md#check-a-runtime-before-comparing-speed) and see the [failure cases](../../tests/runtime-harness.test.mjs). Node remains the default.
 
+For 10-B through 10-D, [continue a listing](../studio-traversal.md#check-a-cursor-across-runtimes) and [recover a lost Script receipt](../studio-operations.md#check-a-lost-reply-across-runtimes) across runtimes. The [numeric checks](../../tests/studio-operation-pins.test.mjs) protect version numbers. The [comparison](../../tests/fixtures/runtime-operations.mjs) exercises competing saves, cancellation and recovery on both sides of publication.
+
 ## Cut registration and render reuse
 
 The [registration change](https://github.com/akshanshbhatt/folio/pull/16) covers the first part of 07-C and registration safeguards in 07-D. [Try a concurrent edit](../studio.md#keep-editing-while-a-cut-is-checked) and [measure reuse](../registration-performance.md) with the public wheel proof. See the checks for [media preparation](../../tests/review-preparation.test.mjs), [late results](../../tests/studio-registration.test.mjs), [cache integrity](../../tests/integrity.test.mjs) and [timing output](../../tests/measure-registration.test.mjs).
