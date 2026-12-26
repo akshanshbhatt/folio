@@ -152,6 +152,39 @@ A skip, missing host observation, timeout or mismatched result invalidates the c
 
 Both runs use browsers on the host. A [separate device check](docs/remote-device-check.md) verifies the connection from another physical device. Keep that result separate from these same-host tests.
 
+### Run paired trials and rehearse rollback
+
+A writer wants to know whether switching engines helps finish a Script assignment. A faster read does little good if the editor loses a save. First run the [correctness checks](#check-a-runtime-before-comparing-speed) and the full suite with the available tools. On a quiet POSIX host with a clean checkout, local scratch storage and the pinned executables on hand, create an empty report directory. Record the actual power source and use one Node and Bun combination throughout.
+
+~~~sh
+set -eu
+reports=$(mktemp -d)
+export FOLIO_TRIAL_POWER=ac
+export FOLIO_TRIAL_ID=$(
+  node -p "crypto.randomBytes(16)
+    .toString('hex')"
+)
+candidate=$(command -v bun)
+measureFolio() {
+  node tools/check-runtime.mjs \
+    "--$1" "$candidate" \
+    > "$reports/$1.json"
+}
+measureFolio rollback
+measureFolio trial-agents
+measureFolio trial-interactive
+measureFolio trial-proofs
+measureFolio trial-cuts
+node tools/qualify-runtime.mjs \
+  "$reports"
+~~~
+
+- [Rehearse a failed installation](docs/runtime-rollback.md) with the local npm cache. Stop admissions, check existing work, reopen read-only and recover a receipt before making a new edit. Keep the original checkout and projects intact.
+- [Measure the assignment](docs/runtime-assignment.md) and [try editing during a render](docs/runtime-interactive.md). Compare both runs, the batch of Node reads and every individual workload. Check for the same saved revision and the same pictures.
+- [Verify media and inspect the results](docs/runtime-trials.md). Start with six proof pairs per run. The [ten-minute cut trials](docs/runtime-cuts.md) are expensive. Keep the same machine, power mode, storage and tool versions. Use `battery` for a battery trial. Leave all reports outside the checkout.
+
+For example, if a renderer disappears during the third proof, discard the affected comparison. Restore the tool and repeat both engines from fresh folders. A missing pair or interrupted upgrade must block the simulated switch even when every recorded time looks good. The evaluator prints the decision, statistics and reasons. It exits with status 1 for `keep-node`. A local `ready-for-review` result exits with status 0. It cannot install software, edit a project or change the default. Missing or failed evidence means keep Node. Reserve any default change for a separate review under [proposal 10](https://github.com/akshanshbhatt/folio/pull/19).
+
 ## Share a reproducible change
 
 - For a bug, include the smallest example that reproduces it, the command or UI steps, and the expected and observed results. Add a regression test when practical. Use temporary directories for mutable test data.
