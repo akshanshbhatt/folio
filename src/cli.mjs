@@ -4,6 +4,10 @@ import {statSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {ROOT,json} from './common.mjs';
 async function main(){
+  if (process.argv[2] === 'skills') {
+    const {skillsCli} = await import('./skills-cli.mjs');
+    return skillsCli(process.argv.slice(3));
+  }
   if (process.argv[2] === 'studio') {
     const {studioCli} = await import('./studio-cli.mjs');
     return studioCli(process.argv.slice(3));
@@ -36,7 +40,7 @@ async function main(){
   channel:{type:'string'},shot:{type:'string'},renderer:{type:'string'},profile:{type:'string',default:'review'},subs:{type:'string',default:'sidecar'},out:{type:'string'},cache:{type:'string'},recordings:{type:'string'},'voice-worker':{type:'string'},'approve-voice':{type:'string'},quiet:{type:'boolean'},help:{type:'boolean',short:'h'},file:{type:'string'},provider:{type:'string'}
 }});
   const channel=resolve(o.channel || join(ROOT,'channels/starter')),out=resolve(o.out||'renders'),cache=resolve(o.cache||'.folio');
-  if(!action||o.help){console.log('folio studio --help (project folders, stages and review)\nfolio review --help (interactive browser video review desk and revision rounds)\nfolio motion --help (direct, render and review animation or maps)\nfolio series --help (resolve recurring productions)\nfolio workflow --help (design, plan, run and review a production)\nfolio mix <mix.json> --out film.mp4 (layer and master sound)\nfolio list | validate [id] | render <id> | proof <id> --shot <id> [--renderer folio|remotion|hyperframes|blender] | batch | verify <bundle> | schedule | status | impact <source> | init <path> | brief <idea> | draft <brief.json>\n--channel PATH  --profile review|master  --subs sidecar|burn|both|none\n--out PATH  --cache PATH  --recordings PATH  --voice-worker CONFIG.json [--approve-voice TOKEN]\nReview missing takes first. Check provider history before approving a new charge.');return;}
+  if(!action||o.help){console.log('folio studio --help (project folders, stages and review)\nfolio review --help (interactive browser video review desk and revision rounds)\nfolio motion --help (direct, render and review animation or maps)\nfolio skills --help (find production skills and preview assignments)\nfolio series --help (resolve recurring productions)\nfolio workflow --help (design, plan, run and review a production)\nfolio mix <mix.json> --out film.mp4 (layer and master sound)\nfolio list | validate [id] | render <id> | proof <id> --shot <id> [--renderer folio|remotion|hyperframes|blender] | batch | verify <bundle> | schedule | status | impact <source> | init <path> | brief <idea> | draft <brief.json>\n--channel PATH  --profile review|master  --subs sidecar|burn|both|none\n--out PATH  --cache PATH  --recordings PATH  --voice-worker CONFIG.json [--approve-voice TOKEN]\nReview missing takes first. Check provider history before approving a new charge.');return;}
   if(o['approve-voice']!==undefined&&(!['proof','render','batch'].includes(action)||!o['voice-worker']||o.recordings))
     throw Error('Use --approve-voice only with --voice-worker for proof, render or batch.');
   if(o.renderer!==undefined && action!=='proof')throw Error('--renderer selects one implementation for the proof command');

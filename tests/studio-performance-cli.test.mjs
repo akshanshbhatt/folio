@@ -123,6 +123,23 @@ test('07-A · a fresh process returns identical Studio context without renderer 
   assert.equal(treeHash(root), before);
 });
 
+test('01-H · skills and Studio keep independent startup paths and preserve voice approval', async t => {
+  const onlySkills = [...headless,'./studio.mjs','./review-engine.mjs'];
+  const onlyStudio = [...headless,'./skills-cli.mjs','./skill-files.mjs','marked','yaml'];
+  const help = guardedCli(['--help'],onlyStudio);
+  assert.match(help,/folio skills --help/);
+  assert.match(help,/--approve-voice TOKEN/);
+  assert.match(guardedCli(['verify','missing','--approve-voice','none'],onlyStudio,1),/only with --voice-worker/);
+  assert.equal(JSON.parse(guardedCli(['studio','list',await workshop(t)],onlyStudio)).videos[0].id,'gears');
+  const skills = (...args) => JSON.parse(guardedCli(['skills',...args,'--json'],onlySkills));
+  assert.ok(skills('check').skills > 0);
+  const id = 'folio-label-placement';
+  assert.ok(skills('list','--stage','thumbnail').some(row=>row.id===id));
+  assert.equal(skills('show',id).id,id);
+  const file = name=>join(ROOT,'examples/skills',name+'.json');
+  assert.ok(skills('resolve','--request',file('gears'),'--host',file('workshop')).planDigest);
+});
+
 test('07-A · help and argument errors keep their output without initializing rendering', async t => {
   const root = await workshop(t);
   assert.match(guardedCli(['--help']), /folio studio --help/);
