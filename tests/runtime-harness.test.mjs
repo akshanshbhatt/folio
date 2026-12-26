@@ -8,7 +8,7 @@ import {ROOT} from '../src/common.mjs';
 
 const bunOnly = {skip:process.env.FOLIO_BUN_BIN ? false : 'Set FOLIO_BUN_BIN to an absolute Bun executable'};
 
-function setup(t, {copy=false}={}) {
+function setup(t, {copy=false,media=false}={}) {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(),'folio-runner-')));
   t.after(() => rmSync(cwd,{recursive:true,force:true}));
   const marker = join(cwd,'unexpected');
@@ -17,7 +17,8 @@ function setup(t, {copy=false}={}) {
   writeFileSync(join(cwd,'bunfig.toml'),'preload = ["./trap.mjs"]\n');
   writeFileSync(join(cwd,'.env'),'FOLIO_RUNTIME_CANARY=from-dotenv\n');
   writeFileSync(join(cwd,'.env.local'),'FOLIO_RUNTIME_CANARY=from-local\n');
-  writeFileSync(join(cwd,'package-lock.json'),'{}\n');
+  const lock=media ? readFileSync(join(ROOT,'package-lock.json'),'utf8') : '{}\n';
+  writeFileSync(join(cwd,'package-lock.json'),lock);
   const root = copy ? cwd : ROOT;
   if (copy) {
     // Break one control in a disposable copy. Keep the actual pilot cases.
@@ -46,7 +47,7 @@ function setup(t, {copy=false}={}) {
   }
   function clean() {
     assert.deepEqual(readdirSync(cwd).sort(),before);
-    assert.equal(readFileSync(join(cwd,'package-lock.json'),'utf8'),'{}\n');
+    assert.equal(readFileSync(join(cwd,'package-lock.json'),'utf8'),lock);
   }
   return {cwd,run,rejected,clean};
 }
@@ -78,6 +79,50 @@ test('10-A · no fallback on unselected or substituted executables', t=>{
   rejected(run('--agents',process.execPath),/runtime identity/i);
   rejected(run('--workers','bun'),/Usage/);
   rejected(run('--workers',process.execPath),/runtime identity/i);
+  rejected(run('--media','bun'),/Usage/);
+  rejected(run('--media',process.execPath),/runtime identity/i);
+  clean();
+});
+
+test('10-G · both engines reuse copied films, shots and approved takes without repainting',bunOnly,t=>{
+  const {run,clean}=setup(t);
+  const result=run('--media',process.env.FOLIO_BUN_BIN);
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(result.stderr,'');
+  const report=JSON.parse(result.stdout);
+  assert.equal(report.node,process.versions.node);
+  assert.match(report.bun,/^\d+\.\d+\.\d+$/);
+  for (const tool of ['ffmpeg','ffprobe','canvas']) assert.match(report.tools[tool],/\d/);
+  assert.deepEqual(report.directions,[['node','bun'],['bun','node']].map(([createdBy,readBy])=>({
+    createdBy,readBy,frames:30,captions:1,coldVoiceCalls:1,extraVoiceCalls:0,
+    warmDraws:0,crossDraws:0,repairDraws:30,editedDraws:30,
+  })));
+  assert.equal(report.registryRequests,0);
+  clean();
+});
+
+test('10-G · a changed timestamp on a byte-identical copied film invalidates the pair',bunOnly,t=>{
+  const {cwd,run,rejected,clean}=setup(t,{copy:true,media:true});
+  const entry=join(cwd,'tests/fixtures/runtime-media-render.mjs');
+  writeFileSync(entry,`\nimport {utimesSync} from 'node:fs';
+    if (mode === 'cross') {
+      const folder=join(dir,'out/mark/review');
+      utimesSync(join(folder,json(join(folder,'latest.json')).revision,'film.mp4'),1,1);
+    }\n`,{flag:'a'});
+  rejected(run('--media',process.env.FOLIO_BUN_BIN),/10-G .*cross/);
+  clean();
+});
+
+test('10-G · matching receipts cannot excuse a different decoded picture',bunOnly,t=>{
+  const {cwd,run,rejected,clean}=setup(t,{copy:true,media:true});
+  const entry=join(cwd,'tests/fixtures/runtime-media-render.mjs');
+  writeFileSync(entry,`const emit=console.log;
+    console.log=line=>{
+      const result=JSON.parse(line);
+      if (process.versions.bun && result.decoded) result.decoded.pictures='0'.repeat(64);
+      emit(JSON.stringify(result));
+    };\n`+readFileSync(entry,'utf8'));
+  rejected(run('--media',process.env.FOLIO_BUN_BIN),/10-G bun cold/);
   clean();
 });
 

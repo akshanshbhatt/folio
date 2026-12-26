@@ -20,22 +20,22 @@ import {stageBrand} from './channel-fonts.mjs';
 import {spawnSync} from 'node:child_process';
 const sha256=data=>createHash('sha256').update(data).digest('hex');
 const jsonHash=value=>sha256(JSON.stringify(value,null,2)+'\n');
-// A versioned entry URL can refresh the component itself. Relative imports
-// and plug-ins keep their original URLs in Node's process-wide module cache.
+// Relative imports and plug-ins keep their original module IDs across renders.
 const loadedSources=new Map();
-function pinModules(sources){
+function checkModules(sources,{pin=false}={}){
   for(const [file,hash] of sources){
     const path=realpathSync(file);
     if(loadedSources.has(path)&&loadedSources.get(path)!==hash)
       throw Error('Drawing module changed after import. Restart the render process: '+file);
-    loadedSources.set(path,hash);
+    if(pin)loadedSources.set(path,hash);
   }
 }
 async function plannedDraw(component,id){
-  pinModules(component.sources);
-  const url=pathToFileURL(component.file);
-  url.searchParams.set('folio',component.key);
-  const {default:draw}=await import(url);
+  checkModules(component.sources,{pin:true});
+  // Bun 1.4 strips the query from file: URLs, caching the old drawing under
+  // the edited source's key. Its absolute path imports respect the query.
+  const entry=process.versions.bun ? component.file : pathToFileURL(component.file).href;
+  const {default:draw}=await import(entry+'?folio='+component.key);
   if(typeof draw!=='function')throw Error('Component must export a draw function: '+id);
   return draw;
 }
@@ -44,12 +44,19 @@ function moduleHash(file,inputs,sources) {
   function scan(path){
     if(seen.has(path)) return '';
     seen.add(path);
+    if(process.versions.bun&&path.includes('?'))
+      throw Error('Bun treats ? as a query in a drawing path. Use Node or rename the path.');
     const contents=inputs.text(path);
     if(sources)sources.set(path,sha256(contents));
-    const imports=[...contents.matchAll(/(?:from\s+|import\s*\(?\s*)['"](\.[^'"]+)['"]/g)];
+    // Compact imports and comments before the specifier are legal too.
+    const relativeImport=/\b(?:from|import)(?:\s|\(|\/\/[^\r\n]*[\r\n]|\/\*(?:[^*]|\*(?!\/))*\*\/)*['"](\.[^'"]+)['"]/g;
+    const imports=[...contents.matchAll(relativeImport)];
     return digest(contents,...imports.map(m=>scan(resolve(dirname(path),m[1]))));
   }
-  return scan(file);
+  // Legacy component and plug-in keys can describe stale code. Keep the
+  // same new key on both runtimes without invalidating unrelated plates.
+  const key=scan(file);
+  return sources?digest('folio-drawing-v2',key):key;
 }
 function measure(file) {
   const r=spawnSync('ffmpeg',['-nostdin','-hide_banner','-nostats','-i',file,'-vn','-af','loudnorm=I=-17:TP=-2:LRA=8:print_format=json','-f','null','-'],{encoding:'utf8',maxBuffer:2e6,...mediaLimits});
@@ -130,7 +137,7 @@ function masterMovie({movie,picture,narration,levels,title,expected,onProgress,c
     }
   }
 }
-export async function render({channel,e,brand,profile='review',subs='sidecar',cache,out,recordings,voiceWorker,
+export async function render({channel,e,brand,profile='review',subs='sidecar',cache,out,recordings,voiceWorker,approveVoice,
   quiet=false,trackDefinitions=false,onProgress,checkpoint,inputs=inputFiles(channel)}) {
   checkpoint?.();
   onProgress?.({phase:'preparing',message:'Checking render settings and components'});
@@ -147,7 +154,7 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
   const pictureContext=(e.proofOf||e.studio?.schema===1)?[Boolean(e.proofOf)]:[];
   // A stage plug-in receives the whole episode (including title and question).
   // Its picture can change even if the individual shot stayed the same.
-  if(e.studio?.schema===1 && brand.plugins?.stage?.[brand.stage])pictureContext.push(e);
+  if(brand.plugins?.stage?.[brand.stage])pictureContext.push(e);
   const burn=['burn','both'].includes(subs), side=['sidecar','both'].includes(subs);
   const runtime=inputFiles(ROOT);
   for(const module of ['motion','stage','video','extensions','webplate'])moduleHash(join(ROOT,'src',module+'.mjs'),runtime);
@@ -202,7 +209,7 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
     async function acquireShots(){
       if(!pending.length)return;
       checkInputs();
-      pinModules(pluginSources);
+      checkModules(pluginSources,{pin:true});
       for(const {shot,index,renderer,output,frames,cues} of pending){
         checkpoint?.();
         const component=modules.get(shot.component);
@@ -229,12 +236,16 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
       }
       pending.length=0;
     }
-    session=voiceSession({cache:join(cache,'voice'),brand,recordings,workerConfig:voiceWorker,
+    session=voiceSession({cache:join(cache,'voice'),brand,recordings,workerConfig:voiceWorker,approveVoice,checkpoint,checkInputs,
       async beforeRequest(){
         // A broken earlier picture must still stop later billable work.
         await acquireShots();
         checkpoint?.();
         checkInputs();
+        // An approved miss may still need drawing with a stale helper.
+        // A finished film hit bypasses this check and all module imports.
+        checkModules(pluginSources);
+        for(const {sources} of modules.values())checkModules(sources);
       },
     });
     shotsReady(0);
@@ -242,6 +253,13 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
       checkpoint?.();
       const shot={...original};
       delete shot.resolvedActions;
+      const external=['media','web'].includes(shot.component);
+      if(!external&&shot.component&&!modules.has(shot.component)) {
+        const file=componentFile(shot.component),sources=new Map();
+        const key=moduleHash(file,inputs,sources);
+        sources.delete(file);
+        modules.set(shot.component,{file,key,sources});
+      }
       const voice=await session.cue(e,shot), lead=shot.lead??.12, hold=shot.hold??.45;
       checkpoint?.();
       checkScratch();
@@ -280,14 +298,7 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
       if(shot.audioAfter?.caption && effect.length)cues.push({start:lead+raw/24000,end:lead+(raw+effect.length/2)/24000,text:shot.audioAfter.caption});
       subsAll.push(...cues.map(c=>({...c,start:c.start+total/fps,end:c.end+total/fps})));
       const renderer=pictureSource(shot,channel,inputs);
-      const external=['media','web'].includes(shot.component);
       const mediaKey=external?inputs.digestFiles([inside(channel,shot.params.file)]):'';
-      if(!external&&shot.component&&!modules.has(shot.component)) {
-        const file=componentFile(shot.component),sources=new Map();
-        const key=moduleHash(file,inputs,sources);
-        sources.delete(file);
-        modules.set(shot.component,{file,key,sources});
-      }
       const componentKey=renderer ? renderer.key : external?shot.component:modules.get(shot.component).key;
       const assetKey=inputs.digestFiles((shot.params?.dependencies||[]).map(f=>inside(channel,f)));
       // The selected source and its settings are in componentKey. An explicit
@@ -324,7 +335,7 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
       ['project/episodes/'+e.id+'.json']:jsonHash(e),
       'narration.wav':sha256(audio),
     };
-    const expected={profile,subtitleMode:subs,narration:narrationMode,width,height,fps,frames:total,fullDecode:true};
+    const expected={profile,subtitleMode:subs,narration:narrationMode,width,height,fps,frames:total,fullDecode:true,runtimeSources};
     checkInputs();
     onProgress?.({phase:'checking-cache',message:'Looking for a matching verified render'});
     checkpoint?.();

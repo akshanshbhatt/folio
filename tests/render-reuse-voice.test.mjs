@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtempSync, readFileSync, readdirSync, rmSync, statSync} from 'node:fs';
+import {copyFileSync, writeFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -40,16 +40,26 @@ function fixture(t) {
       console.log(JSON.stringify({ok:true}));
     }`);
   write(voiceWorker,{version:'offline',command:[process.execPath,worker]});
-  const run = () => {
+  const build = approveVoice => {
     write(join(channel,'episodes','marks.json'),e);
-    return render({channel,e,brand,cache,out,voiceWorker,quiet:true,trackDefinitions:true});
+    return render({channel,e,brand,cache,out,voiceWorker,approveVoice,quiet:true,trackDefinitions:true});
+  };
+  // Only this disposable worker is approved by the fixture. A verified hit
+  // never asks for approval. An unknown result always fails this test.
+  const run = async () => {
+    try{return await build();}
+    catch(error){
+      const approval=error.message.match(/^Check provider history and cost.*--approve-voice ([a-f0-9]{64})$/);
+      if(!approval)throw error;
+      return build(approval[1]);
+    }
   };
   const events = () => readFileSync(log,'utf8').trim().split('\n');
   const shots = join(cache,'shots');
   const clearShots = () => {
     for (const name of readdirSync(shots)) rmSync(join(shots,name));
   };
-  return {run,events,fail,shots,clearShots,e};
+  return {run,build,events,fail,shots,clearShots,e,cache};
 }
 
 function checkLaterMiss(log,request) {
@@ -103,4 +113,22 @@ test('07-C · an edit to the second voice after a proof waits for the first draw
   assert.equal(inspectBundle(first).narration,'custom worker');
   assert.equal(inspectBundle(second).narration,'custom worker');
   checkLaterMiss(events().slice(initial.length+1),'voice three.');
+});
+
+test('10-G · swapped worker takes cannot replace a verified film or trigger a new request',async t=>{
+  const {run,build,cache,events}=fixture(t),bundle=await run(),initial=events();
+  const directory=join(cache,'voice');
+  const [one,two]=readdirSync(directory).filter(name=>name.endsWith('.wav')).map(name=>join(directory,name));
+  const original=readFileSync(one),other=readFileSync(two);
+  assert.notDeepEqual(original,other);
+  const movie=join(bundle,'film.mp4'),before=statSync(movie,{bigint:true});
+  copyFileSync(two,one);
+  await assert.rejects(build(),/verify voice take/i);
+  assert.deepEqual(readFileSync(one),other);
+  assert.deepEqual(events(),initial);
+  assert.equal(inspectBundle(bundle).narration,'custom worker');
+  writeFileSync(one,original);
+  assert.equal(await build(),bundle);
+  assert.deepEqual(events(),initial);
+  assert.equal(statSync(movie,{bigint:true}).ctimeNs,before.ctimeNs);
 });

@@ -116,6 +116,24 @@ An interruption during the save leaves the outcome unknown whether v2 exists or 
 
 [Local delivery](studio.md#delivery-checks) stages the current Studio master and supporting files, verifies copied bytes, rechecks freshness and moves the finished package into a new folder outside the project. The browser restricts this to a sibling folder with an optional suffix. The CLI can choose another destination. The package records metadata, file hashes and warnings about unresolved review requests or incomplete release checks. Approval and publication remain separate human decisions. [Studio roadmap](studio-roadmap.md)
 
+### When a voice request can run
+
+A proof of `rolling-wheel` with the `one-turn` shot has three sentences. With a new custom worker cache, [the first command](voice.md#review-missing-takes) asks for three requests and sends zero. If the service returns the first take and loses the second reply, the next review covers two passages. Recover the second from the provider if possible. The third has never left Folio.
+
+~~~mermaid
+flowchart TD
+    A[Review missing takes] -->|Approve| B[Lock one take]
+    B --> C[Recheck inputs]
+    C --> D[Save unknown]
+    D --> E[Ask worker once]
+    E -->|Verified| F[Save WAV and receipt]
+    E -->|Lost reply| H[Check history]
+~~~
+
+The [voice cache](../src/voice-cache.mjs) uses one receipt per distinct passage. A review covers the ordered shot selection, worker and voice settings, working directory, cache and current missing receipts. A receipt change invalidates the original approval. A second renderer must check again under the same writer lock. No lock is held while waiting for the editor to approve or for earlier pictures to render.
+
+Folio records uncertainty before dispatch. A stop in that window can require a history check even if no request left the machine. Only a verified local refusal can change the state to **not sent**. An unmatched WAV and receipt block custom generation. Ready takes must match the request key, byte count, SHA-256 and PCM layout. The WAV and receipt are separate files on a trusted local filesystem. They cannot prove who created the audio or whether anyone was charged. A custom program can still make its own retries. Inspect it and disable them before use.
+
 ## Product boundary
 
 Folio coordinates tools and files. Detailed editing depends on what each adapter can read and write. A workflow can call a service via a creator-configured command, which runs with the creator's permissions. The service determines its usage, credentials and cost.

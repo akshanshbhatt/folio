@@ -96,6 +96,37 @@ Check both runtime versions, all four roles (host, dispatcher, worker and visual
 
 The driver instruments private source copies. In the Studio job checks it keeps dispatchers and FFmpeg in the test process group for cleanup. The [pipe](tests/render-pipes.test.mjs) and [adapter](tests/scene-renderer-timeout.test.mjs) tests exercise separate groups with short-lived stand-ins. The fake FFmpeg scripts use Node on both engines. Run the ordinary Node suite too, which retains production detachment. Speed, migration and third-party renderer compatibility need separate evidence.
 
+### Check render reuse in both directions
+
+Use the same shell and [local proof tools](#run-a-local-proof). The driver makes its own one-second clip of a mark with a caption and a test tone. Its custom voice command always runs under Node, including when Bun renders the picture. No service or account is involved.
+
+~~~sh
+node tools/check-runtime.mjs --media \
+  "$(command -v bun)"
+~~~
+
+Look for both runtime versions, the tool versions and two entries in `directions`. Each engine starts with an empty cache. It must ask for approval before the first fake request. Expect 30 frames, one caption and one voice call per cold build. A warm repeat and the other engine reading a copy must leave the movie, receipts, shots and takes untouched. Expect zero extra calls and no drawing on either hit.
+
+The [comparison](tests/fixtures/runtime-media.mjs) uses a private source copy with FFmpeg kept in the test process group for cleanup. It checks source, fonts, encoded files, decoded pictures and audio. It also reassembles from copied shots, replaces a shot with a different movie and edits the drawing code. Only the damaged shot should need repair. A component edit must change the picture. A stale imported helper must stop the render until restart. A changed sample in a cached take must stop reuse without starting another worker.
+
+On a mismatch, discard the whole comparison. Check the named stage, installed tools and [cache recovery steps](docs/registration-performance.md#what-makes-a-render-reusable) before repeating. Leave existing caches and accepted cuts intact. Never approve a [voice request](docs/voice.md#review-missing-takes) just to get a comparison to pass. This checks one fixture on the current host. It cannot qualify a new default or establish a speedup.
+
+### Check a voice interruption
+
+Use the [offline adapter](tests/elevenlabs-voice.test.mjs) and [voice recovery cases](tests/voice-recovery.test.mjs). These tests use disposable directories, synthetic audio and fake service admissions. No account or onboarding files are needed.
+
+~~~sh
+export FOLIO_BUN_BIN="$(command -v bun)"
+export FOLIO_NODE_BIN="$(command -v node)"
+node --test tests/voice-recovery.test.mjs \
+  tests/elevenlabs-voice.test.mjs tests/render-reuse-voice.test.mjs
+bun --no-env-file --no-install test --timeout 60000 \
+  tests/voice-recovery.test.mjs tests/elevenlabs-voice.test.mjs \
+  tests/render-reuse-voice.test.mjs
+~~~
+
+Check for zero skips. The tests kill a real proof process after the fake service accepts the first of three passages. The other engine must report an unknown outcome when given the old approval. Expect one admission in total, even on reopening again. A refusal before contact must record zero admissions. Inspect the [recovery instructions](docs/voice.md#recover-an-interrupted-request) before troubleshooting real work.
+
 ## Share a reproducible change
 
 - For a bug, include the smallest example that reproduces it, the command or UI steps, and the expected and observed results. Add a regression test when practical. Use temporary directories for mutable test data.
