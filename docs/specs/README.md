@@ -111,3 +111,5 @@ For 07-F in [proposal 07](https://github.com/akshanshbhatt/folio/pull/10), [step
 For 07-F, [seek in a new 4K master](../studio.md#seek-in-a-4k-master). The [output tests](../../tests/studio-resolution.test.mjs) inspect keyframes in the finished movie, including fitted pictures, and check reuse on a second render.
 
 For the 4K playback trial, [measure a ten-minute timeline](../playback-performance.md). Check [interval lookup](../../tests/review-intervals.test.mjs), [the generated media](../../tests/playback-input.test.mjs), [seek and playback failure cases](../../tests/playback-probe.test.mjs) and [report completeness](../../tests/measure-playback.test.mjs). The short sample carries no release or player-selection decision.
+
+For 07-E and 07-F, [play the 4K60 original to the end](../playback-performance.md#check-sustained-playback). Reconcile all ten minutes with the overall counters. Check the seek and frame drop targets independently. Other frame rates, repeat passes, proxies and devices need their own evidence.
