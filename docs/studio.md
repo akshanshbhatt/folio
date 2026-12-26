@@ -146,7 +146,7 @@ To start with remote access enabled for this run, use `folio studio serve DIR --
 
 Keep the draft tab open. Ask the host for a new code. Choose **Pair again** to open a separate tab in the same browser profile. Enter the code there. When the draft tab reconnects, check the latest saved version before choosing **Save revision**. If the last reply was lost, look for the revision, review note or job on the host first. Pairing never replays these actions.
 
-[Recover a Script or Review Desk draft](remote-recovery.md)
+[Recover a Script or Review Desk draft](remote-recovery.md) · [Check a second device with the wheel demo](remote-device-check.md)
 
 ## Working in Studio
 

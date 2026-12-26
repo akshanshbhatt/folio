@@ -34,9 +34,13 @@ function setup(t, {copy=false,media=false}={}) {
   const before = readdirSync(cwd).sort();
   const env = {PATH:process.env.PATH, HOME:cwd, TMPDIR:cwd, FOLIO_RUNTIME_CANARY:'PRIVATE',
     BUN_OPTIONS:'--preload '+preload};
-  const run = (...args) => spawnSync(process.execPath,[join(root,'tools/check-runtime.mjs'),...args],
-    {cwd,env,encoding:'utf8',timeout:args[0]==='--workers'?360000:90000,
-      killSignal:args[0]==='--workers'?'SIGTERM':'SIGKILL'});
+  const run = (...args) => {
+    const remote=args[0]==='--remote' || args[0]==='--remote-tailscale';
+    const extended=args[0]==='--workers' || remote;
+    const settings=remote && process.env.FOLIO_BROWSER ? {...env,FOLIO_BROWSER:process.env.FOLIO_BROWSER} : env;
+    return spawnSync(process.execPath,[join(root,'tools/check-runtime.mjs'),...args],
+      {cwd,env:settings,encoding:'utf8',timeout:extended?360000:90000,killSignal:extended?'SIGTERM':'SIGKILL'});
+  };
   function rejected(result, reason) {
     assert.equal(result.status,1);
     assert.equal(result.stdout,'');
@@ -81,6 +85,11 @@ test('10-A · no fallback on unselected or substituted executables', t=>{
   rejected(run('--workers',process.execPath),/runtime identity/i);
   rejected(run('--media','bun'),/Usage/);
   rejected(run('--media',process.execPath),/runtime identity/i);
+  for (const option of ['--remote','--remote-tailscale']) {
+    rejected(run(option,'bun'),/Usage/);
+    rejected(run(option,process.execPath),/runtime identity/i);
+    rejected(run(option,process.env.FOLIO_BUN_BIN??process.execPath,'--project','PRIVATE'),/Usage/);
+  }
   clean();
 });
 
@@ -277,4 +286,49 @@ exec sleep 30
 `,{mode:0o700});
   rejected(run('--bun',tool),/interrupt/i);
   assert.ok(!readdirSync(cwd).some(name=>name.startsWith('folio-runtime-')));
+});
+
+for (const [option,scope] of [['--remote','loopback'],['--remote-tailscale','same-host']]) {
+  const skip = bunOnly.skip || scope==='same-host' && process.env.FOLIO_TAILSCALE_TEST!=='1' &&
+    'Set FOLIO_TAILSCALE_TEST=1 for a disposable same-host Tailscale project';
+  test('10-L · compare remote browser recovery under both engines on '+scope,{skip},t=>{
+    const {run,clean}=setup(t);
+    const result=run(option,process.env.FOLIO_BUN_BIN);
+    assert.equal(result.status,0,result.stderr);
+    assert.equal(result.stderr,'');
+    const report=JSON.parse(result.stdout);
+    assert.equal(report.node,process.versions.node);
+    assert.match(report.bun,/^\d+\.\d+\.\d+$/);
+    assert.equal(report.scope,scope);
+    assert.ok(report.tests['studio-pairings']>=6);
+    assert.ok(report.tests['studio-remote-admission']>=7);
+    assert.ok(report.tests['studio-session-recovery']>=4);
+    if(scope==='same-host') {
+      assert.ok(report.tests['studio-remote']>=5);
+      assert.ok(report.tests['studio-remember']>=1);
+    } else {
+      assert.equal(report.tests['studio-remote'],undefined);
+      assert.equal(report.tests['studio-remember'],undefined);
+    }
+    assert.equal(report.jobAdmissions,0);
+    assert.deepEqual(report.recovery,{expired:4,forbidden:1,conflicts:1,saved:2});
+    assert.equal(report.registryRequests,0);
+    assert.doesNotMatch(result.stdout,/PRIVATE|https?:|cookie|code|token|\//i);
+    clean();
+  });
+}
+
+test('10-L · require the pairing host even if test totals and names match',bunOnly,t=>{
+  const {cwd,run,rejected,clean}=setup(t,{copy:true});
+  const file=join(cwd,'tests/studio-pairings.test.mjs');
+  const empty=readFileSync(file,'utf8').split('\n')
+    .filter(line=>line.startsWith("test('"))
+    .map(line=>line.split("',")[0]+"',()=>{});").join('\n');
+  unlinkSync(file);
+  const passing="import test from 'node:test';\n"+empty+"\n";
+  writeFileSync(file,passing+"test.skip('PRIVATE skipped case',()=>{});");
+  rejected(run('--remote',process.env.FOLIO_BUN_BIN),/10-L node studio-pairings\.\n$/);
+  writeFileSync(file,passing);
+  rejected(run('--remote',process.env.FOLIO_BUN_BIN),/10-L node studio-pairings evidence/);
+  clean();
 });
