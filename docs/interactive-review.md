@@ -55,6 +55,14 @@ When a host has prepared a streaming copy, **Playback quality** appears beside t
 
 If the first frame hasn’t appeared yet, click the picture or press **Play**. A stream that fails to load switches to the original cut at the same position. If playback stays stuck or the connection drops, choose **Retry playback** to reconnect at the playhead without clearing your draft. If the desk asks you to pair again, use another Studio tab in the same browser, then return here and retry.
 
+### Check the same frame in both qualities
+
+Use the [wheel proof](#try-the-desk-with-a-bundled-recording) with its [streaming copy](#play-a-cut-over-a-slower-connection). Pause on **Original**, focus the picture and use **←** and **→** around frame 397 near the end. Note the frame number and a visible detail. Switch to **Stream**, step back and forward, then return to **Original**. Expect the same moment, caption or transcript cue and draft marks at each stop. Compression can change fine details.
+
+For a cut at 60000/1001 fps (about 59.94), a saved note on frame 111 can read `1.8518` seconds. That rounded time must bring you back to frame 111. A range ending at frame 15 excludes frame 15. Its strip ends on frame 14. Frame numbers start at zero.
+
+If a picture, cue or saved capture disagrees, pause and choose **Original**. Keep the draft open and verify the cut and frame before submitting. Check sound in motion around the edit. Folio keeps existing notes and captures as saved. If an older note landed one frame early, check the original and add a corrected note on the intended frame. A browser without frame presentation callbacks can still play a cut. It cannot confirm presentation timing in the automated check.
+
 ## Leave notes
 
 Press **Space** or use the play button to play and pause. Drag the ruler or either track to scrub. Use **←** and **→** to step one frame and zoom up to 10× for short intervals. For variable frame rate video, the controls step along the nominal frame rate, so more than one step can show the same picture. Use a constant frame rate proxy when frame numbers must match an edit exactly.

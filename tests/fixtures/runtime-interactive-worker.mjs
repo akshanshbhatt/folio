@@ -12,6 +12,7 @@ import {revision} from '../../src/studio.mjs';
 import {startStudioServer} from '../../src/studio-server.mjs';
 import {launchLocalBrowser} from '../../src/webplate.mjs';
 import {identity} from './runtime-identity.mjs';
+import {seek} from './review-seek.mjs';
 
 const [dir,condition,videos,count] = process.argv.slice(2);
 const root = join(dir,'Workshop'), video = 'video-1';
@@ -50,42 +51,6 @@ async function save(page,token,base) {
   assert.equal(result.saved.outputs.text,op.outputs.text);
   assert.deepEqual(revision(root,video,'script',base+1),result.saved);
   return {ms:result.ms,bytes:result.bytes};
-}
-
-// Run in Review Desk. Wait for both the completed seek and the next
-// presented frame. Hash outside the timer, on the native proxy grid.
-async function seek(frame) {
-  const player = document.querySelector('video');
-  if (!player.paused || !player.currentSrc.includes('v1-stream') ||
-      player.videoWidth!==960 || player.videoHeight!==540) throw Error('Expected a paused proxy');
-  let presented;
-  const done = new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>reject(Error('Proxy seek timed out')),10000);
-    let sought=false;
-    function finish() {
-      if (!sought || !presented) return;
-      clearTimeout(timer);
-      resolve(performance.now());
-    }
-    player.addEventListener('seeked',()=>{sought=true;finish();},{once:true});
-    player.requestVideoFrameCallback((_,metadata)=>{presented=metadata;finish();});
-  });
-  const start = performance.now();
-  player.currentTime = frame/30+.0001;
-  const ms = (await done)-start;
-  if (!player.paused || Math.round(presented.mediaTime*30)!==frame) throw Error('Wrong presentation time');
-  const canvas = document.createElement('canvas');
-  canvas.width = 960;
-  canvas.height = 540;
-  const ctx = canvas.getContext('2d',{willReadFrequently:true});
-  ctx.drawImage(player,0,0);
-  const pixels = ctx.getImageData(0,0,960,540).data;
-  let ordinal=0;
-  for (let i=0;i<8;i++) ordinal=2*ordinal+Number(pixels[(60*960+60+120*i)*4]>127);
-  if (ordinal!==frame) throw Error('Wrong decoded frame');
-  const hash = await crypto.subtle.digest('SHA-256',pixels);
-  const picture = Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
-  return {ms,bytes:pixels.byteLength,picture,ordinal};
 }
 
 async function run(page,token) {

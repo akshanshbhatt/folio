@@ -4,6 +4,7 @@ import {mkdirSync,mkdtempSync,readdirSync,realpathSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
+import {seek} from './fixtures/review-seek.mjs';
 import {launchLocalBrowser} from '../src/webplate.mjs';
 import {interactiveSmoke, checkCondition} from './fixtures/runtime-interactive.mjs';
 
@@ -29,7 +30,9 @@ test('10-H · preserve a paused proxy picture and Script saves under one active 
       const env = {PATH:process.env.PATH,HOME:dir,TMPDIR:dir,...settings};
       assert.equal(options.measure,'tree');
       const result = spawnSync(this.executable,[...flags,...args],{env,cwd:dir,encoding:'utf8',timeout:60000});
-      assert.equal(result.status,0);
+      // Worker stacks can contain paths, request data or browser errors.
+      const reason = result.stderr?.match(/Error: (Expected a paused proxy|Missing frame callbacks|Proxy seek timed out|Proxy no longer settled|Wrong decoded frame)\b/)?.[1];
+      assert.equal(result.status,0,args[2]+' trial: '+(reason ?? 'interactive worker failed'));
       const observed = {...result,peakBytes:records.length+1};
       records.push(observed);
       return observed;
@@ -66,5 +69,68 @@ test('10-H · preserve a paused proxy picture and Script saves under one active 
     const data = JSON.parse(record.stdout);
     corrupt(data);
     assert.throws(()=>checkCondition({...record,stdout:JSON.stringify(data)},runner,'render',3));
+  }
+});
+
+function proxy(ordinal=47) {
+  let callback, sought, deadline, arms=0;
+  const data = new Uint8Array(960*540*4);
+  for(let i=0;i<8;i++) if(ordinal & (128>>i)) data[(60*960+60+120*i)*4]=255;
+  const player = {
+    paused:true,currentSrc:'v1-stream',videoWidth:960,videoHeight:540,
+    addEventListener(name,fn) { if(name==='seeked') sought=fn; },
+    removeEventListener(name,fn) { if(name==='seeked' && sought===fn) sought=null; },
+    requestVideoFrameCallback(fn) { callback=fn; return 0; },
+    cancelVideoFrameCallback(id) { assert.equal(id,0); callback=null; },
+  };
+  const document = {
+    querySelector:()=>player,
+    createElement:()=>({getContext:()=>({drawImage(){},getImageData:()=>({data})})}),
+  };
+  return {
+    sample:()=>seek(47,{document,
+      setTimeout(fn,ms) { assert.equal(++arms,1); assert.equal(ms,10000); deadline=fn; return 1; },
+      clearTimeout() { deadline=null; },
+    }),
+    present(frame) {
+      const fn = callback;
+      callback=null;
+      fn?.(0,{mediaTime:frame/30});
+    },
+    seeked:()=>sought(),
+    expire:()=>deadline(),
+    clean:()=>assert.ok(!callback && !sought && !deadline),
+  };
+}
+
+test('07-F · an old presentation cannot consume the target callback in either event order', async ()=>{
+  for (const first of ['seeked','present']) {
+    const p = proxy(), sample = p.sample();
+    p.present(0);
+    if (first==='seeked') p.seeked();
+    p.present(47);
+    if (first==='present') p.seeked();
+    assert.equal((await sample).ordinal,47);
+    p.clean();
+  }
+});
+
+test('07-F · matching time with a different decoded picture fails parity', async ()=>{
+  const p = proxy(46), sample = p.sample();
+  p.seeked();
+  p.present(47);
+  await assert.rejects(sample,/Wrong decoded frame/);
+  p.clean();
+});
+
+test('07-F · missing seek completion or matching presentation expires and releases both waits', async ()=>{
+  for (const event of ['seeked','present']) {
+    const p = proxy(), sample = p.sample();
+    p.present(0);
+    p.present(46);
+    p[event](47);
+    p.expire();
+    await assert.rejects(sample,/Proxy seek timed out/);
+    p.clean();
   }
 });

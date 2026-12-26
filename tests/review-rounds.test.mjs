@@ -147,3 +147,29 @@ test('remapping follows each endpoint through trims and refreshes both the brief
   const edit = await store.upsertComment('film', {...comment, t: 1.75});
   assert.equal(edit.comment.remapped_times.v2.t, 1);
 });
+
+test('07-F · a rounded 59.94 fps note, cue and exported picture stay on the incoming frame',async t=>{
+  const root = mkdtempSync(join(tmpdir(),'folio-fractional-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const video = join(root,'cut.mp4');
+  // Only the incoming frame is white. The saved clock rounds down a half tick.
+  const frame = 3867, fps = 60000/1001, boundary = 64.5144;
+  assert.equal(Number((frame/fps).toFixed(4)),boundary);
+  ff(['-f','lavfi','-i','color=black:s=160x90:r=60000/1001:d=65',
+    '-vf',"drawbox=w=iw:h=ih:c=white:t=fill:enable='eq(n,3867)'",
+    '-c:v','libx264','-threads','1','-preset','ultrafast','-g','300',video]);
+  const store = new ReviewStore(join(root,'store'));
+  store.registerVersion({project:'film',version:'v1',root,video,manifest:{
+    scenes:[{scene_id:'out',t0:0,t1:boundary},{scene_id:'in',t0:boundary,t1:65}],
+    transcript:[{cue_id:'on',text:'Flash',t0:boundary,t1:64.53}],
+  }});
+  const {comment} = await store.upsertComment('film',{t:frame/fps,text:'Hold this flash.'});
+  assert.equal(comment.frame,frame);
+  assert.equal(comment.t,boundary);
+  assert.equal(comment.primary_scene_id,'in');
+  assert.deepEqual(comment.audio_cues.map(c=>c.cue_id),['on']);
+  const {createCanvas,loadImage} = await import('@napi-rs/canvas');
+  const ctx = createCanvas(160,90).getContext('2d');
+  ctx.drawImage(await loadImage(join(root,'review/rounds/round-001',comment.raw_frame_rel)),0,0);
+  assert.ok(ctx.getImageData(80,45,1,1).data[0]>240);
+});

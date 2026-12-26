@@ -1,4 +1,5 @@
 /* Folio Interactive Review Desk */
+import {browserTime, frameAtTime, lastFrame} from './frames.js';
 import {containsPoint, paintMark, translateMark} from './marks.js';
 
 const mediaUrl = (id, file, scope) => '/review-media/' + encodeURIComponent(id) + '?path=' +
@@ -103,22 +104,17 @@ function mountDesk() {
     scope: 'frame', audioKind: 'narration', shapes: [], t: null, end: null, edit: null,
   });
   let draft = blankDraft();
-  const currentFps = () => state.data?.manifest.render.fps || 30;
-  const currentDuration = () => state.data?.manifest.render.duration_sec || 0;
-  const lastFrame = () => Math.max(0, (state.data?.manifest.render.frame_count || Math.round(currentDuration() * currentFps())) - 1);
-  const frameAt = t => Math.min(lastFrame(), Math.floor((Math.max(0, t) + 0.00005) * currentFps()));
+  const emptyRender = {fps:30, duration_sec:0};
+  const render = () => state.data?.manifest.render ?? emptyRender;
+  const currentFps = () => render().fps;
+  const currentDuration = () => render().duration_sec;
+  const frameAt = t => frameAtTime(render(), t);
   const frameTime = t => frameAt(t) / currentFps();
-  // A stored 0.0333 s is just before frame 1 at 30 fps. When the timestamp
-  // denotes a frame boundary, seek just inside it so the decoder agrees.
-  function browserTime(t) {
-    const start = frameTime(t);
-    return start > 0 && Math.abs(start - t) <= 0.00005 ? start + 0.0001 : t;
-  }
   let projectScope, wrongProject = false;
   const media = (id, file) => mediaUrl(id, file, projectScope);
   const player = cutPlayback(video, {
     url: media,
-    browserTime,
+    browserTime: t => browserTime(render(), t),
     quality(stream, selected) {
       el.quality.classList.toggle('hidden', !stream);
       if (stream) {
@@ -1430,7 +1426,7 @@ function mountDesk() {
   });
 
   function stepFrame(delta) {
-    const next = Math.max(0, Math.min(lastFrame(), frameAt(now()) + delta));
+    const next = Math.max(0, Math.min(lastFrame(render()), frameAt(now()) + delta));
     seekTo(next / currentFps());
   }
   video.onclick = el.playBtn.onclick = () => video.paused ? play() : pause();

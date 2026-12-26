@@ -4,6 +4,7 @@ import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ROOT, ff, run, write} from '../src/common.mjs';
+import {extractWaveform} from '../src/review-engine.mjs';
 import {startReviewServer} from '../src/review-server.mjs';
 import {launchLocalBrowser} from '../src/webplate.mjs';
 
@@ -495,4 +496,78 @@ test('a click on the picture starts a deferred video and changing quality keeps 
   assert.equal(round.version, 'v1');
   assert.equal(round.comments[0].frame, 45);
   assert.deepEqual(errors, []);
+});
+
+test('07-F · a rounded frame note seeks the same picture on the original and stream', async t => {
+  const desk = await reviewDesk(t);
+  if (!desk) return;
+  const {root, cli, page, url, store, input, save, errors} = desk;
+  // Encode the whole ordinal in eight stripes. A matching timestamp or
+  // repeating color alone could hide a picture from a different frame.
+  const bits = Array.from({length:8}, (_, i) =>
+    `drawbox=x=${i*40}:y=0:w=40:h=180:c=white:t=fill:enable='bitand(n,${128>>i})'`);
+  ff(['-f','lavfi','-i','color=black:s=320x180:r=60000/1001:d=2',
+    '-f','lavfi','-i','sine=frequency=1000:sample_rate=48000:duration=0.008,adelay=1856,apad=whole_dur=2.002',
+    '-vf',bits.join(','),'-c:v','libx264','-threads','2','-g','120','-sc_threshold','0',
+    '-pix_fmt','yuv420p','-c:a','aac',join(root,'ordinal.mp4')]);
+  write(join(root,'ordinal.json'), {
+    scenes:[{scene_id:'wheel',label:'Wheel',t0:0,t1:2}],
+    transcript:[{cue_id:'turn',text:'Turn the wheel.',t0:1.8518,t1:1.8685}],
+  });
+  cli('register','--root',root,'--version','v1','--video','ordinal.mp4','--manifest','ordinal.json');
+  const stream = cli('stream','--version','v1');
+  // The short audio pulse sits inside the same one-frame transcript cue.
+  for (const file of ['ordinal.mp4',stream.video_rel]) {
+    const {peaks} = extractWaveform(join(root,file),120);
+    assert.equal(peaks.indexOf(1),111);
+  }
+
+  async function picture(frame, stream = false) {
+    await page.waitForFunction(({frame,stream}) => {
+      const video = document.querySelector('video');
+      return video.paused && !video.seeking && video.readyState >= 2 &&
+        video.currentSrc.endsWith('stream.mp4') === stream &&
+        document.querySelector('#frameChip').textContent === 'f' + frame;
+    }, {frame,stream});
+    const ordinal = await page.locator('video').evaluate(video => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 180;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video,0,0);
+      const pixels = ctx.getImageData(0,90,320,1).data;
+      let number = 0;
+      for (let x = 20; x < 320; x += 40) number = number * 2 + Number(pixels[x*4] > 127);
+      return number;
+    });
+    assert.equal(ordinal,frame,stream ? 'decoded stream frame' : 'decoded original frame');
+    assert.equal(await page.locator('#transcriptList .now').count(),Number(frame === 111));
+  }
+
+  await page.goto(url);
+  await picture(0);
+  await page.locator('#toggleTranscriptBtn').click();
+  await page.getByText('Turn the wheel.').click();
+  await picture(111);
+  await page.keyboard.press('ArrowLeft');
+  await picture(110);
+  await page.keyboard.press('ArrowRight');
+  await picture(111);
+  await page.keyboard.press('Shift+P');
+  await input.fill('Watch this turn.');
+  const quality = page.getByRole('combobox',{name:'Playback quality'});
+  await quality.selectOption('stream');
+  await picture(111,true);
+  assert.equal(await input.inputValue(),'Watch this turn.');
+  await save('Watch this turn.');
+  const [round] = store.getState('demo').rounds;
+  assert.deepEqual([round.version,round.comments[0].frame,round.comments[0].t],['v1',111,1.8518]);
+  assert.equal(round.comments[0].shapes[0].type,'pin');
+  await page.locator('#nextFrameBtn').click();
+  await picture(112,true);
+  await page.getByText('Watch this turn.',{exact:true}).click();
+  await picture(111,true);
+  await quality.selectOption('original');
+  await picture(111);
+  assert.deepEqual(errors,[]);
 });

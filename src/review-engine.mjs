@@ -7,6 +7,7 @@
  * motion filmstrips via @napi-rs/canvas, remaps timestamps across scene duration edits,
  * and exports portable agent-agnostic Markdown + JSON review packages.
  */
+import {frameAtTime, framePosition} from './review-ui/frames.js';
 import {watchOutputFiles} from './export-files.mjs';
 import {stamp} from './project-file.mjs';
 import {rendererChoices} from './scene-renderers.mjs';
@@ -151,12 +152,6 @@ export function extractWaveform(videoPath, bars = 800, info = probeVideo(videoPa
   return waveformPeaks(output,bars,info);
 }
 
-function frameAtTime(info, t) {
-  const count = info.frame_count || Math.round(info.duration_sec * info.fps);
-  // Persisted timestamps have four decimals. Allow half a tick of rounding.
-  return Math.max(0, Math.min(count - 1, Math.floor((Number(t) + 0.00005) * info.fps)));
-}
-
 function frameArgs(videoPath, frame, fps, tileWidth = null) {
   // Normal seeking drops frames before -ss, including a frame still visible
   // at that time. Retain preroll and sample at the seek point. The tiny
@@ -277,7 +272,7 @@ export async function renderMotionStrip(videoPath, tStart, tEnd, outJpg, count =
   const first = frameAtTime(info, tStart);
   // The out point is exclusive. A strip ending at a cut must not include
   // the next shot. Repeat frames on selections shorter than five frames.
-  const end = Math.ceil((tEnd - 0.00005) * info.fps) - 1;
+  const end = Math.ceil(framePosition(tEnd, info.fps)) - 1;
   const last = Math.max(first, Math.min(frameAtTime(info, tEnd), end));
   const tileW = 420;
   const imgs = [];
