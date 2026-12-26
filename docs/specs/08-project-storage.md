@@ -1,6 +1,6 @@
 # 08 · One local backend for project data
 
-**Accepted · local operations over project files.** Keep the editable files authoritative. Share validation and recovery in the host process. Start with guarded text edits to an existing Script. No new daemon, database, migration or remote write access. An index and compound publication each require a separate decision.
+**Accepted · local operations over project files.** Keep the editable files authoritative. Share validation and recovery in the host process. Start with guarded text edits to an existing Script. No new daemon, database, migration or remote write access. The [identity pilot](#publish-a-private-identity-revision) extends publication to a private selection and its files. An index remains deferred.
 
 [Implementation #35](https://github.com/akshanshbhatt/folio/pull/35) covers 08-A through 08-E for the local Script pilot. Follow the [Workshop recovery example](../studio-operations.md#recover-a-save-after-a-later-edit) to recover an interrupted save after a later edit.
 
@@ -71,7 +71,7 @@ The operator selects a trusted local folder and reviews the exact plan separatel
 3. Preview and apply use the same validation. Only apply may write. For a draft, acquire the existing Studio lock with a cancellable three-second wait, then check current permission, prior receipt, target base, project and video constraints, upstream pins and output schema. Preserve the configuration. Refuse to read, preview or append against a current Script whose outputs cannot be carried through a text edit without loss. Never hold this lock across an agent turn, remote call or render.
 4. Serialize a complete new revision in the same directory. An exclusive link to the final name is the **logical commit point**. Never replace an existing revision. Do not silently fall back to copying over an existing file on storage that lacks this primitive. Create the temporary file exclusively, close it before linking and verify ownership before cleanup. Leave a replacement untouched. Never undo the link on refresh or cleanup failure. A lost reply or version 1 writer error (`UNKNOWN_RESULT`) requires reconciliation with the original approved plan, even if the link may have failed. Never infer success or failure from temporary files.
 5. Embed an optional `operation` object in that revision for guarded agent writes. It includes `operationId`, the trusted non-secret `actorId` and a `requestFingerprint` of the versioned canonical intent and preconditions. Exclude volatile fields, private paths, credentials and the operation ID. Scope lookup to the same actor, project, video and target. Search that target's retained revisions when no trusted lookup exists. Authorize before lookup. Return the original revision for an exact repeat even after a newer edit, once retained history passes validation. Reusing an ID for changed intent is a conflict. This adapts [AWS's retry pattern](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/) to a local append.
-6. Keep settings, comments, approvals and active cuts out of this first write. A future compound change needs its own committed manifest or transaction, published last, and a recovery plan for unreferenced prepared outputs. Do not emulate all-or-nothing behavior by issuing several independent saves.
+6. Keep settings, comments, approvals and active cuts out of this first write. A compound change needs its own committed manifest or transaction, published last, and a recovery plan for unreferenced prepared outputs. Do not emulate all-or-nothing behavior by issuing several independent saves.
 
 ### What makes a retry safe
 
@@ -93,6 +93,18 @@ stateDiagram-v2
 ~~~
 
 **Worked recovery.** Follow the [Workshop guide](../studio-operations.md) on a disposable project. Suppose a writer saves Script v2 from v1 and loses the reply. Retry the exact plan and separate approval from the same account and project. A matching receipt in v2 returns v2 even if the editor has since produced v3. Only intact history with confirmed absence allows fresh validation against v1. An unreadable latest revision, missing history or ambiguous identity requires inspection. A new ID cannot establish whether the first attempt succeeded.
+
+### Publish a private identity revision
+
+For [02-D through F](02-creative-identity.md#acceptance-and-rollout), use one local CLI operation per video and shot. Follow the [save and recovery guide](../studio-identity.md#save-a-reviewed-selection). There is no agent or remote writer.
+
+1. Plan without writing. Bind the reviewed selection digest, video and shot, current revision and previous receipt digest to the local account and project and video directory identities. Keep this approval separate from the portable identity digest.
+2. Check access and take the Studio lock, then the series edit lock beside the resolved manifest. Share a three-second wait budget. Recheck the directories, mapping and permissions under lock. Reject a changed base or review. An exact retry can return the verified original revision after a later edit.
+3. Stage only authorized bytes under the private shot folder in `.folio/identity`. Check the source, copied sizes and hashes. Install verified files by digest without replacing existing ones. Recheck the source selection, owner, history and stored files before publishing.
+4. Link one closed manifest to the next unused `vN.json`. It contains the approved selection, the private approval digest for replay and a digest chain to the previous revision. This single exclusive link publishes all references. The highest contiguous revision is current. Ignore temporary files and unreferenced copies. Check the chain and requested bytes on read. Stop on ambiguity. Keep saved reads independent of live library access.
+5. A relink needs the matching authorized live selection. It can add missing identical bytes only. A partial repair remains unverified until every required file checks out. Preserve damaged files for inspection. Never advance the revision during repair.
+
+For 08-G, kill a disposable writer immediately before and after the manifest link. Check the prior revision, both stale locks and the original approval on restart. Expect one complete new revision after retry in either case. Also interrupt copying and reject a redirected dependency. Retain unreferenced files for owner inspection until the storage maintainer defines a retention policy. This protocol covers process interruption on one host only.
 
 ## When search justifies an index
 
@@ -120,6 +132,6 @@ Only index authorized fields needed for the query. Keep private material out of 
 
 The [history checks](../../tests/studio-storage.test.mjs) cover legacy reads, malformed records, revoked access and restores. A restored draft must match its source’s agent, inputs and outputs. The [publication checks](../../tests/studio-storage-publication.test.mjs) and [interrupted writers](../../tests/studio-storage-interruption.test.mjs) exercise cleanup and process death on either side of the link. Run these alongside [two-process races and lost replies](../../tests/studio-operation-races.test.mjs), [approval and publication faults](../../tests/studio-operations.test.mjs) and [exact pin checks](../../tests/studio-operation-pins.test.mjs). Compare paths and file contents after refusal, verify old readers and check both the recovered receipt and latest draft.
 
-The storage maintainer owns the remaining filesystem and retention risks. Revisit before extending write access beyond one host or promising durability. Keep 08-F deferred until the search gate is met and 08-G deferred until a compound write is required. Repeat the relevant failure checks before adopting either.
+The storage maintainer owns the remaining filesystem and retention risks. Revisit before extending write access beyond one host or promising durability. Keep 08-F deferred until the search gate is met. Repeat 08-G before extending compound publication beyond private identity revisions.
 
 Rollback disables the new writer and preserves revisions and receipts. An old writer cannot safely resume a pending guarded request. Reconcile first. Only the host's derived index may be discarded. Test a restore on a disposable copy including review and workflow pointers before advertising project portability. Leave decisions about shared editing, retention of operation history and power-loss durability with the maintainer.

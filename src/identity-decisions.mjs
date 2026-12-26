@@ -12,6 +12,10 @@ const keys = new Map([
   ...['paper','ink','accent','second','muted','line'].map(name => ['theme.' + name,color]),
 ]);
 
+export function validIdentityValue(key,value) {
+  return keys.get(key)?.(value) === true;
+}
+
 function importTheme(episode,visuals) {
   const theme = visuals?.outputs?.config?.theme;
   const imported = new Map();

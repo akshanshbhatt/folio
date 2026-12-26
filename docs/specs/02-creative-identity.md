@@ -123,24 +123,24 @@ Example series default and shot uses, shown together for comparison. Store the d
 3. Validate registered keys throughout the visible history. `look.id` is a slug. `label.ink` is a six-digit hex color. `label.face` names exactly one selected font use, initially a `ttf` representation of a `.ttf` file. File stamps establish byte identity. They do not prove glyph coverage, licensing or adapter support. `callout.order` is a nonempty ordered subset of right, left and above without duplicates. Other series decisions remain in the series and stay outside the inspection.
 4. Resolve each designer use to one variant, revision and representation. A variant describes a state. A revision changes the design. A representation supplies a format. Verify role permissions and declared controls. Record actual `bytes` and `sha256` for each selected file and dependency. Resolve a default revision once per inspection and display its exact ID. Retain the order of visible uses and dependencies. A hidden use must not renumber visible rows or alter the digest.
 
-### Pin once and reuse in a later slice
+### Pin a reviewed selection
 
 ```mermaid
 sequenceDiagram
   participant E as Editor
   participant H as Host
-  E->>H: Inspect axle
-  H-->>E: Marker v2
-  E->>H: Accept digest
-  H->>H: Recheck files
-  H-->>E: Saved selection
+  E->>H: Plan axle
+  H-->>E: Marker v2, base 0
+  E->>H: Accept plan
+  Note over H: Verify copies<br/>Link v1
+  H-->>E: Receipt
 ```
 
-The editor accepts the selection they saw. A concurrent file change requires another inspection.
+The editor [reviews a plan](../studio-identity.md#save-a-reviewed-selection) for the axle shot. Accept the plan’s `approvalDigest` and base. Revision 1 of the selection pins revision v2 of the marker. A concurrent change to the selected bytes requires another inspection.
 
 Compute `identityDigest` with [Folio's digest helper](../../src/common.mjs) over the versioned selection excluding the digest itself. Sort object keys recursively and preserve array order. Include the selected identifiers, values, provenance scopes, source revisions, locks, controls and file stamps. Exclude filesystem locations, free-form notes, wall clocks and unrelated library records. A file stamp describes bytes. The preview digest describes the reviewed choices. Neither is a render cache key or an access token.
 
-Before saving, define the [compound publication protocol](08-project-storage.md#acceptance-and-failure-review) and recovery tests for 08-G. Acquire the Studio lock before the series lock with bounded waiting. Check owner authority, expected base and preview digest again. Prepare permitted files using `snapshotSeriesFiles`, recheck source and copy stamps, then publish a complete selection with the local revision through one commit point. A failed copy leaves the prior selection usable. Reconcile an uncertain reply before retrying. Keep slow rendering and provider calls outside the lock.
+Follow the [compound publication protocol](08-project-storage.md#publish-a-private-identity-revision) and recovery tests for 08-G. Acquire the Studio lock before the series lock with bounded waiting. Check owner authority, expected base and preview digest again. Prepare permitted files using `snapshotSeriesFiles`, recheck source and copy stamps, then publish a complete selection with the local revision through one commit point. A failed copy leaves the prior selection usable. Reconcile an uncertain reply before retrying. Keep slow rendering and provider calls outside the lock.
 
 Specification 05 should feed the accepted selection to assignments and renders. Record the actual effective picture inputs and their separate digest. A current library preview may differ from both. Opening an accepted cut uses its saved selection. No live library change invalidates an old cut by itself.
 

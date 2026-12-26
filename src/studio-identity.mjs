@@ -33,7 +33,7 @@ function resolveFile(root, path) {
   return file;
 }
 
-function binding(root,video) {
+export function identityBinding(root,video) {
   const library = join(root,'library');
   const dir = lstatSync(library,{throwIfNoEntry:false});
   if (!dir) return null;
@@ -57,18 +57,20 @@ function binding(root,video) {
   return {series:data.series,episode:data.episodes[video],manifest:resolveFile(library,data.file)};
 }
 
+export const validControl = key => typeof key === 'string' && /^[a-zA-Z][a-zA-Z0-9._-]*$/.test(key);
 const stamp = ({bytes,sha256}) => ({bytes,sha256});
 function projectAsset({asset,variant,revision,representation,controls,requires,dependencies,...source}) {
   // Controls travel as identifiers. Reject paths and free-form instructions.
-  if (![...controls,...requires].every(key => /^[a-zA-Z][a-zA-Z0-9._-]*$/.test(key))) {
+  if (![...controls,...requires].every(validControl)) {
     throw new IdentityError('Use simple control names such as handle.turn in selected assets.');
   }
   return {asset,variant,revision,representation,controls,requires,...stamp(source),dependencies:dependencies.map(stamp)};
 }
 
-function preview(root,video,shot) {
+// Host only. Never return the raw files or binding through a public response.
+export function identitySource(root,video,shot) {
   readVideo(root,video,{checkPins:true});
-  const link = checked(bindingError, () => binding(root,video));
+  const link = checked(bindingError, () => identityBinding(root,video));
   if (!link) return null;
   const project = checked('Check the series manifest and registered episode files.',
     () => openSeries(link.manifest,{read,resolveFile}));
@@ -94,21 +96,25 @@ function preview(root,video,shot) {
   }
   const result = {version:1,video,series:series.id,episode:episode.id,scene:scene.id,shot,
     role:'designer',decisions,assets:assets.map(projectAsset)};
-  return {...result,identityDigest:digest(canonical(result))};
+  return {selection:{...result,identityDigest:digest(canonical(result))},assets,manifest:project.manifest};
 }
 
-export function resolveIdentity(folder, request) {
+export function validateIdentityTarget(request) {
   if (!record(request) || !studioId(request.video) || !studioId(request.shot) ||
       Object.keys(request).some(key => key !== 'video' && key !== 'shot')) {
     throw new IdentityError('Choose one Studio video and one scene/ID target.');
   }
+}
+
+export function resolveIdentity(folder, request) {
+  validateIdentityTarget(request);
   const {video,shot} = request;
   return checked('Check the Studio project and selected video.', () => {
     const {root} = openStudio(folder,{checkPins:true});
     const owner = () => studioBinding(root,videoFolder(root,video));
     const opened = owner();
-    const result = preview(root,video,shot);
-    const checked = preview(root,video,shot);
+    const result = identitySource(root,video,shot)?.selection ?? null;
+    const checked = identitySource(root,video,shot)?.selection ?? null;
     const current = owner();
     if (opened.projectId !== current.projectId || opened.videoId !== current.videoId ||
         result?.identityDigest !== checked?.identityDigest) {
