@@ -621,6 +621,28 @@ For recorded speech, supply `EPISODE/SHOT.wav` and `EPISODE/SHOT.json` under the
 - A failed production stage blocks both profiles. Stale inputs warn on review and block mastering. Check and save affected stages in dependency order. Other non-ready production stages generate warnings. All saved scenes count toward freshness, even when omitted from the chosen order.
 - Use a new cut version for each registration. Studio checks that the video title, format, dimensions, production revisions and active cut still match before registration. The JSON result gives the bundle and movie paths, size, timing, caption count, input versions and warnings. In `context`, check `review.build.stale` for the active Studio render. Changes to external source files alone do not update this indicator.
 
+### Seek in a 4K master
+
+For a widescreen video set to **4K**, render a new **Master** in Assembly. Open that cut in Review Desk, choose **Original** if a quality selector appears and jump near the end of a long scene. Step backward and forward with the arrow keys. Check the frame number, picture and caption before saving a note.
+
+To try it with the recorded wheel example, choose a new demo directory. The settings revision starts at 1. Open **Final review → Open Review Desk** on v2. The desk uses the original by default on the host.
+
+```sh
+D=.folio/wheel-4k
+node src/cli.mjs studio demo "$D" --format hd
+node src/cli.mjs studio edit-video "$D" rolling-wheel --base 1 --format uhd
+node src/cli.mjs studio render "$D" rolling-wheel --version v2 --profile master
+node src/cli.mjs studio serve "$D" --open
+```
+
+Pause at **0:12.50**. Expect frame **750**, the wheel touching the floor above **0 cm** and the caption about rolling without slipping. Step back to 749 and forward to 750. The picture and caption should agree with the first stop.
+
+New 3840 × 2160 and 2160 × 3840 masters have a keyframe at least every 30 frames. At 60 fps, the player can start decoding within half a second of the target. For example, to display frame 179 in a shot that starts at frame zero, the player can start at frame 150 or later. This limits the number of pictures to decode. Actual seek time depends on the computer, browser and media.
+
+On one Apple M6 Mac, two ten-minute 4K60 encodings of the [test chart](playback-performance.md#how-the-fixtures-work) used the same H.264 quality setting and 100 jump targets. With keyframes 240 frames apart, paused seek p95 was 320.9 ms. With 30 frames between keyframes, it was 52.8 ms. Both reached all 100 requested pictures. The second file was 9.8% larger.
+
+More keyframes can increase the file size, especially during long holds. Allow space for the new render and its cache. A change to encoder code can also make earlier cached shots ineligible for reuse. If a render fails, keep the previous cut, check free space and inspect the job before retrying. Existing files and imported cuts keep their original encoding. For slower connections or older cuts, [prepare a streaming copy](interactive-review.md#play-a-cut-over-a-slower-connection).
+
 ## Delivery checks
 
 **Release** and `studio deliver` require the active version to be a current master rendered by Studio. Both verify the bundle, movie and output hashes and check for changes before finishing. The browser uses a [sibling folder](#start-and-monitor). The CLI accepts `--dir` pointing to any **new directory outside the project**. A new production revision or video title or format change requires another master. You can update dates, review, thumbnail and release records separately.
