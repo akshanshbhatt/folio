@@ -8,7 +8,7 @@ import {exists, json, safeId, write} from './common.mjs';
 import {watchOutputFiles} from './export-files.mjs';
 import {withLock} from './integrity.mjs';
 import {localPath, realFile} from './project-file.mjs';
-import {ReviewStore} from './review-engine.mjs';
+import {studioReviewStore} from './studio.mjs';
 import {registerStudioCut, watchStudioFolders} from './studio-cuts.mjs';
 
 const need = (ok, message) => { if (!ok) throw Error(message); };
@@ -205,7 +205,7 @@ export async function runReviewWorker({
   root = realpathSync(root);
   const dir = join(root, 'videos', video.id);
   need(realpathSync(dir) === dir, 'The video folder cannot be a symbolic link.');
-  const store = new ReviewStore(join(root, '.folio', 'review'));
+  const store = studioReviewStore(join(root, '.folio', 'review'), video.id, dir);
   const lock = join(store.storeDir, `worker-${video.id}.lock`);
   // Losing the video or round still permits release of our original claim.
   // A different store or lock must not receive even a failure status.

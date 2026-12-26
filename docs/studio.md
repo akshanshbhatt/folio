@@ -674,6 +674,8 @@ Studio context, worker polls and the [inbox and watch commands](interactive-revi
 
 An empty inbox alone cannot confirm that a video is registered. If the expected cut or round is missing, check the folder and video ID with `node src/cli.mjs review list --store "$STORE"`. A missing or unreadable project can be absent from the list. A damaged queue can look empty. Check the saved round in **Final review** before submitting again.
 
+If Studio reports that a review belongs to another folder, stop the worker and check the Studio root and video ID. A moved project can still have a registry pointing to its old location. Open the original project or restore the matching registry and video folders together. Confirm the active cut and round before restarting the worker.
+
 ### Run a trusted editor
 
 Standalone `review watch` reports a submission and exits. **Listener active** can mean either a watcher or a worker.

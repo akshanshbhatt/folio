@@ -73,6 +73,9 @@ export async function reviewCli(argv) {
   });
 
   if (o.help) { console.log(HELP); return; }
+  if ((sub === 'watch' || sub === 'inbox') && o.project !== undefined && !o.project.trim()) {
+    throw Error('Supply a non-empty --project ID or omit --project to check all projects.');
+  }
   const store = new ReviewStore(o.store || null);
 
   if (sub === 'serve') {

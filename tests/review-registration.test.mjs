@@ -112,6 +112,15 @@ test('custom registration roots relative manifests and rejects invalid or confli
   assert.equal(store.getState('sample').version, 'v2');
 });
 
+test('an empty --project never advertises a global watcher or polls the wrong inbox', t => {
+  const {review, store} = workspace(t);
+  assert.throws(() => review('watch', '--project', '', '--timeout', '0.02'), /non-empty --project/);
+  assert.throws(() => review('inbox', '--project', '  '), /non-empty --project/);
+  assert.equal(existsSync(store.watchersDir), false);
+  assert.deepEqual(review('inbox'), {pending:[]});
+  assert.equal(review('watch', '--timeout', '0.02').event, 'timeout');
+});
+
 test('watch reports live project-specific presence, wakes on submission and clears presence on exit', async t => {
   const {dir, store, args, review} = workspace(t);
   const root = join(dir, 'episode');

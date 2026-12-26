@@ -894,12 +894,16 @@ export class ReviewStore {
     const items = [];
     for (const pid of ids) {
       const entry = projects[pid];
+      if (typeof entry?.project_root !== 'string' || !entry.project_root ||
+        (entry.project_id !== undefined && entry.project_id !== pid)) continue;
       if (this.allowProject && !this.allowProject(pid,entry.project_root)) continue;
       const projPath = join(entry.project_root, 'review', 'project.json');
       if (!exists(projPath)) continue;
       try {
         const proj = json(projPath);
+        if (proj.project_id !== undefined && proj.project_id !== pid) continue;
         const inbox = this._readInbox(join(entry.project_root, 'review'));
+        if (inbox.project_id !== undefined && inbox.project_id !== pid) continue;
         const rounds = Array.isArray(inbox.pending_rounds) ? inbox.pending_rounds : [];
         items.push({
           project_id: pid,

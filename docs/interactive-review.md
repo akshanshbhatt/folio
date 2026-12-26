@@ -110,6 +110,8 @@ node src/cli.mjs review watch \
 
 The watcher reports the next submitted round as JSON and exits. For a one-time check, run `node src/cli.mjs review inbox --project my-film`. Both commands read the shared registry and skip other projects’ review folders. Omit `--project` to include every project. For a Studio video, [use its Studio registry](studio.md#check-one-video-for-review-work).
 
+If a shell variable supplies the ID, check that it has a value. For example, `review watch --project ""` stops before advertising a listener. Supply the registered ID and try again.
+
 **Agent listening** in the standalone desk or **Listener active** in Studio can indicate a watcher. In Studio, [Stage agents](agent-handoff.md) can route new submissions to Codex or Antigravity. The [optional Studio worker](studio.md#review-worker-contract) can instead run a trusted custom editor.
 
 For example, an editor can start the round, rebuild the cut, then register the result and reply to each note.

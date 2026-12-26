@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {existsSync, mkdtempSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {ff, json, write} from '../src/common.mjs';
 import {ReviewStore} from '../src/review-engine.mjs';
 import {changeStudio, initStudio, openStudio, studioContext} from '../src/studio.mjs';
+import {runReviewWorker} from '../src/studio-worker.mjs';
 
 function workspace(t) {
   const dir = mkdtempSync(join(tmpdir(), 'folio-scope-'));
@@ -56,7 +57,35 @@ test('07-A · a Script read skips other cuts, including before the first registr
   const registry = json(store.registryPath);
   registry.projects.wheel.project_root = folder('gears');
   write(store.registryPath, registry);
+  reads.length = 0;
   assert.throws(context, /belongs to another folder/);
+  assert.deepEqual(reads, []);
+});
+
+test('07-A · a worker rejects a different video folder before polling or claiming a round', async t => {
+  const {root, store, folder} = workspace(t);
+  const video = await changeStudio(root, {action:'add', data:{id:'wheel', title:'Wheel'}});
+  write(store.registryPath, {projects:{wheel:{project_root:folder('gears')}}});
+  write(join(folder('gears'), 'review/project.json'), {project_id:'gears'});
+  const reads = observeInboxes(t);
+  await assert.rejects(runReviewWorker({
+    root, video, command:[process.execPath], getContext:() => assert.fail('unexpected handoff'),
+    signal:AbortSignal.timeout(500), intervalMs:10,
+  }), /belongs to another folder/);
+  assert.deepEqual(reads, []);
+  assert.equal(store.watcherStatus().active, false);
+  assert.equal(existsSync(join(store.storeDir, 'worker-wheel.lock')), false);
+});
+
+test('07-A · a linked review folder cannot redirect Studio to another inbox', async t => {
+  const {root, store, folder, review} = workspace(t);
+  await changeStudio(root, {action:'add', data:{id:'wheel', title:'Wheel'}});
+  write(store.registryPath, {projects:{wheel:{project_root:folder('wheel')}}});
+  write(join(review('gears'), 'project.json'), {project_id:'gears'});
+  symlinkSync(review('gears'), review('wheel'), 'dir');
+  const reads = observeInboxes(t);
+  assert.throws(() => studioContext(root, 'wheel'), /local folder/);
+  assert.deepEqual(reads, []);
 });
 
 function projects(t) {
@@ -123,6 +152,21 @@ test('07-A · global results keep ordering, counts and summary fields, skipping 
 test('07-A · a malformed queue cannot break polling for a healthy neighbor', t => {
   const {store, review} = projects(t);
   write(join(review('wheel'), 'inbox.json'), {pending_rounds:{}});
+  assert.deepEqual(store.pendingReviews('wheel'), []);
+  assert.deepEqual(store.pendingReviews().map(r => r.project_id), ['gears']);
+});
+
+test('07-A · damaged registrations and mismatched review files cannot redirect a poll', t => {
+  const {store, review, reads} = projects(t);
+  const registry = json(store.registryPath);
+  registry.projects.missing = null;
+  registry.projects.invalid = {project_root:42};
+  write(store.registryPath, registry);
+  write(join(review('wheel'), 'project.json'), {project_id:'gears'});
+  assert.deepEqual(store.pendingReviews().map(r => r.project_id), ['gears']);
+  assert.deepEqual(reads, [review('gears')]);
+  write(join(review('wheel'), 'project.json'), {project_id:'wheel'});
+  write(join(review('wheel'), 'inbox.json'), {project_id:'gears', pending_rounds:[{status:'submitted'}]});
   assert.deepEqual(store.pendingReviews('wheel'), []);
   assert.deepEqual(store.pendingReviews().map(r => r.project_id), ['gears']);
 });

@@ -503,6 +503,18 @@ function localBundle(dir, manifest) {
   } catch { return false; }
 }
 
+// Check each registry lookup, including a worker's later claim, before
+// opening review records or taking the lock in the registered directory.
+export function studioReviewStore(storeDir, videoId, dir) {
+  return new ReviewStore(storeDir, (id, root) => {
+    need(id === videoId && root === dir, 'Review project belongs to another folder.');
+    const review = local(dir, 'review', true, true);
+    local(review, 'project.json', false, true);
+    local(review, 'inbox.json', false, true);
+    return true;
+  });
+}
+
 export function studioContext(folder, videoId, target, agent) {
   const {root, project, storeDir} = openStudio(folder);
   const video = readVideo(root, videoId);
@@ -510,11 +522,11 @@ export function studioContext(folder, videoId, target, agent) {
   const items = studioItems(dir);
   if (target) targetFolder(dir, target);
   const previous = items[target]?.current;
-  const store = lstatSync(storeDir, {throwIfNoEntry:false}) ? new ReviewStore(storeDir) : null;
+  const store = lstatSync(storeDir, {throwIfNoEntry:false}) ? studioReviewStore(storeDir, video.id, dir) : null;
   let review = null, sceneRenderers = {};
   if (store?.listProjects(video.id).length) {
     const state = store.getState(video.id);
-    need(state.project_root_abs === dir, 'Review project belongs to another folder.');
+    need(state.project.project_id === video.id, 'Review project belongs to another video.');
     review = {active: state.project.active_version, versions: state.project.versions, bundled:localBundle(dir,state.manifest),
       watcher: state.watcher, rounds: state.rounds.map(r => ({
         id:r.round_id, version:r.version, status:r.status, path:'review/rounds/' + r.round_id + '/REVIEW.md',
