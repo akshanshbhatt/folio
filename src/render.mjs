@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {lstatSync,mkdirSync,readFileSync,realpathSync,writeFileSync,rmSync,cpSync,mkdtempSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {ROOT,digest,treeHash,json,exists,write,run,ff,probe,inside} from './common.mjs';
+import {ROOT,digest,treeHash,json,exists,write,run,ff,probe,inside,mediaLimits} from './common.mjs';
 import {validate} from './model.mjs';
 import {voiceSession,wav,pcm,phrases} from './speech.mjs';
 import {captions,subtitleText} from './subtitles.mjs';
@@ -52,7 +52,8 @@ function moduleHash(file,inputs,sources) {
   return scan(file);
 }
 function measure(file) {
-  const r=spawnSync('ffmpeg',['-nostdin','-hide_banner','-nostats','-i',file,'-vn','-af','loudnorm=I=-17:TP=-2:LRA=8:print_format=json','-f','null','-'],{encoding:'utf8',maxBuffer:2e6});
+  const r=spawnSync('ffmpeg',['-nostdin','-hide_banner','-nostats','-i',file,'-vn','-af','loudnorm=I=-17:TP=-2:LRA=8:print_format=json','-f','null','-'],{encoding:'utf8',maxBuffer:2e6,...mediaLimits});
+  if(r.error)throw Error(r.error.code==='ETIMEDOUT'?'Audio measurement timed out.':'Audio measurement failed.');
   if(r.status!==0) throw Error('Audio measurement failed: '+r.stderr.slice(-450));
   const match=r.stderr.match(/\{\s*"input_i"\s*:[^}]+\}/);
   if(!match) throw Error('Missing loudness measurement');
@@ -218,7 +219,7 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
         async options=>{
           if(renderer){
             onProgress?.({phase:'drawing',message:'Rendering '+shot.id+' with '+renderer.name});
-            options.plate=renderPlate(renderer,options,tmp,plateSize(options));
+            options.plate=await renderPlate(renderer,options,tmp,plateSize(options));
           }
           try { await encodeShot(options); checkInputs(); }
           finally { if(options.plate&&ownsScratch())rmSync(options.plate,{force:true}); }
