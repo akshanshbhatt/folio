@@ -1,5 +1,5 @@
-// Run with Node from a trusted checkout. Only the selected engine runs the
-// probes. Never relay child logs, filesystem paths or partial results.
+// Run with Node from a trusted checkout. The agent comparison explicitly
+// selects both engines. Never relay child logs, paths or partial results.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -16,21 +16,20 @@ const pilot = ['studio-operation-races','studio-operations','studio-traversal-sc
   .map(name => join(root,'tests',name+'.test.mjs'));
 const [flag,bin,...extra] = process.argv.slice(2);
 const bun = flag === '--bun';
+const agents = flag === '--agents';
 if (process.versions.bun || process.platform === 'win32' || extra.length ||
-    !(bun ? bin && isAbsolute(bin) : flag === '--node' && bin === undefined)) {
-  console.error('Usage on POSIX: node tools/check-runtime.mjs --node | --bun /absolute/path/to/bun');
+    !(bun || agents ? bin && isAbsolute(bin) : flag === '--node' && bin === undefined)) {
+  console.error('Usage on POSIX: node tools/check-runtime.mjs --node | --bun /path/to/bun | --agents /path/to/bun');
   process.exit(1);
 }
 
-const runtime = bun ? 'bun' : 'node';
 let stage = 'setup';
 const abort = new AbortController();
 for (const signal of ['SIGINT','SIGTERM']) process.on(signal, () => abort.abort('interruption'));
 
-async function launch(executable, args, cwd, env, timeout) {
+async function launch(executable, args, cwd, env, {timeout=15000,discard=false,onStart}={}) {
   abort.signal.throwIfAborted();
-  const flags = bun ? ['--no-install','--no-env-file'] : [];
-  const child = spawn(executable,[...flags,...args],{cwd,env,detached:true,stdio:['ignore','pipe','pipe']});
+  const child = spawn(executable,args,{cwd,env,detached:true,stdio:['ignore',discard?'ignore':'pipe','pipe']});
   const {pid} = child;
   // Own one POSIX group per command, including any fork and FFmpeg children.
   let stopped = false;
@@ -41,17 +40,22 @@ async function launch(executable, args, cwd, env, timeout) {
   }
   const timer = setTimeout(stop,timeout);
   abort.signal.addEventListener('abort',stop);
-  const output = {stdout:'',stderr:''};
-  for (const key of Object.keys(output)) {
-    child[key].setEncoding('utf8').on('data', text => {
-      if (output[key].length + text.length > 1024*1024) stop();
-      if (!stopped) output[key] += text;
+  const output = {stdout:[],stderr:[]};
+  for (const [key,chunks] of Object.entries(output)) {
+    let bytes = 0;
+    child[key]?.on('data', chunk => {
+      bytes += chunk.length;
+      if (bytes > 1024*1024) stop();
+      if (!stopped) chunks.push(chunk);
     });
   }
   try {
+    onStart?.(child);
     const [status] = await once(child,'close');
     assert.ok(!stopped && status !== null);
-    return {...output,pid,status};
+    // Replacement characters could hide a difference in the wire bytes.
+    const utf8 = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+    return {pid,status,stdout:utf8.decode(Buffer.concat(output.stdout)),stderr:utf8.decode(Buffer.concat(output.stderr))};
   } finally {
     clearTimeout(timer);
     abort.signal.removeEventListener('abort',stop);
@@ -60,7 +64,6 @@ async function launch(executable, args, cwd, env, timeout) {
 
 async function check(cwd, owned, registry) {
   stage = 'runtime identity';
-  const executable = realpathSync(bun ? bin : process.execPath);
   const env = {
     PATH:process.env.PATH.split(delimiter).filter(isAbsolute).join(delimiter),
     HOME:cwd, TMPDIR:cwd, XDG_CONFIG_HOME:cwd,
@@ -70,13 +73,25 @@ async function check(cwd, owned, registry) {
   // with conflicting settings and keep the same protections in its cwd.
   for (const file of ['.env','.env.local']) writeFileSync(join(cwd,file),'FOLIO_RUNTIME_CANARY=unexpected\n');
   writeFileSync(join(cwd,'bunfig.toml'),`env = false\n[install]\nauto = "disable"\nregistry = "${registry}"\n`);
-  async function run(args, settings={}, timeout=15000) {
-    assert.ok(owned());
-    const result = await launch(executable,args,cwd,{...env,...settings},timeout);
-    assert.ok(owned());
-    return result;
+  function runner(runtime) {
+    const executable = realpathSync(runtime === 'bun' ? bin : process.execPath);
+    const flags = runtime === 'bun' ? ['--no-install','--no-env-file'] : [];
+    async function run(args, settings={}, options) {
+      assert.ok(owned());
+      const result = await launch(executable,[...flags,...args],cwd,{...env,...settings},options);
+      assert.ok(owned());
+      return result;
+    }
+    return {runtime,executable,run};
   }
+  if (agents) {
+    const {checkOperations} = await import('../tests/fixtures/runtime-operations.mjs');
+    return checkOperations(cwd,{node:runner('node'),bun:runner('bun')},name => { stage = name; });
+  }
+  return checkPilot(runner(bun ? 'bun' : 'node'));
+}
 
+async function checkPilot({runtime,executable,run}) {
   const preload = fixture('runtime-preload');
   const cli = ['--import',preload,join(root,'src/cli.mjs'),'studio','ops','describe'];
   const result = await run(cli,{FOLIO_TEST_BLOCK_IMPORTS:'./render.mjs,playwright-core,@napi-rs/canvas'});
@@ -119,7 +134,7 @@ async function check(cwd, owned, registry) {
   const args = bun ? ['test','--timeout','24000','--preload',preload] :
     ['--import',preload,'--test','--test-concurrency=2','--test-reporter=tap'];
   const settings = {FOLIO_TEST_RUNTIME:runtime,FOLIO_TEST_VERSION:version,FOLIO_TEST_EXECUTABLE:executable};
-  const {status,stdout,stderr} = await run([...args,...pilot],settings,60000);
+  const {status,stdout,stderr} = await run([...args,...pilot],settings,{timeout:60000});
   assert.equal(status,0);
   const output = stdout+'\n'+stderr;
   assert.match(output,/^(?:# )?Folio pilot runtime confirmed$/m);
@@ -133,10 +148,6 @@ async function check(cwd, owned, registry) {
   assert.equal(passes.length,40);
   for (const name of ['recheck a torn read','a cleanup error after publication','failure at the publication link']) {
     assert.ok(passes.some(line => line.includes(name)));
-  }
-  stage = 'unexpected installation';
-  for (const path of ['node_modules','bun.lock','bun.lockb','package-lock.json','package.json']) {
-    assert.ok(!existsSync(join(cwd,path)));
   }
   return {runtime,version,roles:['cli','host','child','worker'],tests:40,blockedImport:true};
 }
@@ -156,6 +167,10 @@ async function main() {
     let result;
     try {
       result = await check(cwd,owned,'http://127.0.0.1:'+server.address().port);
+      stage = 'unexpected installation';
+      for (const path of ['node_modules','bun.lock','bun.lockb','package-lock.json','package.json']) {
+        assert.ok(!existsSync(join(cwd,path)));
+      }
     } finally {
       const previous = stage;
       stage = 'temporary cleanup';
