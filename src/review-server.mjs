@@ -313,7 +313,7 @@ export function createReviewServer({storeDir = null, studio = null, remote = nul
         if (parts.length === 0 || (parts.length === 1 && parts[0] === 'review')) {
           return sendFile(req, res, join(UI_DIR, 'index.html'));
         }
-        if (parts.length === 1 && ['review.css', 'review.js', 'marks.js', 'frames.js'].includes(parts[0])) {
+        if (parts.length === 1 && ['review.css', 'review.js', 'marks.js', 'frames.js', 'intervals.js'].includes(parts[0])) {
           return sendFile(req, res, join(UI_DIR, parts[0]));
         }
         if (parts.length === 3 && parts[0] === 'api' && parts[1] === 'review' && parts[2] === 'projects') {
