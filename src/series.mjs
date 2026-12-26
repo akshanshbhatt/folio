@@ -2,6 +2,7 @@ import { constants, copyFileSync, existsSync, mkdirSync, realpathSync } from 'no
 import { dirname, join } from 'node:path';
 import { digest, json, safeId } from './common.mjs';
 import { localPath, realFile, stamp } from './project-file.mjs';
+import { copyIdentityFile } from './identity-copy.mjs';
 import { resolveAssets } from './series-assets.mjs';
 import { scriptFor } from './series-script.mjs';
 import { resolveContext } from './series-context.mjs';
@@ -109,13 +110,18 @@ export function inspectProject(project, {episode: id, shot: shotId, role, includ
 
 export function inspectSeries(file, selection) { return inspectProject(openSeries(file), selection); }
 
-export function snapshotSeriesFiles(report, root, dest) {
+export function snapshotSeriesFiles(report, root, dest, {byDigest = false} = {}) {
   mkdirSync(dest, {recursive:true, mode:0o700});
   const copied = new Map();
   for (const shot of report.shots) {
     for (const context of Object.values(shot.roles)) {
       for (const asset of context.assets) {
         for (const entry of [asset, ...asset.dependencies]) {
+          if (byDigest) {
+            copyIdentityFile(root,dest,entry,copied.has(entry.sha256));
+            copied.set(entry.sha256,entry.bytes);
+            continue;
+          }
           const path = localPath(entry.path, 'series asset'), target = join(dest, path);
           if (copied.has(path)) {
             need(copied.get(path) === entry.sha256, 'Inconsistent series asset: ' + path);
