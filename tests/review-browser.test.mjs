@@ -571,3 +571,42 @@ test('07-F · a rounded frame note seeks the same picture on the original and st
   await picture(111);
   assert.deepEqual(errors,[]);
 });
+
+test('07-F · build transcript rows on first open and clear them on a cut change', async t => {
+  const desk = await reviewDesk(t);
+  if (!desk) return;
+  const {root, cli, page, url, atFrame, errors} = desk;
+  registerCut(root, cli, 'v1', 1);
+  registerCut(root, cli, 'v2', 0.5);
+  await page.goto(url);
+  await atFrame(0);
+  const rows = page.locator('#transcriptList .tr-line');
+  const toggle = page.locator('#toggleTranscriptBtn');
+  assert.equal(await rows.count(),0);
+  await toggle.click();
+  await rows.locator('.tr-jump').click();
+  await atFrame(60);
+  assert.equal(await page.locator('#transcriptList .now').count(),1);
+  const first = await rows.elementHandle();
+  await toggle.click();
+  await toggle.click();
+  assert.ok(await first.evaluate(row => row.isConnected));
+  await toggle.click();
+  await page.getByRole('button',{name:'v1',exact:true}).click();
+  await atFrame(0);
+  assert.equal(await rows.count(),0);
+  await toggle.click();
+  await rows.locator('.tr-jump').click();
+  await atFrame(45);
+  // A refresh can supply new cue times without changing the cut.
+  await page.route('**/api/review/demo?version=v1',async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.manifest.transcript = [{text:'A revised cue.',t0:2,t1:2.5}];
+    await route.fulfill({response,json});
+  });
+  await page.locator('#refreshBtn').click();
+  await page.getByText('A revised cue.').click();
+  await atFrame(60);
+  assert.deepEqual(errors,[]);
+});

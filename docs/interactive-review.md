@@ -55,6 +55,8 @@ When a host has prepared a streaming copy, **Playback quality** appears beside t
 
 If the first frame hasn’t appeared yet, click the picture or press **Play**. A stream that fails to load switches to the original cut at the same position. If playback stays stuck or the connection drops, choose **Retry playback** to reconnect at the playhead without clearing your draft. If the desk asks you to pair again, use another Studio tab in the same browser, then return here and retry.
 
+For long cuts, [measure local playback](playback-performance.md) on disposable 4K inputs. Review Desk waits to build the transcript until you open it.
+
 ### Check the same frame in both qualities
 
 Use the [wheel proof](#try-the-desk-with-a-bundled-recording) with its [streaming copy](#play-a-cut-over-a-slower-connection). Pause on **Original**, focus the picture and use **←** and **→** around frame 397 near the end. Note the frame number and a visible detail. Switch to **Stream**, step back and forward, then return to **Original**. Expect the same moment, caption or transcript cue and draft marks at each stop. Compression can change fine details.

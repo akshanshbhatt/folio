@@ -1,4 +1,5 @@
 /* Folio Interactive Review Desk */
+import {intervalLookup} from './intervals.js';
 import {browserTime, frameAtTime, lastFrame} from './frames.js';
 import {containsPoint, paintMark, translateMark} from './marks.js';
 
@@ -351,9 +352,10 @@ function mountDesk() {
     }
   }
 
+  const sceneIndex = intervalLookup(0.00005);
   function sceneAtTime(t) {
     const scenes = state.data?.manifest.scenes || [];
-    return scenes.find(s => t >= s.t0 - 0.00005 && t < s.t1 - 0.00005)
+    return scenes[sceneIndex(scenes,t)]
       || (t >= currentDuration() ? scenes.at(-1) : null);
   }
 
@@ -400,6 +402,7 @@ function mountDesk() {
       video.removeAttribute('src');
       video.load();
       state.data = state.projectId = state.version = null;
+      resetTranscript();
       showMessage('Register a cut to start reviewing', 'Run this command from your project, then select Refresh.', true);
       return;
     }
@@ -416,7 +419,7 @@ function mountDesk() {
     const changed = projectId !== state.projectId || data.version !== state.version;
     const previousRound = state.activeRoundId;
     state.projectId = projectId;
-    state.data = data;
+    setReviewData(data, changed);
     connected(data);
     state.version = data.version;
     el.projectSelect.value = projectId;
@@ -439,7 +442,6 @@ function mountDesk() {
       switchFrameDraft(start);
       el.emptyState.classList.add('hidden');
       player.open(projectId, data, start, !['localhost', '127.0.0.1'].includes(location.hostname));
-      renderTranscript();
       renderTimeline();
     }
     if (previousRound !== state.activeRoundId) state.selectedCommentId = null;
@@ -970,11 +972,31 @@ function mountDesk() {
   bindLane(el.ruler, 'range');
   bindLane(el.audioLane, 'audio');
 
+  const cueIndex = intervalLookup();
   let activeCue = null;
-  function renderTranscript() {
+  function setReviewData(data, cutChanged = false) {
+    const before = state.data?.manifest.transcript;
+    const after = data.manifest.transcript;
+    state.data = data;
+    // Polls return fresh arrays. Retain focus on unchanged rows, but never
+    // leave an old jump or Note handler pointing at a replaced cue.
+    if (cutChanged || (el.transcriptList.hasChildNodes() &&
+        (before?.length !== after.length || after.some((cue,i) =>
+          cue.t0 !== before[i].t0 || cue.t1 !== before[i].t1 || cue.text !== before[i].text)))) {
+      resetTranscript();
+      if (!cutChanged) highlightActiveTranscript(now());
+    }
+  }
+
+  function resetTranscript() {
     activeCue = null;
-    const items = state.data.manifest.transcript;
     el.transcriptList.replaceChildren();
+    if (!el.transcriptDrawer.classList.contains('hidden')) renderTranscript();
+  }
+
+  function renderTranscript() {
+    if (!state.data || el.transcriptList.hasChildNodes()) return;
+    const items = state.data.manifest.transcript;
     if (!items.length) {
       el.transcriptList.textContent = 'No transcript for this cut. Mark a sound range to add an audio note.';
       return;
@@ -999,8 +1021,8 @@ function mountDesk() {
   }
 
   function highlightActiveTranscript(t) {
-    if (el.transcriptDrawer.classList.contains('hidden')) return;
-    const i = state.data.manifest.transcript.findIndex(item => t >= item.t0 && t < item.t1);
+    if (!state.data || el.transcriptDrawer.classList.contains('hidden')) return;
+    const i = cueIndex(state.data.manifest.transcript,t);
     const row = el.transcriptList.children[i];
     if (activeCue === row) return;
     activeCue?.classList.remove('now');
@@ -1509,6 +1531,7 @@ function mountDesk() {
   el.toggleTranscriptBtn.onclick = () => {
     const hidden = el.transcriptDrawer.classList.toggle('hidden');
     el.toggleTranscriptBtn.setAttribute('aria-expanded', !hidden);
+    if (!hidden) renderTranscript();
     syncOverlaySize();
     activeCue?.classList.remove('now');
     activeCue = null;
@@ -1618,7 +1641,7 @@ function mountDesk() {
       const newVersion = fresh.project.active_version !== state.data.project.active_version;
       const watcherChanged = fresh.watcher?.active !== state.data.watcher?.active ||
         JSON.stringify(fresh.handoff) !== JSON.stringify(state.data.handoff);
-      state.data = fresh;
+      setReviewData(fresh);
       connected(fresh);
       if (!state.activeRoundId) state.activeRoundId = fresh.rounds.at(-1)?.round_id;
       if (changed) renderReview();
