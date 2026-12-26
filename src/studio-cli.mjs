@@ -29,8 +29,9 @@ folio studio save DIR VIDEO --target KEY --base N [--if-assignment DIGEST] (--fi
   For Script handoffs pass assignment.digest from the reviewed context. A stale Script requires this check.
 folio studio note DIR VIDEO --target KEY --base N --author NAME --text TEXT
 folio studio restore DIR VIDEO --target KEY --base N --from N
-folio studio render DIR VIDEO --version vN [--channel DIR [--episode ID] | --source-version vN] [--recordings DIR | --voice-worker FILE [--approve-voice TOKEN]] [--profile review|master] [--subs both|sidecar|burn|none]
-folio studio deliver DIR VIDEO --version vN --dir NEW_DIRECTORY
+folio studio render DIR VIDEO --version vN [--channel DIR [--episode ID] | --source-version vN] [--recordings DIR | --voice-worker FILE [--approve-voice TOKEN]] [--profile review|master] [--subs both|sidecar|burn|none] [--trace-dir DIR [--trace-browser]]
+folio studio deliver DIR VIDEO --version vN --dir NEW_DIRECTORY [--trace-dir DIR [--trace-browser]]
+  Save an optional local trace outside the project. See docs/studio-tracing.md.
 folio studio register DIR VIDEO --version v1 (--file MP4 [--manifest JSON] | --bundle DIR)
 folio studio worker DIR VIDEO --command '["executable","arg"]' [--once | --resume round-001]
 For project and video settings use the revision from list. Stage writes use the target's current version, 0 for new work.
@@ -45,7 +46,7 @@ const allowed = {
   renderer:'target base use channel episode',
   save:'target base if-assignment file outputs workflow stage role summary status agent', note:'target base author text',
   restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
-  render:'version channel episode source-version recordings voice-worker approve-voice profile subs', deliver:'version dir',
+  render:'version channel episode source-version recordings voice-worker approve-voice profile subs trace-dir trace-browser', deliver:'version dir trace-dir trace-browser',
 };
 
 function number(value, name, min = 1) {
@@ -90,10 +91,11 @@ export async function studioCli(argv) {
     const {operationCli} = await import('./studio-operations.mjs');
     return operationCli(argv.slice(1));
   }
-  try { return await execute(argv); }
+  const report = {};
+  try { return await execute(argv,report); }
   catch (error) {
     if (!argv.includes('--json')) throw error;
-    console.error(JSON.stringify({error:error.message, code:error.statusCode ?? error.code ?? 'STUDIO_ERROR'}));
+    console.error(JSON.stringify({error:error.message, code:error.statusCode ?? error.code ?? 'STUDIO_ERROR', ...report}));
     process.exitCode = 1;
   }
 }
@@ -114,11 +116,11 @@ function pinProject(root, videoId, jobs = false) {
   };
 }
 
-async function execute(argv) {
+async function execute(argv,report) {
   const flags = Object.values(allowed).join(' ').split(' ').filter(Boolean);
   const {values, positionals, tokens} = parseArgs({args:argv, allowPositionals:true, tokens:true,
     options:{...Object.fromEntries(flags.map(k => [k, {type:'string'}])),
-      tailscale:{type:'boolean'}, renderers:{type:'boolean'}, once:{type:'boolean'}, open:{type:'boolean'}, json:{type:'boolean'}, help:{type:'boolean', short:'h'}}});
+      'trace-browser':{type:'boolean'}, tailscale:{type:'boolean'}, renderers:{type:'boolean'}, once:{type:'boolean'}, open:{type:'boolean'}, json:{type:'boolean'}, help:{type:'boolean', short:'h'}}});
   const [action, dir, videoId] = positionals;
   if (!action || values.help) return console.log(help);
   if (!Object.hasOwn(allowed, action)) throw Error('Unknown Studio command: '+action+'. See folio studio --help.');
@@ -236,13 +238,25 @@ async function execute(argv) {
       base:number(o.base,'base',0), inputs:ctx.assignment.inputs, outputs, summary:'Use '+o.use+' for this scene'});
     return print({target:o.target,version:saved.version,status:saved.status,renderer:o.use});
   }
-  if (action === 'render') {
-    const {renderStudio} = await import('./studio-render.mjs');
-    return print(await renderStudio(root, videoId, o));
-  }
-  if (action === 'deliver') {
-    const {deliverStudio} = await import('./studio-delivery.mjs');
-    return print(await deliverStudio(root, videoId, o));
+  if (action === 'render' || action === 'deliver') {
+    const {'trace-dir':dir,'trace-browser':browser,...options} = o;
+    if (browser && dir===undefined) throw Error('Use --trace-browser with --trace-dir DIR.');
+    const check = pinProject(root,videoId);
+    const produce = action === 'render' ? (await import('./studio-render.mjs')).renderStudio
+      : (await import('./studio-delivery.mjs')).deliverStudio;
+    if (dir===undefined) {
+      check();
+      return print(await produce(root,videoId,options));
+    }
+    const {traceProduction} = await import('./studio-trace.mjs');
+    check();
+    const run = await traceProduction({root,operation:action,dir,browser,delivery:options.dir},
+      hooks => produce(root,videoId,{...options,...hooks}));
+    if ('error' in run) {
+      report.trace = run.trace;
+      throw run.error;
+    }
+    return print({...run.result,trace:run.trace});
   }
   if (action === 'worker') {
     const {runReviewWorker} = await import('./studio-worker.mjs');

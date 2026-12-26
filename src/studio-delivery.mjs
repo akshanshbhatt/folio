@@ -35,7 +35,7 @@ function packaging(ctx) {
   return {metadata, thumbnail, stages, signature:digest(video,review.active,review.build,review.rounds,stages,thumbnail ?? null)};
 }
 
-export function deliverStudio(root, videoId, {version, dir, expected, onProgress, checkpoint, beforeCommit}) {
+export function deliverStudio(root, videoId, {version, dir, expected, onProgress, onMetrics, checkpoint, beforeCommit}) {
   need(version && dir, 'Supply --version and --dir for local delivery.');
   checkpoint?.();
   const ctx = studioJobContext(root, videoId, expected);
@@ -86,5 +86,6 @@ export function deliverStudio(root, videoId, {version, dir, expected, onProgress
       packaging(latest).signature === signature && stamp(join(bundle,'receipt.json')).sha256 === receiptHash,
     'Studio data changed during delivery. Check the cut and try again.');
   }});
+  onMetrics?.({frames:verified.frames,bytes:receipt.files['film.mp4']?.bytes});
   return {...result, video:videoId, version, revision:qc.revision, warnings};
 }

@@ -43,7 +43,7 @@ Keep the demo server open or restart it with the same `studio serve` command. Th
 
 Open `film.mp4` and read `delivery.json`. Expect 1080 × 1920 at 60 fps, SRT and WebVTT captions, a poster and warnings about the draft review, thumbnail and release stages. **The demo keeps its visible “Shot proof” label even in the master.** Delivery creates a local copy. It grants no approval and publishes nothing. See [delivery checks](#delivery-checks) before sharing files.
 
-You can also run the same exercise from the checkout with the CLI. Check `review.active` and `review.versions` first. Replace both occurrences of `v3` if that version already exists. Choose a new destination outside the project.
+You can also run the same exercise from the checkout with the CLI. To see where the time goes, [trace one render or delivery](studio-tracing.md). Check `review.active` and `review.versions` first. Replace both occurrences of `v3` if that version already exists. Choose a new destination outside the project.
 
 ```sh
 D=.folio/studio-demo

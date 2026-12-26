@@ -99,3 +99,7 @@ For 07-B in [proposal 07](https://github.com/akshanshbhatt/folio/pull/10), [foll
 ## Storage failures in the job queue
 
 For 07-D, [check the queue after a disk or quota error](../studio.md#when-the-project-disk-fills-up). The [admission check](../../tests/studio-storage-admission.test.mjs) follows one request after handoff. The [queue checks](../../tests/studio-queue-storage.test.mjs) cover partial writes and the gap between recording a result and retiring a job. The [dispatcher checks](../../tests/studio-storage-dispatch.test.mjs) stop later work. The [browser check](../../tests/studio-job-storage-browser.test.mjs) keeps a warning and draft through a background update.
+
+## Local production traces
+
+For 07-E in [proposal 07](https://github.com/akshanshbhatt/folio/pull/10), [trace one CLI render or delivery](../studio-tracing.md). The [trace checks](../../tests/studio-trace.test.mjs) cover missing or replaced destinations, partial writes and limited coverage. The [browser checks](../../tests/studio-trace-browser.test.mjs) use a blank page. The [CLI exercise](../../tests/studio-render.test.mjs) checks the verified film against its receipt and completes delivery even when saving a trace fails.

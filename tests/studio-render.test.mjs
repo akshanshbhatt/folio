@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ROOT, json, write} from '../src/common.mjs';
@@ -24,7 +24,9 @@ function workspace(t, video) {
     if (error) {
       assert.equal(child.status, 1, child.stdout);
       assert.equal(child.stdout, '');
-      assert.match(JSON.parse(child.stderr).error, error);
+      const report = JSON.parse(child.stderr);
+      assert.match(report.error,error);
+      return report;
     } else {
       assert.equal(child.status, 0, child.stderr);
       return JSON.parse(child.stdout);
@@ -60,10 +62,18 @@ test('Studio edits → registered native master → verified local delivery, wit
   cli('edit-video','--base','1','--format','custom','--width','360','--height','640');
   await save('scene/fixed-axle',1,'Hold the final chalk mark for another second.', {shot:{hold:1.8}});
   const master = ['render','--version','v2','--profile','master','--source-version','v1'];
-  reject(/stale stage assembly/, ...master);
+  const traces = mkdtempSync(join(dir,'Local traces '));
+  const trace = ['--trace-dir',traces];
+  reject(/Use --trace-browser with --trace-dir/, ...master,'--trace-browser');
+  const failed = reject(/stale stage assembly/, ...master,...trace);
+  const failures = readdirSync(traces);
+  assert.deepEqual(failures,[`folio-${failed.trace.id}.json`]);
+  const failure = json(join(traces,failures[0]));
+  assert.equal(failure.outcome,'failure');
+  assert.doesNotMatch(JSON.stringify(failure),/stale stage|rolling-wheel|fixed-axle/);
   assert.equal((await desk()).project.active_version, 'v1');
   await save('assembly',1,'Allow the extra beat.', {subs:'both'});
-  const cut = cli(...master);
+  const cut = cli(...master,...trace);
   assert.deepEqual([cut.width,cut.height,cut.fps,cut.captions], [360,640,60,proof.captions]);
   assert.ok(Math.abs(cut.seconds - proof.seconds - 1) < 1/30);
   assert.equal(cut.inputs['scene/fixed-axle'], 2);
@@ -95,8 +105,28 @@ test('Studio edits → registered native master → verified local delivery, wit
   reject(/assets/, ...deliver);
   rmSync(assets);
   renameSync(renamed,assets);
-  const exported = cli(...deliver);
+  const exported = cli(...deliver,...trace);
   const receipt = json(exported.files['delivery.json']);
+  await t.test('07-E · CLI traces describe the verified film without copying project details', () => {
+    assert.notEqual(cut.trace.id,exported.trace.id);
+    for (const [result,operation,cache,phase] of [[cut,'render','miss','registering'],[exported,'deliver','not-applicable','finalizing']]) {
+      const {id,status,saved,browser} = result.trace;
+      assert.deepEqual([status,saved,browser],['complete',true,'not-requested']);
+      const data = json(join(traces,`folio-${id}.json`));
+      assert.deepEqual([data.id,data.operation,data.outcome,data.cache],[id,operation,'success',cache]);
+      assert.equal(data.frames,json(exported.files['qc.json']).frames);
+      assert.equal(data.bytes,receipt.files['film.mp4'].bytes);
+      assert.ok(data.spans.some(span => span.phase === phase));
+      assert.doesNotMatch(JSON.stringify(data),/rolling-wheel|fixed-axle|Chosen title|Private notes|film\.mp4|Final handoff/);
+    }
+    assert.equal('trace' in receipt,false);
+    const missing = join(dir,'Missing trace folder');
+    const another = cli('deliver','--version','v2','--dir',join(dir,'Another handoff'),'--trace-dir',missing);
+    assert.deepEqual([another.trace.status,another.trace.saved],['incomplete',false]);
+    assert.equal(existsSync(missing),false);
+    assert.deepEqual(stamp(another.files['film.mp4']),receipt.files['film.mp4']);
+    reject(/not valid for studio context/, 'context',...trace);
+  });
   assert.equal(receipt.metadata.title,'Chosen title');
   assert.equal(receipt.metadata.plannedRelease,'2028-02-29');
   assert.equal(receipt.metadata.rights.music,'None');
@@ -209,6 +239,7 @@ test('first render from Studio stages with two ordered scenes, local components 
   assert.equal((await context()).review,null);
   await save('assembly',1,'Select sidecars.',{subs:'sidecar'},'draft');
   const cut = cli(...render);
+  assert.equal('trace' in cut,false);
   assert.deepEqual([cut.width,cut.height,cut.fps,cut.captions,cut.seconds],[1280,720,30,2,2]);
   assert.ok(cut.warnings.includes('assembly: draft'));
   const timeline = json(join(cut.bundle,'timeline.json'));
