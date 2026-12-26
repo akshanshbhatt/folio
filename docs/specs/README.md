@@ -50,6 +50,10 @@ The read-only portion of 09-A covers [listing videos, targets and revisions](../
 
 [Decision 10 · Keep Node](10-bun-runtime.md#decision-record). Bun shortened agent assignments but exceeded the agreed latency limit during interactive editing. Continue using [Node and npm](../../README.md#local-setup). Existing projects need no migration.
 
+## Review Desk’s look
+
+[Proposal 11](11-review-desk-look.md) would make Review Desk easier on a first visit, with larger type, plain words, a film that stays in view on a phone and a summary before you submit. It leaves notes, drafts, exports and the API alone. It is waiting for a decision. Use the [current guide](../interactive-review.md) for the desk as it works today.
+
 ## CLI startup
 
 The [CLI change](https://github.com/akshanshbhatt/folio/pull/15) implements 07-A from [the performance proposal](https://github.com/akshanshbhatt/folio/pull/10). Start with the [fresh Script read](../studio.md#read-a-script-from-a-fresh-process). The [startup tests](../../tests/studio-performance-cli.test.mjs) check what the command loads. The [recorded channel](../../tests/channel-brand.test.mjs) and [cut import](../../tests/studio-cuts.test.mjs) tests cover the media commands.
