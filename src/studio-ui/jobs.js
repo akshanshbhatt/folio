@@ -13,6 +13,8 @@ const labels = {queued:'Queued', running:'Running', pausing:'Pausing', paused:'P
 const title = job => (job.kind === 'deliver' ? 'Delivery' + (job.suffix ? ' · ' + job.suffix : '')
   : job.profile === 'master' ? 'Master render' : 'Review render') + ' ' + job.version;
 const stateLabel = job => job.finalizing && live(job) ? 'Finalizing' : labels[job.status];
+const jobHref = (href,job) => href(job.video,job.kind === 'render' ? 'assembly' : 'release') +
+  '&' + new URLSearchParams({job:job.id});
 
 function elapsed(job) {
   const start = Date.parse(job.startedAt || job.createdAt);
@@ -28,8 +30,10 @@ function progress(job, esc, compact = false) {
   const step = String(phase || '').replaceAll('-', ' ').replace(/^./, c => c.toUpperCase());
   const caption = job.status === 'paused' ? (job.startedAt ? 'Holding the queue until resumed' : 'Skipped until resumed')
     : job.status === 'queued' ? 'Waiting for a free slot' : message || step;
-  const bar = (count || (job.startedAt && job.status !== 'paused')) || !compact;
+  const bar = count || (job.status !== 'paused' && (job.startedAt || !compact));
+  const paused = !compact && job.status === 'paused' && message;
   return `<p>${esc(caption)}${count ? ' · ' + completed + ' / ' + total + ' ' + esc(unit) : ''}</p>
+    ${paused ? '<p>Last step · '+esc(message)+'</p>' : ''}
     ${bar ? `<progress ${compact ? '' : 'id="jobProgress"'} data-phase="${esc(phase)}" aria-label="Job progress" ${count ? `max="${total}" value="${completed}"` : ''}></progress>` : ''}`;
 }
 
@@ -58,13 +62,12 @@ function mountQueue({queuePanel:panel, home, href, esc, notice}, model, send) {
     const row = document.createElement('li');
     row.dataset.jobId = job.id;
     row.dataset.video = job.video;
-    const stage = job.kind === 'render' ? 'assembly' : 'release';
     const name = names.get(job.video) || job.title;
     row.innerHTML = `<div class="queue-place">
         <span class="queue-grip" aria-hidden="true">${icon('grip')}</span>
         <span class="queue-slot"></span>
       </div>
-      <div class="queue-info"><a href="${href(job.video,stage)}">${esc(name || job.video)}</a>
+      <div class="queue-info"><a href="${esc(jobHref(href,job))}">${esc(name || job.video)}</a>
         ${name && name !== job.video ? '<span> · ' + esc(job.video) + '</span>' : ''}
         <div>${esc(title(job))}</div></div>
       <div class="queue-state"><b></b><div></div></div>
@@ -168,7 +171,26 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
   const stage = name => href(video.id, name);
   const get = id => panel.querySelector('#' + id);
   const shortcut = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘Enter' : 'Ctrl+Enter';
-  let stale = false, watching = model.history.find(live)?.id;
+  const ids = new URL(location.href).searchParams.getAll('job');
+  // An empty or repeated parameter is an invalid selection, never permission
+  // to show a different attempt. Read the current URL on every remount.
+  let watching = ids.length ? (ids.length === 1 ? ids[0] : '') : null;
+  let stale = false;
+  function follow(id) {
+    watching = id;
+    const url = new URL(location.href);
+    if (id === null) url.searchParams.delete('job');
+    else url.searchParams.set('job',id);
+    history.replaceState(history.state,'',url);
+  }
+  function selected() {
+    if (watching === null || !/^[A-Za-z0-9_-]{1,128}$/.test(watching)) return;
+    const matches = model.history.filter(entry => entry.id === watching);
+    if (matches.length === 1 && Object.hasOwn(labels,matches[0].status) && matches[0].video === video.id &&
+        (!kind || matches[0].kind === kind)) return matches[0];
+  }
+  const active = model.history.find(entry => live(entry) && (!kind || entry.kind === kind));
+  if (watching === null && active) watching = active.id;
 
   // Keep controls separate from the part updated by the progress poll.
   function settings() {
@@ -195,19 +217,36 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
       <p id="jobShortcut"><kbd>${shortcut}</kbd> from job settings to ${render ? 'render.' : 'deliver. Enter also works in Delivery suffix.'}</p>` : ''}
     <p id="jobDuplicate" hidden></p>
     <p id="jobIssue" class="alert" role="alert" hidden></p>
-    <p id="jobNetwork" role="status" hidden>Unable to check progress. Reconnecting…</p>
+    <p id="jobNetwork" role="status" hidden>Reconnecting… Showing the last confirmed progress.</p>
     <button type="button" id="jobRefresh" hidden>Refresh job settings</button>
-    <div id="jobStatus" hidden></div>
+    <div id="jobStatus" tabindex="-1" hidden></div>
+    <div class="row" id="jobSelection" hidden>
+      <a id="jobLink"></a>
+      <button type="button" id="jobLatest">Show latest</button>
+    </div>
     <details id="jobHistory" hidden><summary>Recent jobs</summary><div></div></details>`;
   const profile = get('renderProfile'), suffix = get('deliverySuffix'), trust = get('trustRender');
   const priority = get('jobPriority');
   const start = get('startJob'), status = get('jobStatus'), recent = get('jobHistory');
   const issue = get('jobIssue'), network = get('jobNetwork'), reload = get('jobRefresh');
-  const prior = model.history.find(entry => entry.kind === kind && (render || entry.version === review?.active));
-  if (profile && prior?.profile === 'master') profile.value = 'master';
-  if (suffix && prior && prior.status !== 'succeeded') suffix.value = prior.suffix || '';
-  if (priority && stopped(prior)) priority.value = priorityOf(prior);
-  if (trust) trust.checked = false;
+  const latest = get('jobLatest');
+  const link = get('jobLink');
+  const newest = () => model.history.find(entry => entry.kind === kind && (render || entry.version === review?.active));
+  function showSettings(job) {
+    if (profile) profile.value = job?.profile === 'master' ? 'master' : 'review';
+    if (suffix) suffix.value = job?.status === 'succeeded' ? '' : job?.suffix || '';
+    if (priority) priority.value = stopped(job) ? priorityOf(job) : 'normal';
+    if (trust) trust.checked = false;
+  }
+  showSettings(selected() || newest());
+
+  latest.onclick = () => {
+    const job = newest();
+    if (job !== selected()) showSettings(job);
+    follow(null);
+    draw();
+    status.focus({preventScroll:true});
+  };
 
   function previous() {
     return model.history.find(entry => entry.kind === kind &&
@@ -217,9 +256,19 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
     const job = previous();
     return stopped(job) ? job : null;
   }
-  function controls() {
+  function controls(watched) {
     const {pending, offline, queue} = model;
-    panel.hidden = !kind && !watching && !stale;
+    const historical = watching !== null && (!watched || (kind && watched !== previous()));
+    panel.hidden = !kind && watching === null && !stale;
+    get('jobSelection').hidden = watching === null;
+    latest.disabled = pending || offline;
+    link.hidden = !watched;
+    if (watched && link.dataset.id !== watched.id) {
+      link.dataset.id = watched.id;
+      link.textContent = 'Job ' + watched.id.slice(0,8);
+      link.title = watched.id;
+      link.href = jobHref(href,watched);
+    }
     reload.hidden = !stale;
     network.hidden = !offline;
     if (profile && model.version && model.version !== jobs.version) {
@@ -228,7 +277,7 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
       panel.dispatchEvent(new Event('versionchange'));
     }
     if (!start) return;
-    priority.disabled = pending;
+    priority.disabled = pending || historical;
     const delivery = (video,version,suffix) => (video+'-'+version+(suffix ? '-'+suffix : '')).toLowerCase();
     const sameDelivery = job => job.kind === 'deliver' &&
       delivery(job.video,job.version,job.suffix) === delivery(video.id,review.active,suffix.value);
@@ -236,7 +285,7 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
       : queue.some(sameDelivery);
     const uncertain = !render && model.history.some(job => job.status === 'unknown' && sameDelivery(job));
     if (suffix) {
-      suffix.disabled = pending;
+      suffix.disabled = pending || historical;
       const path = jobs.directory + (suffix.value ? '-' + suffix.value : '');
       if (get('deliveryDirectory').textContent !== path) get('deliveryDirectory').textContent = path;
       get('deliveryHint').hidden = !model.history.some(job => job.kind === 'deliver' &&
@@ -246,22 +295,28 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
     }
     if (trust) {
       profile.disabled = pending;
-      trust.disabled = pending || duplicate;
-      if (duplicate) trust.checked = false;
+      trust.disabled = pending || duplicate || historical;
+      if (duplicate || historical) trust.checked = false;
     }
-    start.disabled = pending || duplicate || uncertain || stale || offline || (render && !trust.checked);
-    const action = !duplicate && retry() ? 'Retry ' : queue.length ? 'Queue ' : 'Start ';
+    start.disabled = pending || duplicate || uncertain || historical || stale || offline || (render && !trust.checked);
+    const action = !historical && !duplicate && !uncertain && retry() ? 'Retry ' : queue.length ? 'Queue ' : 'Start ';
     start.textContent = action + (render ? 'render' : 'delivery');
     const hint = get('jobDuplicate');
-    hint.hidden = !duplicate && !uncertain;
-    hint.textContent = uncertain ? 'Check the original delivery folder. Choose a fresh suffix for a separate copy.' : render ? 'This profile already has a job in the queue.' : 'This delivery folder is already queued. Choose a different suffix.';
+    hint.hidden = !duplicate && !historical && !uncertain;
+    hint.textContent = historical ? 'Select Show latest before starting another job.'
+      : uncertain ? 'Check the original delivery folder. Choose a fresh suffix for a separate copy.'
+      : render ? 'This profile already has a job in the queue.' : 'This delivery folder is already queued. Choose a different suffix.';
   }
   for (const control of [profile, trust, suffix]) control?.addEventListener('input', () => {
-    if (control === profile) watching = null;
+    if (control === profile) {
+      follow(null);
+      if (trust) trust.checked = false;
+    }
     draw();
   });
 
   function result(job) {
+    if (!Object.hasOwn(labels,job.status)) return '<p role="alert">Check the saved job record.</p>';
     if (live(job)) return progress(job, esc);
     if (job.status === 'unknown') {
       return '<p id="jobError" class="alert" role="alert">'+esc(job.error || 'Inspect the final save before starting a separate job.')+'</p>';
@@ -291,15 +346,21 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
   }
   let lastUpdate, lastHistory;
   function draw() {
-    controls();
-    const watched = model.history.find(entry => entry.id === watching);
-    const job = watched || previous();
-    status.hidden = !job || model.submitting;
-    if (job) {
+    const watched = selected();
+    controls(watched);
+    const job = watching === null ? previous() : watched;
+    status.hidden = (!job && watching === null) || model.submitting;
+    if (!job) {
+      lastUpdate = null;
+      delete status.dataset.jobId;
+      status.dataset.status = 'unavailable';
+      status.textContent = 'This job is unavailable for this video. Check Project queue and Recent jobs before starting work.';
+    } else {
       const time = elapsed(job);
-      const update = JSON.stringify([job.id, job.status, job.progress, job.finalizing, time]);
+      const update = JSON.stringify([job.id, job.status, job.progress, job.finalizing, time, watching]);
       if (lastUpdate !== update) {
         lastUpdate = update;
+        status.dataset.jobId = job.id;
         status.dataset.status = job.status;
         status.innerHTML = `<div class="row"><b>${esc(title(job))} · ${stateLabel(job)}</b><span>${time} ${!job.startedAt && live(job) ? 'waiting' : 'elapsed'}</span></div>${result(job)}`;
         const copy = get('copyDelivery');
@@ -311,7 +372,7 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
     }
     const older = kind ? model.history.filter(entry => entry !== job && !live(entry)).slice(0,4) : [];
     recent.hidden = !older.length;
-    const rows = older.map(entry => `<p>${esc(title(entry))} · ${stateLabel(entry)} · ${elapsed(entry)}
+    const rows = older.map(entry => `<p><a href="${esc(jobHref(href,entry))}">${esc(title(entry))} · ${stateLabel(entry)}</a> · ${elapsed(entry)}
       <br>${esc(new Date(entry.createdAt).toLocaleString())}</p>`).join('');
     if (rows !== lastHistory) {
       recent.querySelector('div').innerHTML = rows;
@@ -319,10 +380,11 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
     }
   }
 
-  async function refreshSettings() {
+  async function refreshSettings(automatic = false) {
+    if (automatic && issue.dataset.unconfirmed) return;
     reload.disabled = true;
     stale = true;
-    controls();
+    controls(selected());
     try {
       if (await refresh()) return;
       issue.textContent = 'Save your draft or finish the open edit before refreshing job settings.';
@@ -330,7 +392,7 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
     reload.disabled = false;
     issue.hidden = false;
   }
-  reload.onclick = refreshSettings;
+  reload.onclick = () => refreshSettings();
   if (start) for (const field of [profile, trust, suffix, priority].filter(Boolean)) {
     field.setAttribute('aria-describedby', [field.getAttribute('aria-describedby'), 'jobShortcut'].filter(Boolean).join(' '));
     field.onkeydown = event => {
@@ -364,13 +426,18 @@ function mountVideo(panel, {ctx, target, esc, href, clean, notice, refresh}, mod
   };
   return {
     draw, refreshSettings,
-    watch(job) {
-      if (!job || job.video !== video.id) return;
-      watching = job.id;
+    watch(job, submitted = false) {
+      if (!job || job.video !== video.id || (kind && job.kind !== kind)) return;
+      if (!submitted && (watching !== null || stale)) return;
+      // Only a confirmed admission can establish a bookmark automatically.
+      // A newer row may have been submitted from a different tab.
+      if (submitted) follow(job.id);
+      else watching = job.id;
       if (trust && live(job) && job.profile === profile.value) trust.checked = false;
     },
     error(error) {
-      issue.textContent = error.status ? error.message : 'Could not confirm the start. Refresh to check the latest job before trying again.';
+      issue.textContent = error.status ? error.message : 'Could not confirm the start. Check Project queue and Recent jobs before trying again.';
+      if (!error.status) issue.dataset.unconfirmed = 'true';
       issue.hidden = false;
       stale = !error.status || error.status === 409;
     },
@@ -402,7 +469,10 @@ export function mountJobs(panel, api) {
     try {
       const next = await poll();
       if (disposed || current !== generation) return;
-      const rendered = next.history?.some(job => job.kind === 'render' && ['succeeded','unknown'].includes(job.status) &&
+      // An uncertain save reserves the destination and changes the input
+      // digest for both renders and deliveries. Refresh before a fresh start.
+      const settingsChanged = next.history?.some(job =>
+        (job.status === 'unknown' || (job.kind === 'render' && job.status === 'succeeded')) &&
         !model.history.some(old => old.id === job.id && old.status === job.status));
       if (next.history?.[0]?.id !== model.history[0]?.id) video?.watch(next.history?.[0]);
       if (next.history) model.history = next.history;
@@ -411,7 +481,7 @@ export function mountJobs(panel, api) {
       failures = 0;
       model.offline = false;
       draw();
-      if (rendered) await video?.refreshSettings();
+      if (settingsChanged) await video?.refreshSettings(true);
     } catch {
       if (disposed || current !== generation) return;
       failures++;
@@ -436,7 +506,7 @@ export function mountJobs(panel, api) {
       // one changed record or apply them to a stale local snapshot.
       if (model.submitting) {
         model.history.unshift(job);
-        video?.watch(job);
+        video?.watch(job,true);
       } else if (!ordering) {
         video?.watch(job);
       }

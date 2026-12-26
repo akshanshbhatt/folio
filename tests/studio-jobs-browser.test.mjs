@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync, readdirSync, realpathSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
-import {tmpdir} from 'node:os';
+import {hostname,tmpdir} from 'node:os';
 import {setTimeout as wait} from 'node:timers/promises';
 import {json, write} from '../src/common.mjs';
 import {stamp} from '../src/project-file.mjs';
@@ -171,12 +171,36 @@ test('browser jobs recover from render and delivery failures, reconnect, protect
   assert.ok(receipt.warnings.length);
   await page.locator('#jobHistory summary').click();
   assert.match(await page.locator('#jobHistory').textContent(),/Failed/);
+  // 07-B · An older failed delivery remains inspectable without offering
+  // to retry a different attempt or claiming the current delivery failed.
+  const old = page.locator('#jobHistory a').filter({hasText:/Failed/}).first();
+  assert.equal(await old.count(),1);
+  assert.equal(new URL(await old.getAttribute('href'),studio.url).searchParams.get('job'),collision.id);
+  await old.click();
+  await settled('failed');
+  assert.equal(await page.locator('#jobStatus').getAttribute('data-job-id'),collision.id);
+  assert.ok(await page.locator('#startJob').isDisabled());
+  await page.locator('#jobLatest').click();
+  await settled('succeeded');
+  assert.equal(new URL(page.url()).searchParams.has('job'),false);
+  assert.equal(history()[0].id,sent.id);
+  // A newer failed attempt may have a different intended destination.
+  const record = join(root,'.folio','studio-jobs',video+'.json'), originalJobs = json(record);
+  const older = {...originalJobs.find(job=>job.id===collision.id),suffix:'preview',priority:'low'};
+  const newer = {...older,id:'latest-copy',suffix:'client',priority:'high'};
+  write(record,[newer,older,...originalJobs.filter(job=>job.id!==collision.id)]);
+  await page.goto(studio.url+'?video='+video+'&stage=release&job='+collision.id);
+  await settled('failed');
+  assert.equal(await suffix.inputValue(),'preview');
+  await page.locator('#jobLatest').click();
+  assert.equal(await suffix.inputValue(),'client');
+  assert.equal(await priority.inputValue(),'high');
+  write(record,originalJobs);
   // The last save may have landed. Do not offer a retry or present an
   // unconfirmed destination as a verified result, including after reload.
-  const archive = join(root,'.folio/studio-jobs',video+'.json');
   const [delivery, ,renderJob] = history();
   const unknown = ({result,...job}) => ({...job,status:'unknown',error:'Inspect the final save.'});
-  write(archive,[unknown(delivery),unknown(renderJob)]);
+  write(record,[unknown(delivery),unknown(renderJob)]);
   await stage('release');
   assert.match(await page.locator('#jobStatus').textContent(),/Outcome unknown/);
   assert.match(await page.locator('#jobError').textContent(),/Inspect the final save/);
@@ -196,5 +220,48 @@ test('browser jobs recover from render and delivery failures, reconnect, protect
   assert.deepEqual(history().map(job => job.status),['unknown','unknown']);
   await page.setViewportSize({width:360,height:800});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+
+  // An in-flight delivery can become uncertain while this tab stays open.
+  // Its destination stays reserved, but a new suffix uses the updated base.
+  const queue = join(root,'.folio','studio-jobs','.queue.json');
+  const pending = {id:'unconfirmed-copy',video,kind:'deliver',version:'v3',suffix:'preview',status:'running',
+    createdAt:new Date().toISOString(),startedAt:new Date().toISOString()};
+  write(record,originalJobs);
+  write(queue,[{...pending,host:hostname(),pid:process.pid}]);
+  await stage('release');
+  await page.locator('#jobStatus[data-status=running]').waitFor();
+  write(record,[unknown(pending),...originalJobs]);
+  write(queue,[]);
+  await page.locator('#jobStatus[data-status=unknown]').waitFor();
+  await page.locator('#jobRefresh').waitFor({state:'hidden'});
+  assert.equal(await suffix.inputValue(),'preview');
+  assert.equal(await button('Start delivery').isDisabled(),true);
+
+  // 07-B · The host admits this delivery but the client loses its reply.
+  // Subsequent reads can reveal the attempt. Only a person may start another.
+  const attempts = history().length;
+  let calls = 0, accepted, reply;
+  await page.route(url => url.pathname === '/api/studio', async route => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON().action !== 'job') return route.continue();
+    calls++;
+    const ack = await route.fetch();
+    reply = ack.status();
+    accepted = await ack.json();
+    await route.abort();
+  });
+  await suffix.fill('lost-reply');
+  await page.locator('#startJob').click();
+  await page.locator('#jobIssue').filter({hasText:/confirm the start/}).waitFor();
+  assert.equal(reply,200,accepted.error);
+  assert.ok(accepted.id);
+  assert.ok(await page.locator('#startJob').isDisabled());
+  await page.locator(`#jobStatus[data-job-id="${accepted.id}"][data-status="succeeded"]`).waitFor();
+  assert.equal(new URL(page.url()).searchParams.has('job'),false,'A lost reply cannot confirm a bookmark');
+  await page.reload();
+  await page.locator(`#jobStatus[data-job-id="${accepted.id}"]`).waitFor();
+  assert.equal(calls,1);
+  assert.equal(history().length,attempts+1);
+  assert.equal(history()[0].result.directory,occupied+'-lost-reply');
   assert.deepEqual(errors,[]);
 });

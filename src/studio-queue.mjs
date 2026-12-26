@@ -125,8 +125,13 @@ export function deliveryName({video,version,suffix}) {
 function matchesResult(root,job,result) {
   if (!result || result.version !== job.version || result.video !== job.video ||
       typeof result.revision !== 'string' || !result.revision) return false;
-  return job.kind === 'render' ? result.profile === job.profile :
-    result.directory === root+'-'+deliveryName(job) && result.files?.['delivery.json'] === join(result.directory,'delivery.json');
+  if (job.kind === 'render') return result.profile === job.profile;
+  // Archived deliveries may predate a project move. A live handoff still
+  // requires the exact destination that this dispatcher was given.
+  const suffix = '-'+deliveryName(job);
+  return typeof result.directory === 'string' &&
+    (root === null ? result.directory.endsWith(suffix) : result.directory === root+suffix) &&
+    result.files?.['delivery.json'] === join(result.directory,'delivery.json');
 }
 
 const owned = job => job.host === hostname() && job.pid === process.pid;
@@ -146,6 +151,7 @@ function snapshot(root, video, scoped = false) {
   for (const job of selected) {
     const saved = history(job.video).find(entry => entry.id === job.id);
     if (!saved) {
+      if (job.status === 'succeeded') throw new ReviewConflict('Missing job completion record. Check the Studio job history.');
       (active.has(job) ? queue : dead).push(job);
       continue;
     }
@@ -175,6 +181,36 @@ export function jobSnapshot(root,video,scoped = false) {
 
 export function jobHistory(root,video) {
   return {history:jobSnapshot(root,video,true).history};
+}
+
+// Give headless clients only the fields needed to recognize an attempt.
+// Messages, errors and completed results can contain project or provider data.
+const jobId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+const statuses = ['queued','running','pausing','paused','cancelling','cancelled','failed','succeeded','unknown'];
+const phases = ['queued','preparing','checking-cache','shots','drawing','assembling','encoding',
+  'verifying','packaging','registering','copying','finalizing','complete'];
+
+export function jobStatus(root,video,selected) {
+  need(selected === undefined || jobId(selected),'Supply a full job ID.');
+  const {history} = jobHistory(root,video);
+  const jobs = [];
+  for (const job of history) {
+    const {id,kind,profile,version,status,progress,finalizing} = job;
+    const {phase = null,unit,completed,total} = progress ?? {};
+    need(jobId(id) && (kind === 'deliver' || (kind === 'render' && ['review','master'].includes(profile))) &&
+      typeof version === 'string' && /^v\d+[\w.-]*$/.test(version) && statuses.includes(status) &&
+      (phase === null || phases.includes(phase)) &&
+      (status !== 'succeeded' || matchesResult(null,job,job.result)), 'Check the Studio job record.');
+    if (selected !== undefined && id !== selected) continue;
+    const row = {id,kind,version,status,phase};
+    if (kind === 'render') row.profile = profile;
+    if (finalizing === true) row.finalizing = true;
+    if (['files','frames','shots'].includes(unit) && Number.isSafeInteger(completed) && Number.isSafeInteger(total) &&
+        completed >= 0 && completed <= total && total > 0) Object.assign(row,{unit,completed,total});
+    jobs.push(row);
+  }
+  if (selected !== undefined && !jobs.length) throw new ReviewNotFound('Job unavailable. Check the video and recent jobs.');
+  return {video,jobs};
 }
 
 function archive(root, row) {

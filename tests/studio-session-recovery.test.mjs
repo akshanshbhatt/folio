@@ -3,7 +3,7 @@ import {mkdtempSync,renameSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
-import {ff} from '../src/common.mjs';
+import {ff,write} from '../src/common.mjs';
 import {createReviewServer} from '../src/review-server.mjs';
 import {registerStudioCut} from '../src/studio-cuts.mjs';
 import {jobSnapshot,projectQueue} from '../src/studio-jobs.mjs';
@@ -122,7 +122,13 @@ test('10-L · expired Studio draft and render request survive pairing without re
   if(!session)return;
   const {page,client,origin,read,root,writes,expire,renew,restartAccess}=session;
   const assembly=await client.newPage();
-  await assembly.goto(origin+'/studio/?video=mark&stage=assembly');
+  const prior={id:'prior-render',kind:'render',profile:'review',version:'v1',video,
+    createdAt:new Date().toISOString(),finishedAt:new Date().toISOString(),status:'cancelled'};
+  write(join(root,'.folio/studio-jobs',video+'.json'),[prior]);
+  const bookmark=origin+'/studio/?video=mark&stage=assembly&job='+prior.id;
+  await assembly.goto(bookmark);
+  const selected=assembly.locator('#jobStatus[data-status=cancelled]');
+  assert.equal(await selected.getAttribute('data-job-id'),prior.id);
   await assembly.check('#trustRender');
   await page.fill(script,draft);
   expire();
@@ -139,6 +145,8 @@ test('10-L · expired Studio draft and render request survive pairing without re
   await page.bringToFront();
   assert.equal(await page.inputValue(script),draft);
   assert.equal(await assembly.isChecked('#trustRender'),true);
+  assert.equal(assembly.url(),bookmark);
+  assert.equal(await selected.getAttribute('data-job-id'),prior.id);
   assert.deepEqual(writes,[]);
   assert.deepEqual(projectQueue(root),[]);
   // A repaired credential must also show its new authorization lifetime.
@@ -157,6 +165,9 @@ test('10-L · expired Studio draft and render request survive pairing without re
   assert.deepEqual(writes,[]);
   await attempt(page,'#save',200);
   await page.locator('.stage-bar .pill').filter({hasText:'v2'}).waitFor();
+  await assembly.reload();
+  assert.equal(await selected.getAttribute('data-job-id'),prior.id);
+  assert.equal(assembly.url(),bookmark);
   assert.equal(read().outputs.text,draft);
   assert.equal(read().version,2);
   assert.deepEqual(writes,['save']);
