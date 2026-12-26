@@ -22,6 +22,9 @@ folio review address --project ID --round round-001 --comment c001 --version v2 
 folio review decide --project ID --round round-001 --comment c001 --decision approved|reopened [--note TEXT] [--store DIR]
 folio review watch [--project ID] [--interval 1.5] [--timeout 0] [--store DIR]
 
+Use --project ID with inbox or watch to read one project's queue.
+Omit it to check all registered projects.
+
 See docs/interactive-review.md for the full review-and-revision workflow.`;
 
 export function openBrowser(url) {
@@ -70,6 +73,9 @@ export async function reviewCli(argv) {
   });
 
   if (o.help) { console.log(HELP); return; }
+  if ((sub === 'watch' || sub === 'inbox') && o.project !== undefined && !o.project.trim()) {
+    throw Error('Supply a non-empty --project ID or omit --project to check all projects.');
+  }
   const store = new ReviewStore(o.store || null);
 
   if (sub === 'serve') {

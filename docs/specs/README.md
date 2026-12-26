@@ -54,6 +54,8 @@ The read-only portion of 09-A covers [listing videos, targets and revisions](../
 
 The [CLI change](https://github.com/akshanshbhatt/folio/pull/15) implements 07-A from [the performance proposal](https://github.com/akshanshbhatt/folio/pull/10). Start with the [fresh Script read](../studio.md#read-a-script-from-a-fresh-process). The [startup tests](../../tests/studio-performance-cli.test.mjs) check what the command loads. The [recorded channel](../../tests/channel-brand.test.mjs) and [cut import](../../tests/studio-cuts.test.mjs) tests cover the media commands.
 
+For the review part of a 07-A context read, [check one video for review work](../studio.md#check-one-video-for-review-work). The [review tests](../../tests/review-scope.test.mjs) count inbox reads, check access and verify that a new submission appears on the next poll.
+
 The first checks for [proposal 10](https://github.com/akshanshbhatt/folio/pull/19) cover runtime identity and startup isolation (10-A and 10-I). [Run the pilot](../../CONTRIBUTING.md#check-a-runtime-before-comparing-speed) and see the [failure cases](../../tests/runtime-harness.test.mjs). Node remains the default.
 
 For 10-B through 10-D, [continue a listing](../studio-traversal.md#check-a-cursor-across-runtimes) and [recover a lost Script receipt](../studio-operations.md#check-a-lost-reply-across-runtimes) across runtimes. The [numeric checks](../../tests/studio-operation-pins.test.mjs) protect version numbers. The [comparison](../../tests/fixtures/runtime-operations.mjs) exercises competing saves, cancellation and recovery on both sides of publication.
