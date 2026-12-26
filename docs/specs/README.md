@@ -48,7 +48,7 @@ The read-only portion of 09-A covers [listing videos, targets and revisions](../
 
 ## Runtime qualification
 
-[Proposal 10 · Qualify Bun as Folio’s primary runtime](10-bun-runtime.md) compares fresh agent commands, repeated reads and rendering. Start with the [lost Script reply](10-bun-runtime.md#recover-a-script-save-across-runtimes) to see what a switch must preserve. The supported setup still uses [Node and npm](../../README.md#local-setup).
+[Decision 10 · Keep Node](10-bun-runtime.md#decision-record). Bun shortened agent assignments but exceeded the agreed latency limit during interactive editing. Continue using [Node and npm](../../README.md#local-setup). Existing projects need no migration.
 
 ## CLI startup
 

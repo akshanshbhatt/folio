@@ -1,6 +1,6 @@
 # 10 · Qualify Bun as Folio’s primary runtime
 
-**Proposed.** Should Folio spend less time starting agent commands by running its CLI, Studio host and production workers on Bun? The maintainer is deciding whether to run the qualification. **Keep Node as the default.** Changing the default requires a second decision on the evidence below. No install, runtime, project format or release changes here.
+**Decision · Keep Node.** The trial is complete. Bun started agent commands faster, but several interactive operations exceeded the agreed latency limit. Promotion is deferred. Continue using the [Node and npm setup](../../README.md#local-setup). Existing projects need no migration. See the [decision record](#decision-record) for results and limits.
 
 ## Business case
 
@@ -14,7 +14,7 @@ The baseline is [main at 212f70b](https://github.com/akshanshbhatt/folio/tree/21
 
 ## Recover a Script save across runtimes
 
-**Experiment for a future [operator guide](../studio-operations.md).** Use a clean trusted checkout, [local setup](../../CONTRIBUTING.md#run-a-local-proof) and a separately installed Bun. Run both blocks in the same disposable POSIX shell without provider keys, personal startup files or project overrides. This exercise edits a new synthetic project. The shell exits on error. Keep the working directory printed below for inspection.
+**Optional experiment for maintainers.** For normal use, follow the [Script guide](../studio-operations.md). To reproduce this trial, use a clean trusted checkout, [local setup](../../CONTRIBUTING.md#run-a-local-proof) and a separately installed Bun. Run both blocks in the same disposable POSIX shell without provider keys, personal startup files or project overrides. This exercise edits a new synthetic project. The shell exits on error. Keep the working directory printed below for inspection.
 
 ~~~sh
 set -eu
@@ -249,4 +249,12 @@ Use the [development sequence](../development/README.md) for each separate imple
 
 ## Decision record
 
-Open choices for the maintainer are the release platforms, the performance budgets and the duration of fallback support. Start with the gates above. If evidence is incomplete, defer promotion and record the failed case and owner. On review, record the decision, exact builds, reports, implementation PRs and any superseded instructions here.
+**26 December 2026 · Defer Bun promotion.** Keep Node for the CLI, Studio, dispatcher and workers. Retain npm and the existing lockfile. The trial ends here. Routine development does not require another runtime comparison.
+
+For example, a six-command Script assignment took about 84 ms on Bun and 171 ms on Node 24 at the median. During a render, the slowest 5% of saves began around 6.3–6.6 ms on Bun and 5.2–5.3 ms on Node 24. Both met the 150 ms budget. The increase exceeded the separate 10% regression limit on both runs. Idle proxy seeks and scoped searches during a render also missed that limit against both Node references.
+
+The [paired results and rollback evidence](https://github.com/akshanshbhatt/folio/pull/25) cover standalone Node 22.0.0 and 24.24.0 against Bun 1.4.5 build `a7733435c` on macOS arm64 at [69694f5](https://github.com/akshanshbhatt/folio/commit/69694f531443e4e1f338ec4f90333ac902801140). Registration and proxy preparation took about 29 seconds for 4K30 and 52 seconds for 4K60 on both engines. Both rollback drills passed. The 48 ten-minute cuts repeated a public wheel shot. Playback checks sampled three windows per cut.
+
+The supporting work covers [runtime isolation](https://github.com/akshanshbhatt/folio/pull/20), [Script recovery](https://github.com/akshanshbhatt/folio/pull/21), [interrupted jobs](https://github.com/akshanshbhatt/folio/pull/22), [render reuse and voice recovery](https://github.com/akshanshbhatt/folio/pull/23) and [remote sessions](https://github.com/akshanshbhatt/folio/pull/24). Those safeguards apply to Node independently of promotion.
+
+Reopen the decision only for a concrete creator need. For command startup, the measured Node 24 batch took about 30 ms for three reads. That experiment leaves the public CLI unchanged. A future promotion would require the performance maintainer to resolve the interactive regressions and the release maintainer to verify Linux x64, the full candidate suite and continuous playback on a varied edit.
