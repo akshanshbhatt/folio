@@ -2,8 +2,10 @@
 // presented frame. Hash outside the timer, on the native proxy grid.
 export async function seek(frame, {document,setTimeout,clearTimeout} = globalThis) {
   const player = document.querySelector('video');
-  if (!player.paused || !player.currentSrc.includes('v1-stream') ||
-      player.videoWidth!==960 || player.videoHeight!==540) throw Error('Expected a paused proxy');
+  const source = player.currentSrc;
+  const settled = () => player.paused && !player.seeking && !player.error && player.readyState>=2 &&
+    player.currentSrc===source && player.videoWidth===960 && player.videoHeight===540;
+  if (!source.includes('v1-stream') || !settled()) throw Error('Expected a paused proxy');
   if (!player.requestVideoFrameCallback) throw Error('Missing frame callbacks');
   let callback, timer, onSeeked, start, ms;
   try {
@@ -37,7 +39,7 @@ export async function seek(frame, {document,setTimeout,clearTimeout} = globalThi
     player.removeEventListener('seeked',onSeeked);
     if (callback!==undefined) player.cancelVideoFrameCallback(callback);
   }
-  if (!player.paused || player.seeking) throw Error('Proxy no longer settled');
+  if (!settled()) throw Error('Proxy no longer settled');
   const canvas = document.createElement('canvas');
   canvas.width = 960;
   canvas.height = 540;

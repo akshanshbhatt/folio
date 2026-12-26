@@ -947,8 +947,14 @@ export class ReviewStore {
         const distance = s => Math.min(Math.abs(a - s.t0), Math.abs(a - s.t1));
         matched.push(manifest.scenes.reduce((x, y) => distance(x) <= distance(y) ? x : y));
       }
+      // Cues can have more precision than a saved note. Compare their
+      // positions on the same frame grid, keeping the original cue times.
+      const fps = manifest.render?.fps;
+      const position = time => fps ? framePosition(time, fps) : time;
+      const first = position(a), last = position(b);
       for (const tr of manifest.transcript || []) {
-        if (intersects(tr.t0, tr.t1)) cues.push({cue_id: tr.cue_id || tr.id, t0: tr.t0, t1: tr.t1, text: tr.text || ''});
+        const start = position(tr.t0);
+        if (first < position(tr.t1) && (hasRange ? last > start : first >= start)) cues.push({cue_id: tr.cue_id || tr.id, t0: tr.t0, t1: tr.t1, text: tr.text || ''});
       }
     }
 
@@ -1191,7 +1197,8 @@ export class ReviewStore {
       return Number(Math.min(duration, value).toFixed(4));
     }
     let t = scope === 'global' ? null : timestamp(payload.t);
-    const frame = t === null ? null : frameAtTime(man.render, t);
+    // Rounding a precise point before snapping can cross a frame boundary.
+    const frame = t === null ? null : frameAtTime(man.render, scope === 'frame' ? payload.t : t);
     if (scope === 'frame') t = Number((frame / fps).toFixed(4));
     let tEnd = null;
     if (scope === 'range' || (scope === 'audio' && payload.t_end != null)) {

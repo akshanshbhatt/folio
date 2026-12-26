@@ -77,7 +77,7 @@ function proxy(ordinal=47) {
   const data = new Uint8Array(960*540*4);
   for(let i=0;i<8;i++) if(ordinal & (128>>i)) data[(60*960+60+120*i)*4]=255;
   const player = {
-    paused:true,currentSrc:'v1-stream',videoWidth:960,videoHeight:540,
+    paused:true,readyState:2,currentSrc:'v1-stream',videoWidth:960,videoHeight:540,
     addEventListener(name,fn) { if(name==='seeked') sought=fn; },
     removeEventListener(name,fn) { if(name==='seeked' && sought===fn) sought=null; },
     requestVideoFrameCallback(fn) { callback=fn; return 0; },
@@ -88,6 +88,7 @@ function proxy(ordinal=47) {
     createElement:()=>({getContext:()=>({drawImage(){},getImageData:()=>({data})})}),
   };
   return {
+    player,
     sample:()=>seek(47,{document,
       setTimeout(fn,ms) { assert.equal(++arms,1); assert.equal(ms,10000); deadline=fn; return 1; },
       clearTimeout() { deadline=null; },
@@ -131,6 +132,17 @@ test('07-F · missing seek completion or matching presentation expires and relea
     p[event](47);
     p.expire();
     await assert.rejects(sample,/Proxy seek timed out/);
+    p.clean();
+  }
+});
+
+test('07-F · matching pixels cannot hide a fallback or a failed decode mid-seek', async ()=>{
+  for (const change of [{currentSrc:'original'}, {videoWidth:1920}, {error:{code:3}}, {readyState:1}]) {
+    const p = proxy(), sample = p.sample();
+    Object.assign(p.player,change);
+    p.seeked();
+    p.present(47);
+    await assert.rejects(sample,/Proxy no longer settled/);
     p.clean();
   }
 });

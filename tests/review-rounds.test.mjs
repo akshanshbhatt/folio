@@ -173,3 +173,21 @@ test('07-F · a rounded 59.94 fps note, cue and exported picture stay on the inc
   ctx.drawImage(await loadImage(join(root,'review/rounds/round-001',comment.raw_frame_rel)),0,0);
   assert.ok(ctx.getImageData(80,45,1,1).data[0]>240);
 });
+
+test('07-F · precise transcript boundaries agree with saved frame notes and exclusive ranges',()=>{
+  const fps = 60000/1001, cut = 111/fps;
+  const data = {render:{fps},transcript:[
+    {cue_id:'before',t0:0,t1:cut}, {cue_id:'turn',t0:cut,t1:112/fps},
+  ]};
+  const cues = (...args)=>ReviewStore.mapTimeToScenes(data,...args).audio_cues;
+  assert.deepEqual(cues(1.8518).map(c=>c.cue_id),['turn']);
+  assert.equal(cues(1.8518)[0].t0,cut);
+  assert.deepEqual(cues(0,1.8518).map(c=>c.cue_id),['before']);
+  assert.deepEqual(cues(0,1.8520).map(c=>c.cue_id),['before','turn']);
+});
+
+test('07-F · choose the frame before rounding a precise API timestamp for storage',async t=>{
+  const {store} = project(t);
+  const {comment} = await store.upsertComment('film',{t:0.03326,text:'Still on the second frame.'});
+  assert.deepEqual([comment.frame,comment.t],[1,0.0167]);
+});
