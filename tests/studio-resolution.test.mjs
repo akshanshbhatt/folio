@@ -80,6 +80,33 @@ test('an unset Studio size preserves the native master and invalid dimensions st
   assert.equal(cacheCount(), 1);
 });
 
+function keyframes(bundle) {
+  const packets = JSON.parse(run('ffprobe', ['-v','error','-select_streams','v:0',
+    '-show_entries','packet=pts,flags','-of','json',join(bundle,'film.mp4')])).packets;
+  return packets.sort((a,b)=>a.pts-b.pts).flatMap((packet,i)=>packet.flags.includes('K')?[i]:[]);
+}
+
+test('07-F · new UHD masters bound seek distance on both the direct and fitted paths', async t => {
+  const {build, cacheCount} = fixture(t);
+  // Check both orientations and a landscape stage fitted to portrait.
+  for (const [width,height,format] of [[3840,2160,'long'],[2160,3840,'short'],[2160,3840,'long']]) {
+    const size = {schema:1,width,height};
+    const bundle = await build(size,{format});
+    inspectBundle(bundle,{profile:'master',width,height,fps:60,frames:60,fullDecode:true});
+    assert.deepEqual(keyframes(bundle),[0,30]);
+    const count = cacheCount();
+    assert.equal(await build(size,{format}),bundle);
+    assert.equal(cacheCount(),count);
+  }
+});
+
+test('07-F · smaller masters and review proofs keep their existing keyframe spacing', async t => {
+  const {build} = fixture(t);
+  const size = {schema:1,width:1920,height:1080};
+  assert.deepEqual(keyframes(await build(size,{format:'long'})),[0]);
+  assert.deepEqual(keyframes(await build({...size,width:3840,height:2160},{format:'long'},'review')),[0]);
+});
+
 test('a square Studio master fits portrait and landscape without distorting the drawing', async t => {
   const {build} = fixture(t);
   for (const format of ['short', 'long']) {
