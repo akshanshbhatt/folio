@@ -127,6 +127,7 @@ export function compileEpisode(ctx, template) {
 
 function recordingSource(ctx, options, channel, episode) {
   const worker = options['voice-worker'];
+  need(worker || options['approve-voice']===undefined, 'Use --approve-voice with --voice-worker.');
   need(!(worker && options.recordings), 'Choose either --recordings or --voice-worker.');
   if (worker) return {voiceWorker:resolve(worker)};
   const saved = config(ctx,'audio').recordings;
@@ -206,7 +207,7 @@ export async function renderStudio(root, videoId, options) {
   directory(out, e.id+'/'+profile, true);
   const cache = directory(ctx.directory, '.folio/render-cache', true);
   const bundle = await render({channel, e, brand, profile, subs, cache, out, quiet:true,
-    onProgress, checkpoint, recordings, voiceWorker, inputs:source});
+    onProgress, checkpoint, recordings, voiceWorker, approveVoice:options['approve-voice'], inputs:source});
   checkpoint?.();
   onProgress?.({phase:'verifying', message:'Checking the render files and transcript'});
   const qc = inspectBundle(bundle, {profile, subtitleMode:subs});

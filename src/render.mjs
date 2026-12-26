@@ -130,7 +130,7 @@ function masterMovie({movie,picture,narration,levels,title,expected,onProgress,c
     }
   }
 }
-export async function render({channel,e,brand,profile='review',subs='sidecar',cache,out,recordings,voiceWorker,
+export async function render({channel,e,brand,profile='review',subs='sidecar',cache,out,recordings,voiceWorker,approveVoice,
   quiet=false,trackDefinitions=false,onProgress,checkpoint,inputs=inputFiles(channel)}) {
   checkpoint?.();
   onProgress?.({phase:'preparing',message:'Checking render settings and components'});
@@ -229,7 +229,7 @@ export async function render({channel,e,brand,profile='review',subs='sidecar',ca
       }
       pending.length=0;
     }
-    session=voiceSession({cache:join(cache,'voice'),brand,recordings,workerConfig:voiceWorker,
+    session=voiceSession({cache:join(cache,'voice'),brand,recordings,workerConfig:voiceWorker,approveVoice,checkpoint,checkInputs,
       async beforeRequest(){
         // A broken earlier picture must still stop later billable work.
         await acquireShots();

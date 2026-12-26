@@ -26,7 +26,7 @@ folio studio save DIR VIDEO --target KEY --base N [--if-assignment DIGEST] (--fi
   For Script handoffs pass assignment.digest from the reviewed context. A stale Script requires this check.
 folio studio note DIR VIDEO --target KEY --base N --author NAME --text TEXT
 folio studio restore DIR VIDEO --target KEY --base N --from N
-folio studio render DIR VIDEO --version vN [--channel DIR [--episode ID] | --source-version vN] [--recordings DIR | --voice-worker FILE] [--profile review|master] [--subs both|sidecar|burn|none]
+folio studio render DIR VIDEO --version vN [--channel DIR [--episode ID] | --source-version vN] [--recordings DIR | --voice-worker FILE [--approve-voice TOKEN]] [--profile review|master] [--subs both|sidecar|burn|none]
 folio studio deliver DIR VIDEO --version vN --dir NEW_DIRECTORY
 folio studio register DIR VIDEO --version v1 (--file MP4 [--manifest JSON] | --bundle DIR)
 folio studio worker DIR VIDEO --command '["executable","arg"]' [--once | --resume round-001]
@@ -42,7 +42,7 @@ const allowed = {
   renderer:'target base use channel episode',
   save:'target base if-assignment file outputs workflow stage role summary status agent', note:'target base author text',
   restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
-  render:'version channel episode source-version recordings voice-worker profile subs', deliver:'version dir',
+  render:'version channel episode source-version recordings voice-worker approve-voice profile subs', deliver:'version dir',
 };
 
 function number(value, name, min = 1) {
