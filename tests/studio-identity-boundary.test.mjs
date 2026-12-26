@@ -142,3 +142,27 @@ test('02-B · refuse a preview if selected bytes change between inspection and r
   assert.throws(() => inspect(root),{statusCode:409});
   assert.equal(changed,true);
 });
+
+test('02-B · an explicit null cannot default a design or drop controls and dependencies',async t => {
+  const {root,library} = await workshop(t);
+  const file = join(library,'series.json'), episode = join(library,'gears.json');
+  const series = json(file), data = json(episode), shot = data.scenes[0].shots[0];
+  const ttf = series.assets['drawing-face'].variants.regular.revisions.v1.representations.ttf;
+  for (const [object,key] of [[shot.uses[0],'revision'],[shot.uses[0],'requires'],[ttf,'controls'],[ttf,'dependencies']]) {
+    const previous = object[key];
+    object[key] = null;
+    write(file,series);
+    write(episode,data);
+    refuse(root);
+    object[key] = previous;
+  }
+  delete shot.uses[0].revision;
+  write(file,series);
+  write(episode,data);
+  assert.equal(inspect(root).assets[0].revision,'v2');
+  series.defaults = [];
+  shot.uses = null;
+  write(file,series);
+  write(episode,data);
+  refuse(root);
+});

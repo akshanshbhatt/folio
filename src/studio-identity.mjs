@@ -86,7 +86,7 @@ export function identitySource(root,video,shot) {
   const scene = episode.scenes.find(row => row.id === context.scene);
   const selected = scene.shots.find(row => row.id === shot);
   const assets = checked('Check asset versions, controls, files and designer access to each dependency.',
-    () => resolveAssets(project.root,series,selected,context,'designer',{resolveFile}));
+    () => resolveAssets(project.root,series,selected,context,'designer',{resolveFile,strict:true}));
   const face = decisions['label.face']?.value;
   if (face) {
     const matches = assets.filter(item => item.asset === face);

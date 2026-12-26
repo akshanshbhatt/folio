@@ -53,9 +53,15 @@ function inspectSource(root, spec, role, resolveFile) {
   return asset;
 }
 
-export function resolveAssets(root, series, shot, context, role, {resolveFile = realFile} = {}) {
+export function resolveAssets(root, series, shot, context, role, {resolveFile = realFile, strict = false} = {}) {
+  // Preserve legacy series reads. A reviewed identity must distinguish an
+  // omitted field from an invalid declaration that could drop a dependency.
+  function optional(value, fallback) {
+    need(!strict || value !== null, 'Expected an explicit asset value or an omitted field');
+    return value ?? fallback;
+  }
   need(safeId(role), 'Choose a valid asset handoff role');
-  const uses = shot.uses ?? [];
+  const uses = optional(shot.uses, []);
   need(Array.isArray(uses), 'Shot uses must be an array');
   const result = [];
   for (const use of uses) {
@@ -73,19 +79,20 @@ export function resolveAssets(root, series, shot, context, role, {resolveFile = 
       variant = facts[0].value;
     }
     const state = lookup(def.variants, variant, 'variant of ' + use.asset);
-    const revision = use.revision ?? state.defaultRevision;
+    const revision = optional(use.revision, state.defaultRevision);
     const design = lookup(state.revisions, revision, 'revision of ' + use.asset + '/' + variant);
     const rep = lookup(design.representations, use.representation, 'representation of ' + use.asset);
     permit(state, role);
     permit(design, role);
     const selected = inspectSource(root, rep, role, resolveFile);
-    const controls = names(rep.controls ?? [], 'representation controls');
-    const required = names(use.requires ?? [], 'required controls');
+    const controls = names(optional(rep.controls, []), 'representation controls');
+    const required = names(optional(use.requires, []), 'required controls');
     for (const control of required) {
       need(controls.includes(control), 'Missing control "' + control + '" on ' + use.asset + '/' + use.representation);
     }
-    need(Array.isArray(rep.dependencies ?? []), 'Representation dependencies must be an array');
-    const dependencies = (rep.dependencies ?? []).map(dep =>
+    const declared = optional(rep.dependencies, []);
+    need(Array.isArray(declared), 'Representation dependencies must be an array');
+    const dependencies = declared.map(dep =>
       inspectSource(root, typeof dep === 'string' ? {file: dep} : dep, role, resolveFile));
     names([selected.path, ...dependencies.map(dep => dep.path)], 'source and dependencies');
     result.push({asset: use.asset, variant, revision, representation: use.representation,
