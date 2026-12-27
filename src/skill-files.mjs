@@ -4,6 +4,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {marked} from 'marked';
 import {isAlias, isMap, parseDocument, visit} from 'yaml';
 import {digest, duplicateJsonKey, safeId} from './common.mjs';
+import {operationSpec} from './skill-operation-specs.mjs';
 import {stages} from './studio-stages.mjs';
 
 export const isSkillId = value => safeId(value) && value.length <= 64;
@@ -127,17 +128,10 @@ function guideFiles(root, id, version, operations) {
   if (data.schemaVersion !== 1 || data.id !== id || data.version !== version) {
     fail('Match the registry ID and version and use schemaVersion 1 in '+slot+'.');
   }
-  // The pilot supports one built-in fixture per adapter. A registry can
-  // name that fixture but cannot supply an executable or change its setup.
-  if (!['hyperframes','remotion'].includes(id) || !Array.isArray(data.operations) || data.operations.length !== 1) {
-    fail('Check '+slot+'. Supply one timed-plate operation for HyperFrames or Remotion.');
-  }
-  const [op] = data.operations;
-  fields(op,['id','capability','handoff','requirements','test'],slot+' operations');
-  if (op.id !== 'timed-plate' || op.capability !== 'picture' || op.handoff !== 'direct-adapter'
-      || op.test !== 'pulse-boundaries' || !Array.isArray(op.requirements) || op.requirements.length !== 2
-      || op.requirements[0] !== id || op.requirements[1] !== 'chromium') {
-    fail('Check '+slot+'. Match the timed-plate operation and pulse-boundaries setup.');
+  const spec = operationSpec(id);
+  if (!spec) fail('Check '+slot+'. Choose a guide with a maintained operation.');
+  if (!isDeepStrictEqual(data.operations,[spec])) {
+    fail('Check '+slot+'. Match the '+spec.id+' operation and '+spec.test+' setup.');
   }
   return {id,version,operations:data.operations,digest:files.digest};
 }

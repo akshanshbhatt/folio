@@ -1,0 +1,15 @@
+{
+  "fps": 24,
+  "shots": [{
+    "id": "slider",
+    "startFrame": 0,
+    "frames": 24,
+    "objects": {"slider": {"properties": {"position": -1.38}}},
+    "actions": [{
+      "id": "slide", "type": "animate", "target": "slider",
+      "property": "position", "to": 1.38, "curve": "smooth",
+      "start": 0.25, "end": 0.75, "startFrame": 6, "endFrame": 18,
+      "filmStartFrame": 6, "filmEndFrame": 18
+    }]
+  }]
+}

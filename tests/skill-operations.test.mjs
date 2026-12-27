@@ -5,9 +5,12 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {digest, json, ROOT, treeHash} from '../src/common.mjs';
 import {loadSkillFiles} from '../src/skill-files.mjs';
+import {operationSpec} from '../src/skill-operation-specs.mjs';
 
 const skill = 'folio-timed-plate';
+const keyed = 'folio-keyed-motion';
 const guides = ['hyperframes','remotion'];
+const adapters = ['blender',...guides];
 const legacy = join(ROOT,'skills/registry.json');
 const pilot = join(ROOT,'skills/operations.json');
 const load = (...files) => loadSkillFiles(files,{operations:true});
@@ -20,11 +23,24 @@ test('03-E · an ordinary reading registry cannot stand in for operation binding
   assert.throws(() => load(pilot,legacy),invalid);
 });
 
+test('03-E · adapter contracts are immutable and selected by exact guide ID', () => {
+  const {guides} = load(pilot);
+  for (const id of adapters) {
+    const spec = operationSpec(id);
+    assert.deepEqual(guides.get(id).operations,[spec]);
+    assert.ok(Object.isFrozen(spec));
+    assert.ok(Object.isFrozen(spec.requirements));
+  }
+  for (const id of ['constructor','toString','unknown','Blender','timed-plate',['blender']]) {
+    assert.equal(operationSpec(id),undefined);
+  }
+});
+
 test('03-D/E · only the operation registry pins both guide files and exposes explicit bindings', () => {
   const current = load(pilot), original = loadSkillFiles([legacy]);
   assert.equal(current.operations,true);
-  assert.deepEqual([...current.skills.keys()],[skill]);
-  assert.deepEqual([...current.guides.keys()].sort(),guides);
+  assert.deepEqual([...current.skills.keys()].sort(),[keyed,skill]);
+  assert.deepEqual([...current.guides.keys()].sort(),adapters);
   const method = current.skills.get(skill);
   assert.deepEqual(method.toolGuides,{picture:guides});
   assert.deepEqual(method.operations,{picture:['timed-plate']});
@@ -40,11 +56,31 @@ test('03-D/E · only the operation registry pins both guide files and exposes ex
   }
 });
 
+test('03-D/E · keying motion in Blender has its own method, fixture and guide pin', () => {
+  const current = load(pilot), original = loadSkillFiles([legacy]);
+  assert.equal(original.guides.has('blender'),false);
+  assert.equal(original.skills.has(keyed),false);
+  const method = current.skills.get(keyed);
+  assert.ok(method);
+  assert.equal(method.version,'1.0.0');
+  assert.deepEqual(method.stages,['scenes']);
+  assert.deepEqual(method.inputs,['scene','cues']);
+  assert.deepEqual(method.outputs,['plate']);
+  assert.deepEqual(method.toolGuides,{picture:['blender']});
+  assert.deepEqual(method.operations,{picture:['keyed-slider']});
+  assert.equal(method.digest,hash(join(ROOT,'skills',keyed),['SKILL.md','references/example.md','skill.json']));
+  assert.deepEqual(current.guides.get('blender'),{
+    id:'blender',version:'1.0.0',digest:hash(join(ROOT,'skills/guides/blender'),['GUIDE.md','guide.json']),
+    operations:[{id:'keyed-slider',capability:'picture',handoff:'direct-adapter',
+      requirements:['blender','ffmpeg','ffprobe'],test:'slider-trajectory'}],
+  });
+});
+
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(),'folio-skill-operations-'));
   t.after(() => rmSync(root,{recursive:true,force:true}));
   const file = slot => join(root,slot);
-  for (const slot of ['operations.json',skill,...guides.map(id => 'guides/'+id)]) {
+  for (const slot of ['operations.json',skill,keyed,...adapters.map(id => 'guides/'+id)]) {
     cpSync(join(ROOT,'skills',slot),file(slot),{recursive:true});
   }
   const put = (slot,data) => writeFileSync(file(slot),typeof data === 'string' ? data : JSON.stringify(data));
@@ -59,15 +95,42 @@ test('03-E · changing either guide file changes that pin only, independent of a
   const snapshot = treeHash(root);
   assert.deepEqual(read().guides,before.guides);
   assert.equal(treeHash(root),snapshot);
-  for (const name of ['GUIDE.md','guide.json']) {
-    const slot = 'guides/remotion/'+name, original = readFileSync(file(slot),'utf8');
+  for (const id of adapters) for (const name of ['GUIDE.md','guide.json']) {
+    const slot = 'guides/'+id+'/'+name, original = readFileSync(file(slot),'utf8');
     put(slot,original+'\n');
     const after = read();
-    assert.notEqual(after.guides.get('remotion').digest,before.guides.get('remotion').digest);
-    assert.deepEqual(after.guides.get('hyperframes'),before.guides.get('hyperframes'));
+    assert.notEqual(after.guides.get(id).digest,before.guides.get(id).digest);
+    for (const other of adapters) {
+      if (other !== id) assert.deepEqual(after.guides.get(other),before.guides.get(other));
+    }
     assert.deepEqual(after.skills,before.skills);
     put(slot,original);
   }
+});
+
+test('03-D/E · a browser reveal cannot qualify the slider or borrow its setup', t => {
+  const {file,put,read} = fixture(t);
+  const slot = 'guides/blender/guide.json', guide = json(file(slot)), [operation] = guide.operations;
+  const browserSlot = 'guides/remotion/guide.json', browser = json(file(browserSlot));
+  for (const candidate of [browser.operations[0],{...operation,test:'pulse-boundaries'},
+    {...operation,id:'timed-plate'},{...operation,requirements:['blender','chromium']},
+    {...operation,requirements:['blender','ffmpeg']},{...operation,command:'PRIVATE'}]) {
+    put(slot,{...guide,operations:[candidate]});
+    assert.throws(read,{...invalid,message:/blender\/guide\.json/});
+  }
+  put(slot,guide);
+  put(browserSlot,{...browser,operations:guide.operations});
+  assert.throws(read,{...invalid,message:/remotion\/guide\.json/});
+  put(browserSlot,browser);
+  for (const [id,other] of [[keyed,skill],[skill,keyed]]) {
+    const path = id+'/skill.json', method = json(file(path)), alt = json(file(other+'/skill.json'));
+    put(path,{...method,operations:alt.operations});
+    assert.throws(read,invalid);
+    put(path,{...method,toolGuides:{picture:[...method.toolGuides.picture,...alt.toolGuides.picture]}});
+    assert.throws(read,invalid);
+    put(path,method);
+  }
+  assert.doesNotThrow(read);
 });
 
 test('03-E · resolve bindings across explicit lists and preserve reading pins if the sidecar disappears', t => {

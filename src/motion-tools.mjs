@@ -1,19 +1,23 @@
 import {readFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
+import {operationSpec} from './skill-operation-specs.mjs';
 
 const catalogURL = new URL('../docs/motion-tools.json', import.meta.url);
 const usage = `folio motion tools [search words] [--json] [--host FILE --reviews DIR]
 Search names, roles, handoff types and upstream accounts. Use --json for entry points and provenance.
-Supply both trusted paths to check timed-plate reviews and catalog conflicts.`;
+Supply both trusted paths to check operation reviews and catalog conflicts.`;
 
 function reviewedTool(tool, operations) {
-  const row = operations.find(op => op.id === tool.name.toLowerCase() && op.operation === 'timed-plate');
+  const id = tool.name.toLowerCase(), spec = operationSpec(id);
+  const row = operations.find(op => op.id === id && op.operation === spec?.id);
   if (!row) return tool;
   const qualification = {...row, conflict: tool.handoff !== row.handoff};
   const result = {...tool, catalogHandoff: tool.handoff, catalogUsage: tool.usage, qualification};
   if (row.eligible) {
     result.handoff = row.handoff;
-    result.usage = `Use folio-visual ${row.id} with a declared composition and shot cues. This review covers cue timing only.`;
+    result.usage = id === 'blender'
+      ? 'Use folio-visual blender with a trusted scene and shot cues. This review covers keyed slider motion only.'
+      : `Use folio-visual ${row.id} with a declared composition and shot cues. This review covers cue timing only.`;
   }
   return result;
 }

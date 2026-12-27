@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "blender",
+  "version": "1.0.0",
+  "operations": [{
+    "id": "keyed-slider",
+    "capability": "picture",
+    "handoff": "direct-adapter",
+    "requirements": ["blender", "ffmpeg", "ffprobe"],
+    "test": "slider-trajectory"
+  }]
+}

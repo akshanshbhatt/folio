@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 2,
+  "id": "folio-keyed-motion",
+  "version": "1.0.0",
+  "stages": ["scenes"],
+  "inputs": ["scene", "cues"],
+  "outputs": ["plate"],
+  "requires": [],
+  "suggests": [],
+  "related": [],
+  "toolGuides": {"picture": ["blender"]},
+  "operations": {"picture": ["keyed-slider"]}
+}

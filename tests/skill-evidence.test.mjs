@@ -41,6 +41,10 @@ function fixture(t) {
   for (const slot of ['operations.json',method,...host.available.map(id=>'guides/'+id)]) {
     cpSync(join(ROOT,'skills',slot),file(slot),{recursive:true});
   }
+  // Keep this synthetic history limited to the two browser guides.
+  const list = json(file('operations.json'));
+  writeFileSync(file('operations.json'),JSON.stringify({...list,skills:[method],
+    guides:list.guides.filter(g=>host.available.includes(g.id))}));
   const load = () => loadSkillFiles([file('operations.json')],{operations:true});
   const registry = load();
   let base = 'empty';

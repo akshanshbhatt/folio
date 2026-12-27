@@ -26,7 +26,7 @@ start_x, end_x = -1.38, 1.38
 if "FOLIO_CUES_FILE" in os.environ:
     timing = json.loads(Path(os.environ["FOLIO_CUES_FILE"]).read_text())
     actions = {action["id"]: action for action in timing["actions"]}
-    cue = actions.get("slide", actions["pulse"])
+    cue = actions["slide"] if "slide" in actions else actions["pulse"]
     if cue["type"] == "animate":
         start_x = timing["objects"][cue["target"]]["properties"][cue["property"]]
         end_x = cue["to"]
