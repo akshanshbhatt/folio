@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 2,
+  "id": "folio-timed-plate",
+  "version": "1.0.0",
+  "stages": ["scenes"],
+  "inputs": ["composition", "cues"],
+  "outputs": ["plate"],
+  "requires": [],
+  "suggests": [],
+  "related": [],
+  "toolGuides": {"picture": ["hyperframes", "remotion"]},
+  "operations": {"picture": ["timed-plate"]}
+}

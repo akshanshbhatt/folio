@@ -1,0 +1,6 @@
+{
+  "stage": "scenes",
+  "requested": ["folio-timed-plate"],
+  "tools": {"picture": "remotion"},
+  "inputs": ["composition", "cues"]
+}

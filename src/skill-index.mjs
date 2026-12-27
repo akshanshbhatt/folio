@@ -108,19 +108,36 @@ export function createSkillIndex(registry, host = {}) {
   const {skills} = registry, {looks} = host;
   const {ids,ready,parents,tools,requireSkill,requireStage,requireTool} = validateSkillGraph(registry,host);
 
-  function coverage() {
+  function coverage(report) {
     const counts = {gap:0,draft:0,covered:0};
+    const methods = new Set(), reviewed = new Set();
+    if (registry.operations && report) {
+      for (const row of report.skills) {
+        if (row.status === 'qualified' && row.digest === skills.get(row.id)?.digest) reviewed.add(row.id);
+      }
+      // indexTools inserts every prerequisite before its consumers.
+      for (const id of tools.keys()) {
+        if (reviewed.has(id) && skills.get(id).requires.every(dep => methods.has(dep))) methods.add(id);
+      }
+    }
+    const readyFor = (capability,id) => registry.operations && ready.has(id)
+      && report?.operations.some(row => row.id === id && row.capability === capability
+        && row.digest === registry.guides.get(id).digest && row.eligible);
     const rows = stages.map(({id,label}) => {
       const candidates = [];
       for (const key of ids) {
         const skill = skills.get(key);
         if (!skill.stages.includes(id)) continue;
-        // Neither registration nor host availability is reviewed evidence.
-        const pending = ['method-review'];
-        if (tools.get(key).size) pending.push('operation-proof');
-        candidates.push({id:key,version:skill.version,status:'draft',pending});
+        const pending = methods.has(key) ? [] : ['method-review'];
+        for (const [capability,choices] of tools.get(key)) {
+          if (!choices.some(guide => readyFor(capability,guide))) {
+            pending.push('operation-proof');
+            break;
+          }
+        }
+        candidates.push({id:key,version:skill.version,status:pending.length ? 'draft' : 'covered',pending});
       }
-      const status = candidates.length ? 'draft' : 'gap';
+      const status = candidates.some(c => c.status === 'covered') ? 'covered' : candidates.length ? 'draft' : 'gap';
       counts[status]++;
       return {id,label,status,skills:candidates};
     });
@@ -166,6 +183,7 @@ export function createSkillIndex(registry, host = {}) {
     const {schemaVersion,version,description,digest,stages,inputs,outputs,requires,suggests,related,toolGuides} = skills.get(id);
     const metadata = structuredClone({schemaVersion,id,version,description,digest,stages,inputs,outputs,
       requires,suggests,related,toolGuides});
+    if (registry.operations) metadata.operations = structuredClone(skills.get(id).operations);
     return {...metadata,requiredBy};
   }
   return {list,show,coverage};

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "remotion",
+  "version": "1.1.0",
+  "operations": [{
+    "id": "timed-plate",
+    "capability": "picture",
+    "handoff": "direct-adapter",
+    "requirements": ["remotion", "chromium"],
+    "test": "pulse-boundaries"
+  }]
+}
