@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="620" height="446" viewBox="0 0 620 446" role="img" aria-labelledby="title desc"
+     font-family="Helvetica Neue, Arial, sans-serif" font-size="24" fill="#17323a">
+  <title id="title">Why the axle label switches sides</title>
+  <desc id="desc">Crops at the same scale. In Gears the label starts 24 pixels right of the axle.
+    In Pulleys the right label would end at 1164, beyond the limit of 1026.
+    The left label fits between 636 and 876.</desc>
+  <defs>
+    <!-- Workshop marker v2 drawn in its 36 pixel slot. -->
+    <g id="marker" transform="scale(.375) translate(-48 -48)" fill="none">
+      <circle cx="48" cy="48" r="36" fill="#faf8ee" stroke="#17323a" stroke-width="4"/>
+      <circle cx="48" cy="48" r="25" stroke="#126b68" stroke-width="6"/>
+      <path d="M48 2v30m0 32v30M2 48h30m32 0h30" stroke="#17323a" stroke-width="4"/>
+      <circle cx="48" cy="48" r="8" fill="#17323a"/>
+    </g>
+    <g id="label">
+      <rect width="240" height="72" fill="#d9eee6"/>
+      <text x="120" y="50" text-anchor="middle" font-size="42" fill="#126b68">Axle</text>
+    </g>
+    <pattern id="hatch" width="12" height="12" patternUnits="userSpaceOnUse">
+      <path d="M0 12L12 0" stroke="#aa593a" stroke-width="2"/>
+    </pattern>
+  </defs>
+  <rect width="620" height="446" rx="12" fill="#faf8ee"/>
+  <path d="M24 213H596" stroke="#b8c7bb" stroke-width="2"/>
+  <text x="26" y="46" font-size="30" font-weight="600">Gears · right</text>
+  <!-- Full frame crop starts at x=780. -->
+  <g transform="translate(-780 -364)">
+    <use xlink:href="#marker" x="850" y="480"/>
+    <path d="M868 480H874" stroke="#17323a" stroke-width="2"/>
+    <use xlink:href="#label" x="874" y="444"/>
+  </g>
+  <text x="94" y="186">874</text>
+  <text x="334" y="186" text-anchor="end">1114</text>
+  <text x="26" y="257" font-size="30" font-weight="600">Pulleys · left</text>
+  <text x="454" y="257" text-anchor="middle" fill="#884226">Limit 1026</text>
+  <!-- Full frame crop starts at x=572. The rejected box exceeds the limit by 138. -->
+  <g transform="translate(-572 -476)">
+    <use xlink:href="#marker" x="900" y="800"/>
+    <path d="M876 800H882" stroke="#17323a" stroke-width="2"/>
+    <use xlink:href="#label" x="636" y="764"/>
+    <rect x="924" y="764" width="240" height="72" fill="none"
+          stroke="#884226" stroke-width="2" stroke-dasharray="7 6"/>
+    <rect x="1026" y="764" width="138" height="72" fill="url(#hatch)"/>
+    <path d="M1026 746V854" stroke="#884226" stroke-width="3"/>
+  </g>
+  <text x="64" y="400">636</text>
+  <text x="304" y="400" text-anchor="end">876</text>
+  <text x="592" y="400" text-anchor="end" fill="#884226">1164</text>
+</svg>
