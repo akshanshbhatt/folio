@@ -1,5 +1,5 @@
 import {isDeepStrictEqual, parseArgs} from 'node:util';
-import {lstatSync, readFileSync} from 'node:fs';
+import {lstatSync, readFileSync, realpathSync} from 'node:fs';
 import {join} from 'node:path';
 import {json, safeId} from './common.mjs';
 import {changeStudio, getStudio, initStudio, openStudio, readVideo, studioBinding, studioContext, videoFolder} from './studio.mjs';
@@ -29,6 +29,9 @@ folio studio identity DIR VIDEO --target scene/ID [--json]
   Use --saved latest|N to verify or --relink N to restore missing copies. See docs/studio-identity.md.
   With --saved N, use --handoff agent|renderer for a local brief, or --edition DIR to review a source edition.
   Repeat --saved N --edition DIR with --approve DIGEST to export. See docs/studio-identity-handoff.md.
+folio studio look DIR VIDEO --target scene/ID --request FILE --host FILE [--json]
+  Preview local Workshop label placement. No render or save. See docs/look-placement.md.
+  Exit 0 for a preview or unbound video, 2 for bad input and 3 for a blocked preview.
 folio studio ops --help   List videos, stages, scenes, dependencies and revisions. Preview and apply a Script edit.
 folio studio renderer DIR VIDEO --target scene/ID --base N --use folio|remotion|hyperframes|blender [--channel DIR [--episode ID]]
 folio studio compare DIR VIDEO --target KEY --from N [--to N]
@@ -51,6 +54,7 @@ const allowed = {
   add:videoFlags, 'edit-project':'base '+projectFlags, 'edit-video':'base '+videoFlags, rename:'base title',
   performance:'base standout tags note', context:'target agent channel episode', compare:'target from to', jobs:'id',
   identity:'target plan accept base saved relink handoff edition approve', renderer:'target base use channel episode',
+  look:'target request host',
   save:'target base if-assignment file outputs workflow stage role summary status agent', note:'target base author text',
   restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
   render:'version channel episode source-version recordings voice-worker approve-voice profile subs trace-dir trace-browser', deliver:'version dir trace-dir trace-browser',
@@ -101,6 +105,15 @@ export async function studioCli(argv) {
   const report = {};
   try { return await execute(argv,report); }
   catch (error) {
+    // Identify the action even when an unknown flag interrupted strict parsing.
+    // Options may precede it, and a project or video might itself be named look.
+    if (parseStudio(argv,false).positionals[0] === 'look') {
+      const issue = report.lookError ?? {code:'INVALID_INPUT',
+        error:'Use studio look DIR VIDEO --target scene/ID --request FILE --host FILE [--json].'};
+      console.error(argv.includes('--json') ? JSON.stringify(issue) : issue.error);
+      process.exitCode = 2;
+      return;
+    }
     if (!argv.includes('--json')) throw error;
     console.error(JSON.stringify({error:error.message, code:error.statusCode ?? error.code ?? 'STUDIO_ERROR', ...report}));
     process.exitCode = 1;
@@ -123,11 +136,15 @@ function pinProject(root, videoId, jobs = false) {
   };
 }
 
-async function execute(argv,report) {
+function parseStudio(argv,strict = true) {
   const flags = Object.values(allowed).join(' ').split(' ').filter(Boolean);
-  const {values, positionals, tokens} = parseArgs({args:argv, allowPositionals:true, tokens:true,
+  return parseArgs({args:argv, strict, allowPositionals:true, tokens:true,
     options:{...Object.fromEntries(flags.map(k => [k, {type:'string'}])),
       plan:{type:'boolean'}, 'trace-browser':{type:'boolean'}, tailscale:{type:'boolean'}, renderers:{type:'boolean'}, once:{type:'boolean'}, open:{type:'boolean'}, json:{type:'boolean'}, help:{type:'boolean', short:'h'}}});
+}
+
+async function execute(argv,report) {
+  const {values, positionals, tokens} = parseStudio(argv);
   const [action, dir, videoId] = positionals;
   if (!action || values.help) return console.log(help);
   if (!Object.hasOwn(allowed, action)) throw Error('Unknown Studio command: '+action+'. See folio studio --help.');
@@ -140,6 +157,36 @@ async function execute(argv,report) {
     o[key] = values[key];
   }
   const print = data => console.log(JSON.stringify(data, null, 2));
+  if (action === 'look') {
+    const shot = o.target?.startsWith('scene/') && o.target.slice(6);
+    if (positionals.length !== 3 || !dir || !safeId(videoId) || videoId.length > 80 ||
+        videoId === 'projects' || !safeId(shot) || shot.length > 80 || shot === 'projects' ||
+        !o.request?.trim() || !o.host?.trim() || tokens.filter(t=>t.name==='json').length > 1) throw Error(help);
+    let look;
+    try {
+      const {root} = openStudio(dir,{checkPins:true});
+      const check = pinProject(root,videoId);
+      look = await import('./look-preview.mjs');
+      const guard = () => {
+        if (realpathSync(dir) !== root) throw new ReviewConflict('The Studio folder changed.');
+        check();
+      };
+      guard();
+      const result = look.resolveLook(root,{video:videoId,shot,request:o.request,host:o.host});
+      guard();
+      if (result?.blockers.length) process.exitCode = 3;
+      return print(result);
+    } catch (error) {
+      if (look && error instanceof ReviewConflict) {
+        process.exitCode = 3;
+        return print(look.stalePreview(videoId,shot));
+      }
+      report.lookError = look && error instanceof look.LookInputError
+        ? {code:error.code,error:error.message}
+        : {code:'INVALID_PROJECT',error:'Check the local Studio project, selected video and look installation.'};
+      throw error;
+    }
+  }
   if (action === 'discover') {
     if (!dir) throw Error('Supply at least one directory to discover projects in.');
     const {discoverProjects} = await import('./studio-queries.mjs');

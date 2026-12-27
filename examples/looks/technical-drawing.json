@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "technical-drawing",
+  "version": "1.0.0",
+  "stage": "scenes",
+  "skills": ["folio-label-placement"],
+  "checks": ["folio-cut-check"],
+  "toolPaths": [
+    {"picture": "remotion", "finish": "ffmpeg"},
+    {"picture": "hyperframes", "finish": "ffmpeg"}
+  ],
+  "slots": {"marker": "axle-marker"},
+  "controls": {
+    "ink": {"from": "theme.accent"},
+    "face": {"from": "label.face"},
+    "order": {"from": "callout.order"}
+  },
+  "placement": {
+    "gap": 24,
+    "inset": 54,
+    "captionBand": 0.18,
+    "minType": 42,
+    "markerSize": 36,
+    "leaderWidth": 2,
+    "labelWidth": 240,
+    "labelHeight": 72,
+    "padding": 8
+  }
+}

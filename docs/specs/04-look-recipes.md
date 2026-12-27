@@ -1,12 +1,12 @@
 # 04 · Reuse a visual treatment across shots and tools
 
-**Proposed · maintainer decision.** A creator can choose a look, see what it requires and move a callout for one shot. This proposal adds a recipe format and a placement planner. The examples describe future behavior. They do not install a renderer or run a job.
+**Accepted · read-only placement first.** [Decision #4](https://github.com/akshanshbhatt/folio/pull/4) starts with a [Workshop preview](../look-placement.md) so a designer can catch a collision before paying for a render. The first implementation covers 04-A through C. Renderer verification, interrupted jobs and editorial review remain separate work under 04-D through F.
 
 ## Business case
 
 A series producer pays twice when a good treatment exists only inside an old composition. An artist reconstructs it for the next episode, then a reviewer rediscovers its exceptions on a phone. A recipe should preserve the choices that define the look and leave room for a different subject, aspect ratio or artist.
 
-**Decision requested.** Prioritize one reusable treatment and two equivalent ways to author it. Start with a technical drawing. It has measurable geometry, timing and label constraints. Defer a marketplace, automatic style extraction, 3D occlusion and a general layout editor until creators can reproduce this simple case.
+**Decision.** Prioritize one reusable treatment and two equivalent ways to author it. Start with a technical drawing. It has measurable geometry, timing and label constraints. Defer a marketplace, automatic style extraction, 3D occlusion and a general layout editor until creators can reproduce this simple case.
 
 ### What success looks like
 
@@ -78,11 +78,11 @@ Add a versioned, declarative recipe file under a trusted recipe root. Ship the n
 }
 ~~~
 
-This is the proposed Workshop recipe. It describes the full intended toolchain, including the future finish check. Its slot names an asset ID, never the bytes or revision. The public pilot uses the redistributable Workshop marker. All scalar distances are design pixels at a short edge of 1080. The band is a fraction of frame height. Validate the schema and reject unknown fields, unsupported versions, nonfinite or negative dimensions, an empty order, missing bindings or an invalid fraction. Require positive type size and a nonempty usable rectangle.
+This is the [bundled Workshop recipe](../../examples/looks/technical-drawing.json). It describes the full intended toolchain, including the future finish check. Its slot names an asset ID, never the bytes or revision. The public pilot uses the redistributable Workshop marker. All scalar distances are design pixels at a short edge of 1080. The band is a fraction of frame height. Validate the schema and reject unknown fields, unsupported versions, nonfinite or negative dimensions, an empty order, missing bindings or an invalid fraction. Require positive type size and a nonempty usable rectangle.
 
 ### Read-only pilot for 04-A through C
 
-Start with the [two fresh Workshop videos](../studio-identity.md#try-two-videos) before the [later v3 exercise](../studio-identity-handoff.md). Use the [series defaults](../../examples/identity/series.json), bundled marker and registered face. The editor supplies one shot request and the host selects a trusted recipe. The following command is proposed. The implementation will supply the request files, matching help and recovery examples in `docs/look-placement.md`.
+Start with the [two fresh Workshop videos](../studio-identity.md#try-two-videos) before the [later v3 exercise](../studio-identity-handoff.md). Use the [series defaults](../../examples/identity/series.json), bundled marker and registered face. The editor supplies one shot request and the host selects a trusted recipe. Follow the [setup and recovery walkthrough](../look-placement.md) to create the project and run this command.
 
 ~~~sh
 node src/cli.mjs studio look "$p" gears \
@@ -196,11 +196,11 @@ Keep path-bearing inputs, observations and recipes local. The operator owns the 
 
 ## Documentation and acceptance plan
 
-Write the two-shot walkthrough and the failure messages first. Use synthetic art, the existing [renderer exercises](../renderers.md) and a new isolated Workshop fixture. Each row starts with a failing test in the named future suite. Run the existing renderer tests for regression coverage.
+Write the two-shot walkthrough and the failure messages first. Use synthetic art, the existing [renderer exercises](../renderers.md) and a new isolated Workshop fixture. Each row starts with a failing test. Run the existing renderer tests for regression coverage.
 
 | ID | First test and expected evidence | Documentation to prove |
 | --- | --- | --- |
-| 04-A | `look-recipes.test.mjs` rejects a missing marker or locked control override before a process starts. Unbound returns null. Unknown selected recipe blocks. No project or sibling edits. | Recipe reference and corrective messages |
+| 04-A | [Recipe tests](../../tests/look-recipes.test.mjs) check the bindings. [Studio tests](../../tests/studio-look.test.mjs) reject a missing marker or locked control override before rendering. Unbound returns null. Unknown selected recipe blocks. No project or sibling edits. | Recipe reference and corrective messages |
 | 04-B | `look-placement.test.mjs` reproduces all three boxes, checks a moving point and manual above placement, and repeats at half scale. | Wide and Short walkthrough |
 | 04-C | In the same suite block the right side only at frame 12. Use left for the full cue. Block all sides and assert obstacle IDs, frame numbers and unchanged type size. | Collision recovery guide |
 | 04-D | `look-renderers.test.mjs` checks both paths with the same clock. Decode frames 5, 6, 17 and 18. Detect the marker only on 6 and 17 among those samples, with bounds within one output pixel of the fixture. | Adapter guide and decoded contact sheet |

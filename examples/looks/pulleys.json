@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "recipe": {"id":"technical-drawing","version":"1.0.0"},
+  "picture": "hyperframes",
+  "fps": 30,
+  "frames": 30,
+  "scale": 1,
+  "labels": [{
+    "id": "axle",
+    "text": "Axle",
+    "startFrame": 6,
+    "endFrame": 18,
+    "priority": 1,
+    "anchor": [900,800]
+  }],
+  "obstacles": []
+}

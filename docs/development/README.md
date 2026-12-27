@@ -92,16 +92,16 @@ Use the [implementation PR outline](../../.github/PULL_REQUEST_TEMPLATE/implemen
 
 ### Worked example of a single slice
 
-Consider the proposed Workshop Short. The guide draft says a label that crosses the right margin moves to the left of the axle. The proposed acceptance case `04-B` supplies a frame 1080 pixels wide, a right limit of 1026, an anchor at x = 900, a 24 pixel gap and a label 240 pixels wide.
+In the [Workshop walkthrough](../look-placement.md), a label that crosses the right margin moves to the left of the axle. Acceptance case [04-B](../specs/04-look-recipes.md#placement-and-timing) supplies a frame 1080 pixels wide, a right limit of 1026, an anchor at x = 900, a 24 pixel gap and a label 240 pixels wide.
 
 | Evidence | What a reviewer should see |
 | --- | --- |
-| Before | A right-only calculation predicts a right edge at 1164. An actual failure still needs a test run. |
-| After | A future placement test should expect the horizontal interval [636, 876). |
-| Regression | The same rule on the wide diagram should still choose the right. |
-| Guide replay | Repeat both drawings, inspect a phone-sized proof and verify that the fallback left the series default intact. |
+| Before | `node --test tests/studio-look.test.mjs` failed because Studio did not recognize `--request`. |
+| After | The [placement test](../../tests/look-placement.test.mjs) checks that a right edge at 1164 rules out that side. The label spans [636, 876) on the left. |
+| Regression | The same rule on the wide drawing still chooses the right. |
+| Guide replay | Repeating the two drawings reproduced the expected boxes and left the series default intact. A forced clash identified the badge on frame 12. |
 
-When the test exists, record the actual test command and results. A coordinate assertion can prove bounds. A person still has to judge whether the lettering is readable.
+Run `node --test tests/look-placement.test.mjs tests/studio-look.test.mjs` to check both the geometry and the command. A coordinate assertion can prove bounds. A person still has to judge whether the rendered lettering is readable.
 
 ## Check the specification itself
 
