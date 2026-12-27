@@ -36,7 +36,7 @@ function permit(record, role) {
   }
 }
 
-function inspectSource(root, spec, role) {
+function inspectSource(root, spec, role, resolveFile) {
   need(object(spec), 'Expected an asset file declaration');
   permit(spec, role);
   const path = localPath(spec.file, 'Asset file');
@@ -46,16 +46,22 @@ function inspectSource(root, spec, role) {
     need(spec[key] === undefined || nonempty(spec[key]), 'Expected text for asset ' + key);
   }
   need(!spec.redistribute || nonempty(spec.rights), 'Shareable asset needs a rights statement: ' + path);
-  const asset = {path, ...stamp(realFile(root, path)), redistribute: spec.redistribute === true};
+  const asset = {path, ...stamp(resolveFile(root, path)), redistribute: spec.redistribute === true};
   need(spec.sha256 === undefined || spec.sha256 === asset.sha256, 'Declared SHA-256 differs for ' + path);
   need(spec.bytes === undefined || spec.bytes === asset.bytes, 'Declared byte count differs for ' + path);
   for (const key of ['rights', 'credit', 'source']) if (spec[key] !== undefined) asset[key] = spec[key];
   return asset;
 }
 
-export function resolveAssets(root, series, shot, context, role) {
+export function resolveAssets(root, series, shot, context, role, {resolveFile = realFile, strict = false} = {}) {
+  // Preserve legacy series reads. A reviewed identity must distinguish an
+  // omitted field from an invalid declaration that could drop a dependency.
+  function optional(value, fallback) {
+    need(!strict || value !== null, 'Expected an explicit asset value or an omitted field');
+    return value ?? fallback;
+  }
   need(safeId(role), 'Choose a valid asset handoff role');
-  const uses = shot.uses ?? [];
+  const uses = optional(shot.uses, []);
   need(Array.isArray(uses), 'Shot uses must be an array');
   const result = [];
   for (const use of uses) {
@@ -73,20 +79,21 @@ export function resolveAssets(root, series, shot, context, role) {
       variant = facts[0].value;
     }
     const state = lookup(def.variants, variant, 'variant of ' + use.asset);
-    const revision = use.revision ?? state.defaultRevision;
+    const revision = optional(use.revision, state.defaultRevision);
     const design = lookup(state.revisions, revision, 'revision of ' + use.asset + '/' + variant);
     const rep = lookup(design.representations, use.representation, 'representation of ' + use.asset);
     permit(state, role);
     permit(design, role);
-    const selected = inspectSource(root, rep, role);
-    const controls = names(rep.controls ?? [], 'representation controls');
-    const required = names(use.requires ?? [], 'required controls');
+    const selected = inspectSource(root, rep, role, resolveFile);
+    const controls = names(optional(rep.controls, []), 'representation controls');
+    const required = names(optional(use.requires, []), 'required controls');
     for (const control of required) {
       need(controls.includes(control), 'Missing control "' + control + '" on ' + use.asset + '/' + use.representation);
     }
-    need(Array.isArray(rep.dependencies ?? []), 'Representation dependencies must be an array');
-    const dependencies = (rep.dependencies ?? []).map(dep =>
-      inspectSource(root, typeof dep === 'string' ? {file: dep} : dep, role));
+    const declared = optional(rep.dependencies, []);
+    need(Array.isArray(declared), 'Representation dependencies must be an array');
+    const dependencies = declared.map(dep =>
+      inspectSource(root, typeof dep === 'string' ? {file: dep} : dep, role, resolveFile));
     names([selected.path, ...dependencies.map(dep => dep.path)], 'source and dependencies');
     result.push({asset: use.asset, variant, revision, representation: use.representation,
       controls, requires: required, ...selected, dependencies});

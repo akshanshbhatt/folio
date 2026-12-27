@@ -10,7 +10,7 @@ import {inputFiles} from './input-files.mjs';
 import {localPath, realFile, stamp} from './project-file.mjs';
 import {render, verifyMovie} from './render.mjs';
 import {productionInputs, studioContext} from './studio.mjs';
-import {registerStudioCut} from './studio-cuts.mjs';
+import {registerStudioCut, watchStudioFolders} from './studio-cuts.mjs';
 
 const need = (ok, msg) => { if (!ok) throw Error(msg); };
 const normalized = value => value.trim().replace(/\s+/gu, ' ');
@@ -127,6 +127,7 @@ export function compileEpisode(ctx, template) {
 
 function recordingSource(ctx, options, channel, episode) {
   const worker = options['voice-worker'];
+  need(worker || options['approve-voice']===undefined, 'Use --approve-voice with --voice-worker.');
   need(!(worker && options.recordings), 'Choose either --recordings or --voice-worker.');
   if (worker) return {voiceWorker:resolve(worker)};
   const saved = config(ctx,'audio').recordings;
@@ -162,12 +163,24 @@ export function studioJobContext(root, videoId, expected) {
   return ctx;
 }
 
+// Publication is final. Diagnostics cannot turn a saved cut or handoff
+// into a reported failure, or hold up the result waiting for an observer.
+export function reportFilmMetrics(observer,frames,files) {
+  if (!observer) return;
+  try {
+    Promise.resolve(observer({frames,bytes:files['film.mp4']?.bytes})).catch(()=>{});
+  } catch { /* The trace records missing measurements separately. */ }
+}
+
 export async function renderStudio(root, videoId, options) {
   const {version, profile = 'review', onProgress, checkpoint, beforeCommit} = options;
   need(typeof version === 'string' && /^v\d+[\w.-]*$/.test(version), 'Supply a new --version such as v2.');
   need(['review','master'].includes(profile), 'Choose --profile review or master.');
   checkpoint?.();
+  root = realpathSync(root);
   const ctx = studioJobContext(root, videoId, options.expected);
+  const folders = watchStudioFolders(root,ctx.directory,...(ctx.review
+    ? [join(root,'.folio','review'),join(ctx.directory,'review')] : []));
   need(!ctx.review?.versions.some(v => v.version === version), `Version ${version} already exists.`);
   onProgress?.({phase:'preparing', message:'Checking the source and saved stages'});
   const {channel, episode, definition} = sourceFor(ctx, options);
@@ -203,31 +216,39 @@ export async function renderStudio(root, videoId, options) {
   directory(out, e.id+'/'+profile, true);
   const cache = directory(ctx.directory, '.folio/render-cache', true);
   const bundle = await render({channel, e, brand, profile, subs, cache, out, quiet:true,
-    onProgress, checkpoint, recordings, voiceWorker, inputs:source});
+    onProgress, checkpoint, recordings, voiceWorker, approveVoice:options['approve-voice'], inputs:source});
   checkpoint?.();
   onProgress?.({phase:'verifying', message:'Checking the render files and transcript'});
   const qc = inspectBundle(bundle, {profile, subtitleMode:subs});
   const verified = watchOutputFiles('render'), receipt = join(bundle,'receipt.json');
   verified.add(receipt);
-  for (const name of Object.keys(json(receipt).files)) verified.add(join(bundle, localPath(name,'Bundle file')));
+  const {files} = json(receipt);
+  for (const name of Object.keys(files)) verified.add(join(bundle, localPath(name,'Bundle file')));
   checkTranscripts(join(bundle,'project/takes'), e, checkpoint);
   const file = join(bundle,'film.mp4');
   onProgress?.({phase:'verifying', message:'Checking the finished video and audio'});
   verifyMovie(file, qc, checkpoint);
   const build = {...e.studio, profile, revision:qc.revision, receipt:stamp(receipt).sha256, warnings};
-  // Rendering may take hours. Only lock writers for the final freshness check
-  // and registration. Never advance the active cut if the source has moved.
+  // Allow edits during media preparation. Check the original inputs again
+  // under the writer locks before advancing the active cut.
   onProgress?.({phase:'registering', message:'Checking for edits and registering the cut'});
   checkpoint?.();
-  beforeCommit?.();
-  await withLock(join(root,'.folio/studio.lock'), async () => {
+  need(folders(), 'The Studio folder changed during render. Check the original project.');
+  const checkCurrent = () => {
     source.check();
     takes?.check();
     verified.check();
     const current = studioContext(root,videoId);
     need(productionInputs(current).signature === build.signature, 'Studio inputs changed during render. Render again.');
-    await registerStudioCut(root, current.video, {version, bundle, build, expectedVersion:ctx.review?.active ?? null});
+  };
+  await registerStudioCut(root, ctx.video, {version, bundle, build, expectedVersion:ctx.review?.active ?? null}, {
+    checkCurrent,
+    withCommit(publish) {
+      beforeCommit?.();
+      return withLock(join(root,'.folio/studio.lock'), publish);
+    },
   });
+  reportFilmMetrics(options.onMetrics,qc.frames,files);
   return {video:videoId, version, profile, revision:qc.revision, bundle, file, inputs:build.inputs, warnings,
     width:qc.width, height:qc.height, fps:qc.fps, seconds:qc.seconds, captions:json(join(bundle,'timeline.json')).captions.length};
 }

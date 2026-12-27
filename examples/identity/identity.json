@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "file": "series.json",
+  "series": "workshop",
+  "episodes": {"gears": "gears", "pulleys": "pulleys"}
+}

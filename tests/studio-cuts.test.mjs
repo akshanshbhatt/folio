@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, relative, resolve} from 'node:path';
-import {ff, write} from '../src/common.mjs';
+import {ROOT, ff, write} from '../src/common.mjs';
 import {ReviewStore} from '../src/review-engine.mjs';
 import {registerStudioCut} from '../src/studio-cuts.mjs';
+import {changeStudio, initStudio} from '../src/studio.mjs';
 
 const video = {id: 'demo', title: 'Studio video'};
 function setup(t) {
@@ -51,9 +53,14 @@ test('studio imports an independent MP4, keeps source references and isolates re
   assert.deepEqual(readFileSync(cut), bytes);
   await store.upsertComment(video.id, {scope: 'frame', t: 0.25, text: 'Change the label.'});
   assert.ok(existsSync(join(folder, 'review/rounds/round-001/frames/c001_annotated.jpg')));
-  const other = join(dir, 'second studio');
-  mkdirSync(join(other, 'videos', video.id, 'cuts'), {recursive: true});
-  await registerStudioCut(other, video, {version: 'v1', file});
+  // 07-A · A fresh CLI process must still open the cut importer on demand.
+  const {root:other} = initStudio(join(dir, 'second studio'));
+  await changeStudio(other, {action:'add', data:video});
+  const cli = (action, ...args) => JSON.parse(execFileSync(process.execPath, [
+    join(ROOT, 'src/cli.mjs'), 'studio', action, other, video.id, ...args, '--json',
+  ], {cwd:dir, encoding:'utf8'}));
+  assert.deepEqual(cli('register', '--version', 'v1', '--file', file), {project_id:video.id, version:'v1'});
+  assert.equal(cli('context', '--target', 'script').review.active, 'v1');
   assert.equal(new ReviewStore(join(other, '.folio/review')).getState(video.id).rounds.length, 0);
   assert.equal(store.getState(video.id).rounds.length, 1);
   assert.equal(existsSync(join(root, 'review')), false);

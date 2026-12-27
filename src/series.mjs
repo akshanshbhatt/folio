@@ -2,6 +2,7 @@ import { constants, copyFileSync, existsSync, mkdirSync, realpathSync } from 'no
 import { dirname, join } from 'node:path';
 import { digest, json, safeId } from './common.mjs';
 import { localPath, realFile, stamp } from './project-file.mjs';
+import { copyIdentityFile } from './identity-copy.mjs';
 import { resolveAssets } from './series-assets.mjs';
 import { scriptFor } from './series-script.mjs';
 import { resolveContext } from './series-context.mjs';
@@ -21,13 +22,13 @@ export function validateBinding(binding) {
   need(binding.shot === undefined || safeId(binding.shot), 'Invalid seriesContext.shot');
 }
 
-export function openSeries(file) {
-  const manifest = realpathSync(file), root = dirname(manifest), series = json(manifest);
+export function openSeries(file, {read = json, resolveFile = realFile} = {}) {
+  const manifest = realpathSync(file), root = dirname(manifest), series = read(manifest);
   need(series?.version === 1 && safeId(series.id), 'Expected series version 1 and a series ID');
   const episodes = new Map();
   for (const path of list(series.episodes, 'episode files')) {
-    const source = realFile(root, localPath(path, 'episode'));
-    const episode = json(source);
+    const source = resolveFile(root, localPath(path, 'episode'));
+    const episode = read(source);
     need(safeId(episode.id) && !episodes.has(episode.id), 'Invalid or duplicate episode ID: ' + episode.id);
     episodes.set(episode.id, {file: source, data: episode});
   }
@@ -109,13 +110,18 @@ export function inspectProject(project, {episode: id, shot: shotId, role, includ
 
 export function inspectSeries(file, selection) { return inspectProject(openSeries(file), selection); }
 
-export function snapshotSeriesFiles(report, root, dest) {
+export function snapshotSeriesFiles(report, root, dest, {byDigest = false} = {}) {
   mkdirSync(dest, {recursive:true, mode:0o700});
   const copied = new Map();
   for (const shot of report.shots) {
     for (const context of Object.values(shot.roles)) {
       for (const asset of context.assets) {
         for (const entry of [asset, ...asset.dependencies]) {
+          if (byDigest) {
+            copyIdentityFile(root,dest,entry,copied.has(entry.sha256));
+            copied.set(entry.sha256,entry.bytes);
+            continue;
+          }
           const path = localPath(entry.path, 'series asset'), target = join(dest, path);
           if (copied.has(path)) {
             need(copied.get(path) === entry.sha256, 'Inconsistent series asset: ' + path);
