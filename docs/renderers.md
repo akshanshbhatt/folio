@@ -30,13 +30,15 @@ All adapters use FFmpeg and FFprobe on the local PATH. Install the optional tool
 
 The integration tests have run with HyperFrames **0.9.97** and Blender versions **4.5.11 LTS** and **5.3.1**. To pin the HTML renderer locally, install `hyperframes@0.9.97` in your tool directory and set `FOLIO_HYPERFRAMES_BIN` to its executable. `FOLIO_BLENDER_BIN` can point at the binary inside an installed Blender app. You can also specify `settings.executable` for either renderer. Each call runs a local CLI. Use local composition assets to keep the render self-contained. The example needs no account, remote script, or stock image. [HyperFrames CLI](https://hyperframes.heygen.com/packages/cli) · [Blender background rendering](https://docs.blender.org/manual/en/latest/advanced/command_line/render.html)
 
+For the [HyperFrames Workshop proof](look-proof.md#inspect-the-vertical-shot), set `FOLIO_HYPERFRAMES_BIN` and `HYPERFRAMES_BROWSER_PATH` to the absolute paths of the installed CLI and headless browser. The [HTML composition](../examples/looks/workshop.html) reads the staged layout, marker and typeface. You can verify this path independently of Remotion.
+
 ## Recover from a stalled scene render
 
 Suppose Studio is rendering the [wheel](studio.md#compare-the-four-wheels) with Blender. You press **Cancel** while Blender is drawing. Studio checks for pause and cancellation before launching an external scene and again when the adapter returns. Wait for the job status before starting another render. Leave temporary output alone during a pause. Folio rejects a plate changed while the job was parked.
 
 Each Remotion, HyperFrames or Blender scene in a Folio render has one hour to finish and a combined 32 MiB limit on standard output and error. If the adapter times out, exceeds that limit or fails, Folio rejects the plate even if the tool wrote a playable movie. The active cut stays in place. Check the local tool, scene complexity and logging before [retrying the job](studio.md#recover-from-changes-or-failure). Standalone adapter invocations and workflow commands have separate execution paths.
 
-On macOS and Linux, Folio stops the adapter’s process group on failure. On Windows it stops the direct child. Check for tools that launched separately or survived a host crash before retrying. Stopping local processes cannot undo a request a remote service already accepted.
+On macOS and Linux, Folio stops the adapter’s process group on failure. On cancellation or timeout, Remotion and HyperFrames have up to three seconds to close their browsers before Folio forces the group to stop. On Windows it stops the direct child. If the host cannot confirm cleanup, the adapter keeps the original failure and adds a warning to check local processes. Check for tools that launched separately or survived a host crash before retrying. Stopping local processes cannot undo a request a remote service already accepted.
 
 ## Set up Remotion
 
@@ -63,7 +65,7 @@ FOLIO_REMOTION_TEST=1 node src/cli.mjs workflow run examples/renderers/remotion.
 
 Find the voiced movie in the last stage’s `artifacts.movie.path`. The [React contact](../examples/renderers/pulse.jsx) lights up on frames 6 through 17 at 24 fps, just like the [HTML version](../examples/renderers/pulse.html). Run `node --test tests/remotion.test.mjs` with `FOLIO_REMOTION_ROOT` set to exercise the optional integration.
 
-For the [encoded Workshop proof](look-proof.md), use the existing Remotion installation with the bundled technical drawing. Check the label, marker and leader against the planned positions on every decoded frame.
+For the [Remotion Workshop proof](look-proof.md#prove-the-wide-shot), the [React composition](../examples/looks/workshop.jsx) receives the planned layout as props. Check the label, marker and leader on every decoded frame or [compare the same shot across both renderers](look-proof.md#check-the-same-shot-with-both-tools).
 
 ### Pass a React composition to a stage
 

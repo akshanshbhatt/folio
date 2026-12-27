@@ -6,7 +6,8 @@ import {existsSync,mkdtempSync,readFileSync,readdirSync,renameSync,rmSync,symlin
 import {tmpdir} from 'node:os';
 import {setTimeout as wait} from 'node:timers/promises';
 import {join} from 'node:path';
-import {ff,json,ROOT,treeHash,write} from '../src/common.mjs';
+import {canonical,digest,ff,json,ROOT,treeHash,write} from '../src/common.mjs';
+import {pulseEnvironment} from '../src/skill-pulse.mjs';
 import {registerStudioCut} from '../src/studio-cuts.mjs';
 import {readVideo} from '../src/studio.mjs';
 import {resolveLook} from '../src/look-preview.mjs';
@@ -14,47 +15,75 @@ import {workshop} from './fixtures/identity.mjs';
 
 const remotion = process.env.FOLIO_REMOTION_ROOT && process.env.FOLIO_REMOTION_BROWSER_BIN
   ? false : 'Set FOLIO_REMOTION_ROOT and FOLIO_REMOTION_BROWSER_BIN for the Workshop proof';
+const hyperframes = process.env.FOLIO_HYPERFRAMES_BIN && process.env.HYPERFRAMES_BROWSER_PATH
+  ? false : 'Set FOLIO_HYPERFRAMES_BIN and HYPERFRAMES_BROWSER_PATH for the Workshop proof';
+const renderers = Object.entries({remotion,hyperframes});
 const file = id => join(ROOT,'examples/looks',id+'.json');
 const host = join(ROOT,'examples/skills/timing-host.json');
 
-function run(root,video,request,{pin,flag='--json',status=0,env}={}) {
-  const preview = resolveLook(root,{video,shot:'axle',request,host});
+function run(root,video,request,{pin,flag='--json',status=0,env,hostFile=host}={}) {
+  const preview = resolveLook(root,{video,shot:'axle',request,host:hostFile});
   const before = treeHash(root);
   const result = spawnSync(process.execPath,[join(ROOT,'src/cli.mjs'),'studio','prove-look',root,video,
-    '--target','scene/axle','--request',request,'--host',host,'--preview',pin ?? preview.previewDigest,flag],
+    '--target','scene/axle','--request',request,'--host',hostFile,'--preview',pin ?? preview.previewDigest,flag],
     {timeout:115000,env:{...process.env,...env},maxBuffer:2*1024*1024});
   assert.ifError(result.error);
   assert.equal(treeHash(root),before);
   assert.equal(result.status,status,result.stderr.toString() || result.stdout.toString().slice(0,360));
-  assert.doesNotMatch(result.stderr.toString(),/PRIVATE|folio-identity-|\.ttf|\.jsx/);
+  assert.doesNotMatch(result.stderr.toString(),/PRIVATE|folio-identity-|\.ttf|\.jsx|\.html|layout\.json/);
   if (flag === '--sheet') {
     if (status===0) return result.stdout;
     assert.equal(result.stdout.length,0);
     return JSON.parse(result.stderr);
   }
-  assert.doesNotMatch(result.stdout.toString(),/PRIVATE|folio-identity-|Workshop palette|\.ttf|\.jsx/);
+  assert.doesNotMatch(result.stdout.toString(),/PRIVATE|folio-identity-|Workshop palette|\.ttf|\.jsx|\.html|layout\.json/);
   return JSON.parse(status===2 ? result.stderr : result.stdout);
 }
 
-test('04-D · decode the real Remotion Workshop plate and verify both cue boundaries', {skip:remotion}, async t => {
-  const {root} = await workshop(t);
-  const p = run(root,'gears',file('gears'));
-  assert.equal(p.verification.placement,'passed');
-  assert.equal(p.verification.finish,'unverified');
-  assert.equal(p.qualification,'unreviewed');
-  assert.match(p.proofDigest,/^[a-f0-9]{64}$/);
-  assert.equal(p.observed.frames,30);
-  assert.equal(p.observed.fps,30);
-  assert.deepEqual(p.observed.boundaries.map(b=>[b.frame,b.visible]),[[5,false],[6,true],[17,true],[18,false]]);
-  for (const b of p.observed.boundaries.filter(b=>b.visible)) {
-    for (const [part,expected] of Object.entries({box:[874,444,1114,516],marker:[832,462,868,498],leader:[868,479,874,481]})) {
-      assert.equal(b[part].length,4);
-      b[part].forEach((edge,i)=>assert.ok(Math.abs(edge-expected[i])<=1));
+function checkWorkshopProof(proof,plan,bounds) {
+  const {picture,width,height} = plan;
+  assert.equal(proof.picture,picture);
+  assert.equal(proof.previewDigest,plan.previewDigest);
+  assert.equal(proof.identityDigest,plan.identityDigest);
+  const scene = picture==='hyperframes' ? 'workshop.html' : 'workshop.jsx';
+  assert.equal(proof.sourceDigest,digest(readFileSync(join(ROOT,'examples/looks',scene))));
+  assert.equal(proof.environment.runtimeDigest,pulseEnvironment(picture).runtimeDigest);
+  assert.deepEqual(proof.verification,{placement:'passed',finish:'unverified'});
+  assert.equal(proof.qualification,'unreviewed');
+  const {proofDigest,...result} = proof;
+  assert.equal(proofDigest,digest('workshop-proof-v1',canonical(result)));
+  const {boundaries,...clock} = proof.observed;
+  assert.deepEqual(clock,{width,height,frames:30,fps:30});
+  assert.deepEqual(boundaries.map(b=>[b.frame,b.visible]),[[5,false],[6,true],[17,true],[18,false]]);
+  for (const row of boundaries.filter(b=>b.visible)) {
+    for (const [part,expected] of Object.entries(bounds)) {
+      assert.equal(row[part].length,4);
+      expected.forEach((edge,i)=>assert.ok(Math.abs(row[part][i]-edge)<=1));
     }
   }
+}
+
+for (const [picture,skip] of renderers) test('04-D · decode the wide Workshop plate with '+picture, {skip}, async t => {
+  const {root} = await workshop(t);
+  const request = join(root,'PRIVATE-wide.json');
+  write(request,{...json(file('gears')),picture});
+  const plan = resolveLook(root,{video:'gears',shot:'axle',request,host});
+  checkWorkshopProof(run(root,'gears',request),plan,{
+    box:[874,444,1114,516],marker:[832,462,868,498],leader:[868,479,874,481],
+  });
 });
 
-test('04-E · refuse an old preview and an undeclared renderer before attempting a render',async t => {
+test('03-F · the original HyperFrames Short moves the same marker treatment to the left',{skip:hyperframes},async t => {
+  const {root} = await workshop(t);
+  const request = file('pulleys');
+  const plan = resolveLook(root,{video:'pulleys',shot:'axle',request,host});
+  const proof = run(root,'pulleys',request,{env:{FOLIO_REMOTION_ROOT:''}});
+  checkWorkshopProof(proof,plan,{
+    box:[636,764,876,836],marker:[882,782,918,818],leader:[876,799,882,801],
+  });
+});
+
+test('04-E · refuse an old preview, unavailable tool or changed renderer without fallback',async t => {
   const {root} = await workshop(t);
   const env = {FOLIO_REMOTION_ROOT:''};
   const old = run(root,'gears',file('gears'),{status:3,pin:'0'.repeat(64),env});
@@ -64,16 +93,29 @@ test('04-E · refuse an old preview and an undeclared renderer before attempting
   const staleSheet = run(root,'gears',file('gears'),{flag:'--sheet',status:3,pin:'0'.repeat(64),env});
   assert.deepEqual(staleSheet,old);
   assert.equal(run(root,'gears',file('gears'),{pin:'PRIVATE',status:2,env}).code,'INVALID_INPUT');
-  const other = run(root,'pulleys',file('pulleys'),{status:3,env});
-  assert.equal(other.blockers[0].code,'UNSUPPORTED_PROOF');
+  for (const missing of [{FOLIO_HYPERFRAMES_BIN:''},{HYPERFRAMES_BROWSER_PATH:''}]) {
+    const other = run(root,'pulleys',file('pulleys'),{status:3,env:missing,flag:'--sheet'});
+    assert.equal(other.blockers[0].code,'PROOF_UNAVAILABLE');
+    assert.equal(other.proofDigest,null);
+  }
+  const path = join(root,'alternate.json'), hostFile = join(root,'disabled.json');
+  const pin = resolveLook(root,{video:'gears',shot:'axle',request:file('gears'),host}).previewDigest;
+  write(path,{...json(file('gears')),picture:'hyperframes'});
+  assert.equal(run(root,'gears',path,{status:3,pin}).blockers[0].code,'STALE_PREVIEW');
+  const current = resolveLook(root,{video:'gears',shot:'axle',request:path,host}).previewDigest;
+  write(hostFile,{schemaVersion:1,available:['remotion']});
+  assert.equal(run(root,'gears',path,{status:3,pin:current,hostFile}).blockers[0].code,'STALE_PREVIEW');
+  write(path,{...json(file('gears')),picture:'blender'});
+  assert.equal(run(root,'gears',path,{status:3,pin:current}).blockers[0].code,'STALE_PREVIEW');
   assert.equal(run(root,'gears',file('gears'),{status:3,env}).blockers[0].code,'PROOF_UNAVAILABLE');
 });
 
-test('04-D · a changed cue and moving point drive the vertical plate, including the last frame', {skip:remotion}, async t => {
+for (const [picture,skip] of renderers) test('04-D · a moving point and changed clock drive the Short with '+picture,
+  {skip}, async t => {
   const {root} = await workshop(t);
   const path = join(root,'PRIVATE-shot.json');
   const request = json(file('pulleys'));
-  request.picture = 'remotion';
+  request.picture = picture;
   const cue = request.labels[0];
   delete cue.anchor;
   Object.assign(cue,{startFrame:2,endFrame:7,anchors:[[900,800],[893,800],[884,811],[873,812],[848,820]]});
@@ -104,12 +146,13 @@ test('04-D · a current preview cannot expand the private Workshop proof to unre
   assert.equal(unsupported().blockers[0].code,'UNSUPPORTED_PROOF');
 });
 
-test('04-E · font drift or cancellation during a real proof leaves the selected files and prior cut alone',
-  {skip:remotion,timeout:120000},async t => {
+for (const [picture,skip] of renderers) test('04-E · font drift and cancellation protect the prior cut with '+picture,
+  {skip,timeout:120000},async t => {
     const {root,library} = await workshop(t);
     const tmp = mkdtempSync(join(tmpdir(),'folio-proof-run-'));
     t.after(()=>rmSync(tmp,{recursive:true,force:true}));
-    const request = file('gears'), face = join(library,'DMSans.ttf'), original = readFileSync(face);
+    const request = join(root,'shot.json'), face = join(library,'DMSans.ttf'), original = readFileSync(face);
+    write(request,{...json(file('gears')),picture});
     const prior = join(root,'prior.mp4');
     ff(['-f','lavfi','-i','testsrc2=s=160x90:r=30:d=1','-c:v','libx264','-preset','ultrafast',prior]);
     await registerStudioCut(root,readVideo(root,'gears'),{version:'v1',file:prior});

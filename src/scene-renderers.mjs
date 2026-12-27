@@ -106,7 +106,12 @@ export function runAdapter(name, profile, request,
           if (detached) process.kill(-child.pid,signal);
           else child.kill(signal);
         } catch (error) {
-          if (error.code !== 'ESRCH') failure = Error(name+' renderer cleanup uncertain. Check local processes.');
+          // The group may be exiting as the last pipes close. Keep the
+          // original timeout or cancellation visible alongside any warning.
+          if (error.code !== 'ESRCH' && !failure.cleanupUncertain) {
+            failure.cleanupUncertain = true;
+            failure.message += ' Renderer cleanup uncertain. Check local processes.';
+          }
         }
       }
     }
@@ -123,9 +128,10 @@ export function runAdapter(name, profile, request,
       if (failure || closed) return;
       failure = issue(reason);
       clearTimeout(timer);
-      // Remotion starts Chromium in a separate process group. Give its TERM
-      // handler time to close that browser before forcing a stalled adapter.
-      if (detached && name === 'remotion' && (reason === 'cancelled' || reason === 'timed out')) {
+      // Both browser renderers can start Chromium in a separate process
+      // group. Give the tool time to close it and flush its private profile.
+      if (detached && (name === 'remotion' || name === 'hyperframes') &&
+          (reason === 'cancelled' || reason === 'timed out')) {
         awaitingTerm = true;
         terminate('SIGTERM');
         timer = setTimeout(forceStop,3000);

@@ -165,7 +165,9 @@ export function inspectLookFrame(rgb,plan,frame) {
   };
   const box = measureBox(ink,row.box);
   const marker = measureMarker(dark,row.marker);
-  const leader = measureLeader(ink,row.leader,side,marker,box);
+  // A two-pixel line can straddle chroma samples. Require every pixel
+  // of the measured line to be dark and check its color across both rows.
+  const leader = measureLeader(dark,row.leader,side,marker,box);
   checkStroke(rgb,width,box);
   checkStroke(rgb,width,leader);
   const inkPixels = checkLabel(rgb,width,dark,box);

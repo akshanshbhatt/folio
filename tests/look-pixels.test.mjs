@@ -122,3 +122,13 @@ test('04-D · both the outline and leader need Workshop ink, including thin stro
     assert.throws(()=>inspectLookFrame(paint(wide,right,{[part]:color}),wide,6),mismatch,part+' '+color);
   }
 });
+
+test('04-D · a two-row leader can share chroma with paper while retaining both rows of contrast',() => {
+  const rgb = paint(wide,right);
+  // In the 24 fps HyperFrames encode the second row of the line shared
+  // chroma with the clear row below it. The line still spans all 12 pixels.
+  for (let x=868;x<874;x++) rgb.set([95,87,75],(480*wide.width+x)*3);
+  assert.deepEqual(inspectLookFrame(rgb,wide,6).leader,right.leader);
+  rgb.set([250,248,238],(480*wide.width+871)*3);
+  assert.throws(()=>inspectLookFrame(rgb,wide,6),mismatch);
+});

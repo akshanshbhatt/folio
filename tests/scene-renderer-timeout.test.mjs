@@ -94,6 +94,27 @@ test('04-E · cancelling an active renderer stops its process group and rejects 
   await stopped();
 });
 
+test('04-E · a group cleanup error preserves the cancellation and adds a safe warning',
+  {skip:process.platform==='win32'},async t => {
+    const {run,ready,stopped} = fixture(t,'late');
+    const controller = new AbortController();
+    const kill = process.kill.bind(process);
+    // Deliver the signal, then simulate a host that cannot confirm cleanup.
+    t.mock.method(process,'kill',(pid,signal) => {
+      if (pid < 0 && signal === 'SIGKILL') {
+        try { kill(pid,signal); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+        throw Object.assign(Error('PRIVATE'),{code:'EPERM'});
+      }
+      return kill(pid,signal);
+    });
+    const result = assert.rejects(run({signal:controller.signal,timeoutMs:5000}),
+      error => cancelled(error) && /cleanup uncertain/i.test(error.message));
+    for (let i=0;i<300 && !existsSync(ready);i++) await wait(10);
+    controller.abort();
+    await result;
+    await stopped();
+  });
+
 test('04-E · a failed launch leaves no process or cancellation listener', async t => {
   const {run,tmp,ready} = fixture(t,'late');
   const controller = new AbortController();

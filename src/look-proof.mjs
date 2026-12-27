@@ -3,8 +3,9 @@
 import {createHash} from 'node:crypto';
 import {closeSync,constants,fstatSync,lstatSync,mkdtempSync,openSync,readSync,
   realpathSync,rmSync,writeFileSync} from 'node:fs';
-import {delimiter,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
+import {basename,delimiter,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {tmpdir} from 'node:os';
+import {setTimeout as wait} from 'node:timers/promises';
 import {canonical,digest,ROOT} from './common.mjs';
 import {copyIdentityFile} from './identity-copy.mjs';
 import {identitySource} from './studio-identity.mjs';
@@ -13,15 +14,15 @@ import {pulseEnvironment} from './skill-pulse.mjs';
 import {resolveLook} from './look-preview.mjs';
 import {readLookRequest} from './look-recipes.mjs';
 
-const scene = join(ROOT,'examples/looks/workshop.jsx');
+const scenes = {remotion:'workshop.jsx',hyperframes:'workshop.html'};
 const license = '9af36190332437f5ecd09974de43c1f7c77a310a996cdd8ceb25628b458840e1';
 const hash = value => digest(canonical(value));
 const reasons = {
   STALE_PREVIEW:'Read the current shot, check the preview and retry with its digest.',
-  UNSUPPORTED_PROOF:'Use one full-size Workshop v2 Axle cue on the declared Remotion path. See docs/look-proof.md.',
-  PROOF_UNAVAILABLE:'Check the installed Remotion runtime, browser, FFmpeg and FFprobe.',
+  UNSUPPORTED_PROOF:'Use one full-size Workshop v2 Axle cue with Remotion or HyperFrames. See docs/look-proof.md.',
+  PROOF_UNAVAILABLE:'Check the selected renderer, browser, FFmpeg and FFprobe.',
   STAGING_FAILED:'Check the selected files and free space in the local temporary folder.',
-  RENDER_FAILED:'Check the local Remotion installation and the bounded test render.',
+  RENDER_FAILED:'Check the local renderer installation and the bounded test render.',
   CHECK_FAILED:'The plate failed the clock or decoded picture check. Inspect the cue and local tool versions.',
   PROOF_CANCELLED:'Proof cancelled. Recheck the preview before starting a new attempt.',
   CLEANUP_FAILED:'Check the private temporary proof folder before retrying.',
@@ -30,7 +31,7 @@ const reasons = {
 function supported(plan,request) {
   const {marker,face} = plan.assets;
   const [cue] = request.labels;
-  return plan.picture === 'remotion' && plan.scale === 1 &&
+  return Object.hasOwn(scenes,plan.picture) && plan.scale === 1 &&
     Math.max(plan.width,plan.height) === 1920 && Math.min(plan.width,plan.height) === 1080 &&
     Number.isInteger(plan.fps) && plan.fps >= 1 && plan.fps <= 60 && plan.frames <= 60 &&
     request.labels.length === 1 && cue.text === 'Axle' && cue.startFrame > 0 &&
@@ -42,11 +43,11 @@ function supported(plan,request) {
 
 // Share host discovery with the timed plate. Exclude its unrelated cue and
 // fixture from this operation's evidence. No timing decision is consulted.
-function environment() {
-  const setup = pulseEnvironment('remotion');
+function environment(picture) {
+  const setup = pulseEnvironment(picture);
   if (!setup) return null;
   const {fixtureDigest,...runtime} = setup;
-  const composition = readProofSource(scene);
+  const composition = readProofSource(join(ROOT,'examples/looks',scenes[picture]));
   const checker = ['look-proof','look-pixels','look-decode','skill-video-check','ffmpeg-pipe']
     .map(name => readProofSource(join(ROOT,'src',name+'.mjs')).hash);
   return {runtime,composition,checkerDigest:digest(...checker)};
@@ -102,12 +103,18 @@ function stage(dir,source,plan,request,composition) {
     writeFileSync(path,content,{flag:'wx',mode:0o600});
     return remember(path,createHash('sha256').update(content).digest('hex'));
   };
-  inputs.composition = write('workshop.jsx',composition.text);
+  const html = plan.picture === 'hyperframes';
+  // Only the two validated dimensions enter HTML. The clock is expanded
+  // by the adapter. Layout data stays in a separate local JSON asset.
+  inputs.composition = write(scenes[plan.picture],html
+    ? composition.text.replaceAll('@@width@@',String(width)).replaceAll('@@height@@',String(height))
+    : composition.text);
   inputs.cues = write('clock.json',JSON.stringify({fps,shots:[{id:'axle',frames,actions}]}));
   inputs.props = write('layout.json',JSON.stringify({text,fontSize,ink:plan.controls.ink.value,
     rows:plan.placements[0].frames}));
-  const settings = {width,height,compositionId:'WorkshopCallout',
-    assets:{marker:'public/marker.svg',face:'public/drawing.ttf'}};
+  const settings = html
+    ? {quality:'high',assets:{marker:'marker.svg',face:'drawing.ttf',props:'layout.json'}}
+    : {width,height,compositionId:'WorkshopCallout',assets:{marker:'public/marker.svg',face:'public/drawing.ttf'}};
   const input = {inputs,settings,outputs:{video:join(dir,'plate.mp4')}};
   const intact = () => [...pins].every(([file,pin]) => hash(filePin(file)) === hash(pin));
   return {input,intact};
@@ -133,7 +140,8 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
     if (source?.selection.identityDigest !== plan.identityDigest) return block('STALE_PREVIEW');
 
     phase = 'PROOF_UNAVAILABLE';
-    const host = environment();
+    const {picture} = plan;
+    const host = environment(picture);
     if (!host) return block(phase);
     const [{runAdapter},{decodeLookPlate},{inspectLookFrame}] = await Promise.all([
       import('./scene-renderers.mjs'),import('./look-decode.mjs'),import('./look-pixels.mjs'),
@@ -145,19 +153,26 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
     if (rel !== '..' && !rel.startsWith('..'+sep) && !isAbsolute(rel)) return block(phase);
     dir = mkdtempSync(join(parent,'folio-look-'));
     owner = lstatSync(dir,{bigint:true});
-    const env = {HOME:dir,TMPDIR:dir,PATH:process.env.PATH.split(delimiter).filter(isAbsolute).join(delimiter),
-      FOLIO_REMOTION_ROOT:process.env.FOLIO_REMOTION_ROOT,FOLIO_REMOTION_BROWSER_BIN:process.env.FOLIO_REMOTION_BROWSER_BIN};
+    const tool = picture === 'hyperframes' ? {
+      FOLIO_HYPERFRAMES_BIN:process.env.FOLIO_HYPERFRAMES_BIN,
+      HYPERFRAMES_BROWSER_PATH:process.env.HYPERFRAMES_BROWSER_PATH,
+      HYPERFRAMES_NO_OPTIONAL_INSTALL:'1',HYPERFRAMES_NO_AUTO_INSTALL:'1',
+      HYPERFRAMES_NO_ORPHAN_CLEANUP:'1',HYPERFRAMES_OWNER:basename(dir),HF_STATIC_DEDUP:'false',
+    } : {
+      FOLIO_REMOTION_ROOT:process.env.FOLIO_REMOTION_ROOT,FOLIO_REMOTION_BROWSER_BIN:process.env.FOLIO_REMOTION_BROWSER_BIN,
+    };
+    const env = {...tool,HOME:dir,TMPDIR:dir,PATH:process.env.PATH.split(delimiter).filter(isAbsolute).join(delimiter)};
     const {input,intact} = stage(dir,source,plan,request,host.composition);
     const recheck = () => {
       phase = 'STALE_PREVIEW';
       signal.throwIfAborted();
       guard();
       if (!owns() || resolveLook(root,options)?.previewDigest !== previewDigest ||
-          hash(environment()) !== hash(host) || !intact()) throw Error();
+          hash(environment(picture)) !== hash(host) || !intact()) throw Error();
     };
     recheck();
     phase = 'RENDER_FAILED';
-    await runAdapter('remotion','review',input,{env,signal,timeoutMs:90_000});
+    await runAdapter(picture,'review',input,{env,signal,timeoutMs:90_000});
     phase = 'CHECK_FAILED';
     videoFile = input.outputs.video;
     plate = filePin(videoFile);
@@ -166,12 +181,13 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
     const {observed,sheet} = await decodeLookPlate(videoFile,plan,{env,signal,inspect:inspectLookFrame});
     recheck();
 
-    const result = {schemaVersion:1,video,shot,picture:'remotion',operation:'workshop-callout',
+    const result = {schemaVersion:1,video,shot,picture,operation:'workshop-callout',
       previewDigest,identityDigest:plan.identityDigest,sourceDigest:host.composition.hash,
       environment:host.runtime,checkerDigest:host.checkerDigest,plateSha256:plate.sha256,
       observed,verification:{placement:'passed',finish:'unverified'},qualification:'unreviewed',blockers:[]};
     return {report:{...result,proofDigest:digest('workshop-proof-v1',canonical(result))},sheet};
   } catch (error) {
+    if (error?.cleanupUncertain) return block('CLEANUP_FAILED');
     const frame = phase === 'CHECK_FAILED' && Number.isInteger(error?.frame) ? {frame:error.frame} : {};
     return block(signal.aborted ? 'PROOF_CANCELLED' : phase,frame);
   } finally {
@@ -181,7 +197,20 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
         // A replacement may belong to another writer. Withhold even a
         // completed sheet and leave the private directory for inspection.
         if (videoFile && (!plate || hash(filePin(videoFile)) !== hash(plate))) throw Error();
-        rmSync(dir,{recursive:true,force:true});
+        // Chromium can finish flushing its private profile just after
+        // HyperFrames exits. Retry only a busy scratch directory from an
+        // interrupted adapter, while the original directory is still ours.
+        for (let retry=0;;retry++) {
+          try {
+            rmSync(dir,{recursive:true,force:true});
+            break;
+          } catch (error) {
+            if (plan.picture !== 'hyperframes' || phase !== 'RENDER_FAILED' || retry >= 3 ||
+                !['ENOTEMPTY','EBUSY'].includes(error.code)) throw error;
+            await wait(50*(retry+1));
+            if (!owns()) throw Error();
+          }
+        }
       } catch { return block('CLEANUP_FAILED'); }
     }
   }

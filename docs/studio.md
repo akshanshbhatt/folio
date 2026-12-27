@@ -86,7 +86,7 @@ node src/cli.mjs studio rename "$P" sunrise --base 2 --title "First light"
 
 To [inspect the look of a shot](studio-identity.md), run `studio identity DIR VIDEO --target scene/ID` locally. It previews the designer’s rules and selected files. A video without a library mapping returns `null`. Follow the [save and recovery guide](studio-identity.md#save-a-reviewed-selection) to pin a reviewed selection separately from the scene draft.
 
-To [preview a Workshop callout](look-placement.md), use `studio look` with a shot request and a local guide inventory. Check the marker, leader and label on every visible frame before rendering. The preview reads the current designer choices and leaves saved cuts alone. To [check the encoded drawing](look-proof.md), run `studio prove-look` separately with the preview digest.
+To [preview a Workshop callout](look-placement.md), use `studio look` with a shot request and a local guide inventory. Check the marker, leader and label on every visible frame before rendering. The preview reads the current designer choices and leaves saved cuts alone. To [check the encoded drawing](look-proof.md), run `studio prove-look` with the preview digest for the selected renderer. Switching between Remotion and HyperFrames requires a fresh preview.
 
 ### Read a Script from a fresh process
 
