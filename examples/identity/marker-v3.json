@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "asset": "axle-marker",
+  "variant": "standard",
+  "revision": "v3",
+  "representation": "svg",
+  "file": "marker-v3.svg",
+  "roles": ["designer"],
+  "source": "Workshop drawing desk",
+  "rights": "Original Workshop marker approved for redistribution",
+  "redistribute": true
+}
