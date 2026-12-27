@@ -6,6 +6,7 @@ import {dirname, join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {digest, removeOwnedFile, writeExclusive} from './common.mjs';
 import {checksum, directory, entry, history, revisionRecord, shotFolder, verifyFiles} from './identity-history.mjs';
+import {identityHandoff} from './identity-handoff.mjs';
 import {withLock} from './integrity.mjs';
 import {snapshotSeriesFiles} from './series.mjs';
 import {identityBinding, IdentityError, identitySource, resolveIdentity, validateIdentityTarget} from './studio-identity.mjs';
@@ -18,15 +19,20 @@ const verifySaved = (host,row) => verifyFiles(host,row.selection,{revision:row.r
 const receipt = ({revision,selection},replayed) => ({revision,identityDigest:selection.identityDigest,replayed});
 
 function parse(options) {
-  const {plan,saved,relink,accept,base} = options, count = Object.keys(options).length;
+  const {plan,saved,relink,accept,base,handoff,edition,approve} = options, count = Object.keys(options).length;
   const integer = value => typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value) && Number.isSafeInteger(+value);
   if (count === 1) {
     if (plan === true) return {plan};
     if (saved === 'latest' || (integer(saved) && +saved > 0)) return {saved};
     if (integer(relink) && +relink > 0) return {relink:+relink};
   }
+  if (integer(saved) && +saved > 0) {
+    if (count === 2 && ['agent','renderer'].includes(handoff)) return {saved:+saved,handoff};
+    if (typeof edition === 'string' && edition.trim() &&
+        (count === 2 || (count === 3 && checksum(approve)))) return {saved:+saved,edition,approve};
+  }
   if (count === 2 && checksum(accept) && integer(base) && +base < Number.MAX_SAFE_INTEGER) return {accept,base:+base};
-  throw new IdentityError('Choose --plan, --saved latest|N, --relink N or --accept APPROVAL_DIGEST --base N.');
+  throw new IdentityError('Choose one identity action. Handoff and edition require a numbered --saved N.');
 }
 
 function checkHost({root,video,owner},writing = false) {
@@ -164,7 +170,7 @@ async function publish(host,action,signal) {
     guard();
     return withLock(join(series,'.folio/series-edit.lock'),() => {
       guard();
-      return save(host,action,guard);
+      return action.approve ? identityHandoff(host,action,guard) : save(host,action,guard);
     },wait);
   },wait);
 }
@@ -176,11 +182,14 @@ export async function identityOperation(folder,request,options,{signal} = {}) {
     const {root} = openStudio(folder,{checkPins:true});
     const host = {root,video,shot,owner:studioBinding(root,videoFolder(root,video))};
     checkHost(host);
+    if (action.approve) return await publish(host,action,signal);
+    if (action.handoff || action.edition) return identityHandoff(host,action,() => checkHost(host));
     if (action.plan || action.saved) return review(host,action);
     return await publish(host,action,signal);
   } catch (error) {
     if (error instanceof IdentityError) throw error;
     if (error.code === 'LOCK_TIMEOUT') throw new IdentityError('Another writer is busy. Wait and retry the same request.',409);
+    if (action.edition) throw new IdentityError('Cannot confirm this edition. Inspect the destination and verify any existing edition before retrying.',503);
     if (action.plan || action.saved) throw new IdentityError('Cannot verify this identity. Check the project and saved history.');
     throw new IdentityError('Identity update unconfirmed. Check --saved latest and the library before retrying.',503);
   }

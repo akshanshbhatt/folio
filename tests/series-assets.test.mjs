@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, linkSync, writeFileSync, existsSync, readdirSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, linkSync, writeFileSync, existsSync, readdirSync, renameSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -201,4 +201,70 @@ test('a pinned HTML delivery preserves links to companion files and excludes pat
   symlinkSync(privateFile,alias);
   assert.throws(()=>pinEdition(other,report(),{leak:alias},root,exported),/outside/);
   assert.equal(existsSync(other),false);
+});
+
+test('02-H · unexpected files during final access checks cannot enter a verified edition', t => {
+  const {base,root,report} = project(t), target = join(base,'edition');
+  const beforePublish = () => {
+    const stage = readdirSync(base).find(name => name.startsWith('.folio-edition-'));
+    writeFileSync(join(base,stage,'PRIVATE'),'unexpected');
+  };
+  assert.throws(() => pinEdition(target,report(),{},root,undefined,{beforePublish}),/Unexpected files/);
+  assert.equal(existsSync(target),false);
+});
+
+test('02-H · a replaced staging directory survives failed publication and cannot pass as our edition', t => {
+  const {base,root,report} = project(t), target = join(base,'edition');
+  let stage;
+  const beforePublish = () => {
+    stage = join(base,readdirSync(base).find(name => name.startsWith('.folio-edition-')));
+    renameSync(stage,join(base,'original'));
+    mkdirSync(stage);
+    writeFileSync(join(stage,'sentinel'),'preserve');
+    throw Error('Permission changed');
+  };
+  assert.throws(() => pinEdition(target,report(),{},root,undefined,{beforePublish}),/Permission changed/);
+  assert.equal(existsSync(target),false);
+  assert.equal(readFileSync(join(stage,'sentinel'),'utf8'),'preserve');
+});
+
+test('02-H · an ambiguous or modified edition manifest never passes the reviewed revision', t => {
+  const {base,root,report} = project(t), target = join(base,'edition');
+  const edit = (file,change) => writeFileSync(file,change(readFileSync(file,'utf8')));
+  const duplicate = text => text.replace('"asset":','"asset":"PRIVATE","asset":');
+  for (const change of [duplicate, text => text+' ']) {
+    const beforePublish = () => {
+      const stage = readdirSync(base).find(name => name.startsWith('.folio-edition-'));
+      edit(join(base,stage,'edition.json'),change);
+    };
+    assert.throws(() => pinEdition(target,report(),{},root,undefined,{beforePublish}));
+    assert.equal(existsSync(target),false);
+  }
+  const receipt = pinEdition(target,report(),{},root);
+  const file = join(target,'edition.json'), original = readFileSync(file,'utf8');
+  for (const change of [duplicate, text => text.replace('"series":','"series":"PRIVATE","series":'),
+    text => text.replace('"version": 1','"version": 1.00000000000000001')]) {
+    const altered = change(original);
+    assert.notEqual(altered,original);
+    writeFileSync(file,altered);
+    assert.throws(() => verifyEdition(target,receipt.revision),error => !error.message.includes('PRIVATE'));
+  }
+});
+
+test('02-H · invalid UTF-8 cannot stand in for a printed replacement character', t => {
+  const {base,root,rig,report} = project(t), target = join(base,'edition');
+  rig.credit = 'Artist \uFFFD';
+  const receipt = pinEdition(target,report(),{},root);
+  const file = join(target,'edition.json'), original = readFileSync(file);
+  const start = original.indexOf('\uFFFD');
+  assert.ok(start >= 0);
+  writeFileSync(file,Buffer.concat([original.subarray(0,start),Buffer.from([255]),original.subarray(start+3)]));
+  assert.throws(() => verifyEdition(target,receipt.revision));
+});
+
+test('02-H · empty directories cannot disclose unlisted names in a verified edition', t => {
+  const {base,root,report} = project(t), target = join(base,'edition');
+  const receipt = pinEdition(target,report(),{},root);
+  mkdirSync(join(target,'sources','PRIVATE-folder'));
+  assert.throws(() => verifyEdition(target,receipt.revision),error => !error.message.includes('PRIVATE'));
 });

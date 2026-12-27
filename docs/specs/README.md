@@ -21,6 +21,8 @@ The [creative identity decision](02-creative-identity.md) connects an explicitly
 
 For 02-D through F, check [saves and relinking](../../tests/studio-identity-snapshots.test.mjs), [file copying](../../tests/identity-copy.test.mjs) and [publication failures](../../tests/studio-identity-publication.test.mjs). The [interruption tests](../../tests/studio-identity-interruption.test.mjs) cover 08-G at the private revision link.
 
+For 02-G and H, [adopt a new marker on one shot](../studio-identity-handoff.md). The [adoption test](../../tests/studio-identity-adoption.test.mjs) verifies the old edition. Check the [recipient payloads](../../tests/studio-identity-handoff.test.mjs) and [source permissions](../../tests/studio-identity-edition.test.mjs) before connecting jobs.
+
 The [skill registry decision](01-skill-registry.md) covers local discovery and assignment previews. Follow the [Workshop walkthrough](../skills.md) and check the [CLI examples](../../tests/skills-cli.test.mjs), [package validation](../../tests/skill-files.test.mjs), [traversal](../../tests/skill-index.test.mjs) and [plan tests](../../tests/skill-plan.test.mjs). Studio handoff remains a separate decision.
 
 ~~~mermaid

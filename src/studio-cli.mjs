@@ -27,6 +27,8 @@ folio studio identity DIR VIDEO --target scene/ID [--json]
   Inspect the designer's rules and assets locally. An unbound video returns null.
   Use --plan to review, then --accept APPROVAL_DIGEST --base N to save.
   Use --saved latest|N to verify or --relink N to restore missing copies. See docs/studio-identity.md.
+  With --saved N, use --handoff agent|renderer for a local brief, or --edition DIR to review a source edition.
+  Repeat --saved N --edition DIR with --approve DIGEST to export. See docs/studio-identity-handoff.md.
 folio studio ops --help   List videos, stages, scenes, dependencies and revisions. Preview and apply a Script edit.
 folio studio renderer DIR VIDEO --target scene/ID --base N --use folio|remotion|hyperframes|blender [--channel DIR [--episode ID]]
 folio studio compare DIR VIDEO --target KEY --from N [--to N]
@@ -48,7 +50,7 @@ const allowed = {
   init:projectFlags, demo:'format renderers', serve:'port open tailscale channel episode recordings trace-dir', discover:'', list:'', search:'video',
   add:videoFlags, 'edit-project':'base '+projectFlags, 'edit-video':'base '+videoFlags, rename:'base title',
   performance:'base standout tags note', context:'target agent channel episode', compare:'target from to', jobs:'id',
-  identity:'target plan accept base saved relink', renderer:'target base use channel episode',
+  identity:'target plan accept base saved relink handoff edition approve', renderer:'target base use channel episode',
   save:'target base if-assignment file outputs workflow stage role summary status agent', note:'target base author text',
   restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
   render:'version channel episode source-version recordings voice-worker approve-voice profile subs trace-dir trace-browser', deliver:'version dir trace-dir trace-browser',

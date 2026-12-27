@@ -6,6 +6,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Studio and review
 
+- [Update the artwork in one video](docs/studio-identity-handoff.md) while preserving earlier editions. Prepare separate agent and renderer instructions, then review any editable files before export.
 - [Save the look of one shot](docs/studio-identity.md#save-a-reviewed-selection) from a private series library. Verify the selected artwork, typeface and dependencies offline, recover an interrupted save or relink identical files after a move.
 - [Trace agent handoffs and audio requests](docs/studio-tracing.md#follow-an-agent-or-audio-request) with `--trace-dir` on `studio serve` or `studio render`. Check queue time, first response, validation and saving. See which attempts might use a provider account before retrying.
 - [Read Script context and review notes](docs/studio.md#check-one-video-for-review-work) without loading the audio waveform. Studio reads the selected review records once per request and picks up new submissions on the next read.
