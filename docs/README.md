@@ -20,6 +20,7 @@ For a production that spans several tools, [choose a backend](production.md), [s
 | Find a production skill | [Skill registry](skills.md) | Browse by stage, tool or look and check the prerequisites before an assignment |
 | Repeat a production process | [Design a workflow](workflow-design.md) · [Run, revise and review it](workflows.md) | A graph of jobs with declared owners, inputs, outputs and approvals |
 | Inspect a shot’s look | [Creative identity](studio-identity.md) | Compare the rules, font and artwork shared by two Studio videos |
+| Place a callout | [Workshop preview](look-placement.md) | Find a side that fits every frame and trace a collision back to its cause |
 | Keep continuity across episodes | [Series guide](series/README.md) · [Commands](series/commands.md) | Reusable assets, performance settings, story context and a way to trace affected shots |
 | Animate a diagram or map | [Motion studio](motion-studio.md) · [Map studio](map-studio.md) | Editable direction, timed tracks, rendered footage and decoded frame checks |
 

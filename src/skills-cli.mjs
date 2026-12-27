@@ -64,7 +64,7 @@ function readInput(file, label) {
   }
 }
 
-function readHost(file) {
+export function readHost(file) {
   if (!file) return {available:[]};
   const host = readInput(file,'host');
   const record = obj => obj && typeof obj === 'object' && !Array.isArray(obj);

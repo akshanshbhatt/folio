@@ -38,7 +38,7 @@ Expect different episode IDs and `identityDigest` values. Both results select `t
 - `axle-marker` selects the `standard` variant, revision `v2`, as SVG.
 - `drawing-face` selects the `regular` variant, revision `v1`, as TTF.
 
-Compare each asset’s `sha256` and `bytes` across the reports. Matching stamps confirm the same file content. Check that your tools actually support the controls and glyphs and that you may use the material. The same placement preference can lead to different coordinates in a Short. The preview does not calculate positions.
+Compare each asset’s `sha256` and `bytes` across the reports. Matching stamps confirm the same file content. Check that your tools actually support the controls and glyphs and that you may use the material. The same placement preference can lead to different coordinates in a Short. Use the separate [Workshop placement preview](look-placement.md) to calculate positions and diagnose blocked frames.
 
 ## Resolve a conflict
 

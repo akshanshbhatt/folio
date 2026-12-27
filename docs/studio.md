@@ -86,6 +86,8 @@ node src/cli.mjs studio rename "$P" sunrise --base 2 --title "First light"
 
 To [inspect the look of a shot](studio-identity.md), run `studio identity DIR VIDEO --target scene/ID` locally. It previews the designer’s rules and selected files. A video without a library mapping returns `null`. Follow the [save and recovery guide](studio-identity.md#save-a-reviewed-selection) to pin a reviewed selection separately from the scene draft.
 
+To [preview a Workshop callout](look-placement.md), use `studio look` with a shot request and a local guide inventory. Check the marker, leader and label on every visible frame before rendering. The preview reads the current designer choices and leaves saved cuts alone.
+
 ### Read a Script from a fresh process
 
 An agent needs the current Script assignment before drafting. Run this example from the checkout in a POSIX shell. Setup creates a disposable project. The context command starts a new Node process and reads the project without opening Studio or loading the browser, drawing library or movie renderer.
