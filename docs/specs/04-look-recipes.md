@@ -1,6 +1,6 @@
 # 04 · Reuse a visual treatment across shots and tools
 
-**Accepted · read-only placement first.** [Decision #4](https://github.com/akshanshbhatt/folio/pull/4) starts with a [Workshop preview](../look-placement.md) so a designer can catch a collision before paying for a render. The first implementation covers 04-A through C. Renderer verification, interrupted jobs and editorial review remain separate work under 04-D through F.
+**Accepted · read-only placement first.** [Decision #4](https://github.com/akshanshbhatt/folio/pull/4) starts with a [Workshop preview](../look-placement.md) so a designer can catch a collision before paying for a render. The planner covers 04-A through C. The first [Remotion proof](../look-proof.md) exercises the Workshop portion of 04-D and E in isolation. HyperFrames placement, qualified production handoff, concurrent registration and 04-F editorial review remain open.
 
 ## Business case
 
@@ -181,7 +181,7 @@ Log the candidate decision and frame IDs locally. Recheck source pins at job sta
 
 ### Failure modes and recovery
 
-Use the [failure review](../development/failure-modes.md) before each slice. A preview is local and disposable. No Studio or renderer job consumes it yet.
+Use the [failure review](../development/failure-modes.md) before each slice. A preview is local and disposable. The separate proof command recomputes the layout before rendering. It stages only the approved Workshop inputs and verifies the result without registering it. Production jobs never consume the preview.
 
 | Case and consequence | Safe response and evidence to require |
 | --- | --- |

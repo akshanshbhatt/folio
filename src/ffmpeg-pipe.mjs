@@ -2,10 +2,10 @@ import {spawn} from 'node:child_process';
 
 // Each raw video pipe has one reader or writer. Only the outstanding frame
 // (or final close) needs a timer and a way to interrupt its wait.
-export function ffmpegPipe(args,role,{checkpoint,pipeTimeoutMs = 120_000} = {}) {
+export function ffmpegPipe(args,role,{checkpoint,pipeTimeoutMs = 120_000,env} = {}) {
   const detached = process.platform !== 'win32';
   const stdio = role === 'decoder' ? ['ignore','pipe','pipe'] : ['pipe','ignore','pipe'];
-  const child = spawn('ffmpeg',args,{detached,stdio});
+  const child = spawn('ffmpeg',args,{detached,stdio,env});
   let failure, interrupt, closed = false, bytes = 0, tail = '';
   const message = detail => Error('FFmpeg '+role+' '+detail);
   function fail(error) {

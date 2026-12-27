@@ -1,6 +1,7 @@
 // A scene may have several implementations. Only the selected one executes.
 // Paths refer to files in the trusted channel, never to programs on the host.
 import {spawn} from 'node:child_process';
+import {addAbortListener} from 'node:events';
 import {linkSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {ROOT, digest, exists, json, safeId, write} from './common.mjs';
@@ -83,34 +84,52 @@ export function pictureSource(shot, channel, inputs) {
 // The adapter may launch a browser, renderer and encoder. Drain both pipes
 // without retaining tool logs or returning them in the public job history.
 export function runAdapter(name, profile, request,
-    {timeoutMs = 3_600_000, maxOutputBytes = 32*1024*1024, env = process.env} = {}) {
+    {timeoutMs = 3_600_000, maxOutputBytes = 32*1024*1024, env = process.env, signal} = {}) {
+  const issue = reason => Error(name+' scene renderer '+reason+'. Check the local tool and scene before retrying.');
+  if (signal !== undefined && !(signal instanceof AbortSignal)) return Promise.reject(issue('failed to start'));
+  if (signal?.aborted) return Promise.reject(issue('cancelled'));
   const input = JSON.stringify(request);
   const detached = process.platform !== 'win32';
   if (profile === 'review') env = {...env, FOLIO_REMOTION_TEST:'1'};
+  let cancellation;
   return new Promise((resolve,reject) => {
+    if (signal?.aborted) return reject(issue('cancelled'));
     const deadline = performance.now()+timeoutMs;
     const child = spawn(process.execPath,[adapter,name],{detached,env,stdio:'pipe'});
-    let bytes = 0, failure, closed = false;
+    let bytes = 0, failure, closed = false, awaitingTerm = false;
     let timer = setTimeout(() => stop('timed out'),timeoutMs);
-    function stop(reason) {
-      if (failure || closed) return;
-      failure = Error(name+' scene renderer '+reason+'. Check the local tool and scene before retrying.');
-      clearTimeout(timer);
+    function terminate(signal) {
       // A failed adapter may already have exited while its tool is still
       // running. Signal only the group created for this invocation.
       if (child.pid) {
         try {
-          if (detached) process.kill(-child.pid,'SIGKILL');
-          else child.kill('SIGKILL');
+          if (detached) process.kill(-child.pid,signal);
+          else child.kill(signal);
         } catch (error) {
           if (error.code !== 'ESRCH') failure = Error(name+' renderer cleanup uncertain. Check local processes.');
         }
       }
+    }
+    function forceStop() {
+      awaitingTerm = false;
+      terminate('SIGKILL');
       timer = setTimeout(() => {
         child.unref();
         reject(Error(name+' renderer did not stop. Check local processes and temporary files.'));
       },2000);
       for (const stream of child.stdio) stream?.destroy();
+    }
+    function stop(reason) {
+      if (failure || closed) return;
+      failure = issue(reason);
+      clearTimeout(timer);
+      // Remotion starts Chromium in a separate process group. Give its TERM
+      // handler time to close that browser before forcing a stalled adapter.
+      if (detached && name === 'remotion' && (reason === 'cancelled' || reason === 'timed out')) {
+        awaitingTerm = true;
+        terminate('SIGTERM');
+        timer = setTimeout(forceStop,3000);
+      } else forceStop();
     }
     child.on('error',() => stop('failed to start'));
     child.once('exit',code => { if (code !== 0) stop('failed'); });
@@ -119,6 +138,9 @@ export function runAdapter(name, profile, request,
       else if (performance.now() >= deadline) stop('timed out');
       closed = true;
       clearTimeout(timer);
+      // Closing the adapter's pipes only confirms its own exit. Finish
+      // stopping any same-group helpers that ignored the graceful signal.
+      if (awaitingTerm) terminate('SIGKILL');
       if (failure) reject(failure);
       else resolve();
     });
@@ -127,8 +149,12 @@ export function runAdapter(name, profile, request,
       bytes += chunk.length;
       if (bytes > maxOutputBytes) stop('exceeded its output limit');
     });
+    // A failed launch must leave no listener. Once started, stop the whole
+    // group without disclosing the caller's private cancellation reason.
+    if (signal?.aborted) return stop('cancelled');
+    if (signal) cancellation = addAbortListener(signal,() => stop('cancelled'));
     child.stdin?.end(input);
-  });
+  }).finally(() => cancellation?.[Symbol.dispose]());
 }
 
 export async function renderPlate(source, options, tmp, size, limits) {
