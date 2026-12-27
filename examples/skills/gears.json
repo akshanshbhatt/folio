@@ -1,0 +1,6 @@
+{
+  "stage": "scenes",
+  "requested": ["folio-label-placement"],
+  "tools": {"picture": "folio-native"},
+  "inputs": ["layout", "anchor", "label"]
+}

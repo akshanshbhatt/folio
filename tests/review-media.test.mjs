@@ -4,6 +4,7 @@ import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createCanvas, loadImage} from '@napi-rs/canvas';
+import {browserTime, frameAtTime, framePosition} from '../src/review-ui/frames.js';
 import {ff} from '../src/common.mjs';
 import {
   buildSvgOverlay, extractFrameJpg, extractWaveform, fmtTc,
@@ -81,6 +82,42 @@ test('five-tile motion strips stay within the selection at a cut and at EOF', as
     const ctx = await pixels(strip);
     assert.equal(ctx.canvas.width, 5 * 420);
     assert.deepEqual(expected.map((_, i) => counterAt(ctx, i * 420 + 20)), expected.map(n => n % 8));
+  }
+});
+
+test('07-F · persisted fractional frame times round-trip on both sides of the half tick', () => {
+  for (const fps of [24, 24000/1001, 30000/1001, 30, 60000/1001, 60]) {
+    const info = {fps,frame_count:5000};
+    for (let frame=0;frame<info.frame_count;frame++) {
+      const time = Number((frame/fps).toFixed(4));
+      assert.equal(frameAtTime(info,time),frame);
+      assert.equal(Math.ceil(framePosition(time,fps))-1,frame-1);
+      const seek = browserTime(info,time);
+      assert.ok(seek>=frame/fps && seek<(frame+1)/fps);
+    }
+    const before = 15/fps-0.000051;
+    assert.equal(frameAtTime(info,before),14);
+    assert.equal(browserTime(info,before),before);
+    assert.equal(frameAtTime(info,5000/fps),4999);
+    assert.equal(browserTime(info,5000/fps),5000/fps);
+  }
+});
+
+test('07-F · a rounded fractional-rate out point excludes the first frame after a cut', async t => {
+  const dir = workspace(t);
+  const video = join(dir, 'fractional.mp4');
+  makeCounter(video, '60000/1001');
+  // Frame 15 starts at 0.25025 s. Saving four decimals can round it up
+  // by half a tick. The next tick genuinely includes some of frame 15.
+  for (const [to, expected] of [
+    [0.2504, [10, 11, 13, 14, 15]],
+    [0.2503, [10, 11, 12, 13, 14]],
+  ]) {
+    const strip = join(dir, `fractional-${to}.jpg`);
+    assert.ok(await renderMotionStrip(video, 0.1668, to, strip));
+    const ctx = await pixels(strip);
+    assert.equal(ctx.canvas.width, 5 * 420);
+    assert.deepEqual(expected.map((_, i) => counterAt(ctx, i * 420 + 20)), expected.map(n => n % 8), `out at ${to}s`);
   }
 });
 

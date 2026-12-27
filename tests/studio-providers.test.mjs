@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {discoverProvider, ProviderError, runProvider} from '../src/studio-providers.mjs';
+import {executionTrace} from '../src/execution-trace.mjs';
 
 // No real account, agent or network access. Use real child processes to check
 // the wire protocol, authentication boundary, timeouts and resource cleanup.
@@ -60,13 +61,24 @@ for await (const line of createInterface({input:process.stdin})) {
    result({thread:{id:threadId},model:params.model,modelProvider:'openai',approvalPolicy:'never',sandbox:{type:'readOnly'},
      serviceTier:scenario==='mismatch'?'priority':params.serviceTier,reasoningEffort:params.config.model_reasoning_effort});
    break;
- case 'turn/start':
-   result({turn});
+ case 'turn/start': {
+   const early=scenario==='early' || scenario==='wrong-early';
+   if (!early) result({turn});
    event('item/completed',{threadId:'other',item:{type:'agentMessage',text:'ignored'}});
+   if(scenario==='partial'){
+     event('item/agentMessage/delta',{threadId,delta:'incomplete private response'});
+     process.stdin.destroy();
+     break;
+   }
    if(scenario==='tools')event('item/started',{threadId,item:{type:'commandExecution'}});
-   event('item/completed',{threadId,item:{type:'agentMessage',text:scenario==='bad-result'?'credential':'{"edit":"one"}'}});
-   event('turn/completed',{threadId,turn:scenario==='failed'?{...turn,status:'failed'}:turn});
+   if (scenario==='wrong-delta') event('item/agentMessage/delta',{threadId,turnId:'other',delta:'ignored'});
+   const turnId=scenario==='wrong-item'||scenario==='wrong-early'?'other':early?turn.id:undefined;
+   event('item/completed',{threadId,turnId,item:{type:'agentMessage',text:scenario==='bad-result'?'credential':'{"edit":"one"}'}});
+   if (early) result({turn});
+   const status=scenario==='malformed'?undefined:scenario==='failed'?'failed':turn.status;
+   event('turn/completed',{threadId,turn:{...turn,status}});
    break;
+ }
  case 'session/new':result({sessionId,configOptions:options()});break;
  case 'session/set_config_option':
    if (params.configId==='mode')mode=params.value;
@@ -80,7 +92,7 @@ for await (const line of createInterface({input:process.stdin})) {
    }
    for(const text of ['{"edit":','"two"}'])event('session/update',{sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}});
    if(scenario==='tools')event('session/update',{sessionId,update:{sessionUpdate:'tool_call'}});
-   result({stopReason:scenario==='failed'?'cancelled':'end_turn'});break;
+   result({stopReason:scenario==='malformed'?undefined:scenario==='failed'?'cancelled':'end_turn'});break;
  default:send({id,error:{message:'unexpected method'}});
  }
 }
@@ -102,6 +114,72 @@ function fixture(t, scenario = '') {
   });
   return {options,log,request};
 }
+
+async function traceTurn(t,agent,scenario='') {
+  const {options,request,log}=fixture(t,scenario);
+  const issues=new Set();
+  const trace=executionTrace('parent',performance.now(),issues,()=>performance.now());
+  await trace.run(async()=>{
+    if (scenario && scenario!=='early') {
+      await assert.rejects(runProvider(request(agent),options),ProviderError);
+      return;
+    }
+    const result=await runProvider(request(agent),options);
+    assert.equal(result.edit,agent==='codex'?'one':'two');
+  });
+  const record=trace.finish();
+  assert.deepEqual([...issues],[]);
+  assert.equal(record.executions.length,1);
+  assert.equal(record.executions[0].kind,agent);
+  assert.equal(record.attempts.dispatched,log().filter(c=>['turn/start','session/prompt'].includes(c.method)).length);
+  assert.doesNotMatch(JSON.stringify(record),/private|opening|temporary-id|local-id|atlas|credential|base64|example.invalid/);
+  return record;
+}
+
+test('07-E · real local transports time one turn per prompt and exclude handshake replies',async t=>{
+  for (const agent of ['codex','antigravity']) {
+    const record=await traceTurn(t,agent);
+    const [turn]=record.executions;
+    assert.equal(turn.outcome,'success');
+    assert.deepEqual(record.attempts,{dispatched:1,potentiallyBillable:1,notSent:0,unknown:0});
+    for (const ms of [turn.phaseMs.launch,turn.phaseMs.handshake,turn.phaseMs.validation,
+      turn.uploadMs,turn.firstResponseMs,turn.completionMs]) assert.ok(Number.isFinite(ms) && ms>=0);
+    assert.ok(turn.firstResponseMs<=turn.completionMs);
+  }
+});
+
+test('07-E · a rejected account sends no prompt and a lost turn is never automatically repeated',async t=>{
+  const denied=await traceTurn(t,'codex','key');
+  assert.equal(denied.attempts.dispatched,0);
+  assert.equal(denied.executions[0].firstResponseMs,null);
+  const lost=await traceTurn(t,'codex','partial');
+  assert.deepEqual(lost.attempts,{dispatched:1,potentiallyBillable:1,notSent:0,unknown:1});
+  assert.ok(Number.isFinite(lost.executions[0].firstResponseMs));
+  assert.equal(lost.executions[0].completionMs,null);
+});
+
+for (const agent of ['codex','antigravity']) {
+  test('07-E · '+agent+' distinguishes malformed completions from confirmed failures',async t=>{
+    const malformed=await traceTurn(t,agent,'malformed');
+    assert.equal(malformed.executions[0].completionMs,null);
+    assert.deepEqual(malformed.attempts,{dispatched:1,potentiallyBillable:1,notSent:0,unknown:1});
+    const failed=await traceTurn(t,agent,'failed');
+    assert.ok(Number.isFinite(failed.executions[0].completionMs));
+    assert.deepEqual(failed.attempts,{dispatched:1,potentiallyBillable:1,notSent:0,unknown:0});
+  });
+}
+
+test('07-E · Codex binds early and late output to the requested turn',async t=>{
+  const early=await traceTurn(t,'codex','early');
+  assert.ok(Number.isFinite(early.executions[0].firstResponseMs));
+  assert.equal(early.attempts.unknown,0);
+  for (const scenario of ['wrong-item','wrong-delta','wrong-early']) {
+    const rejected=await traceTurn(t,'codex',scenario);
+    assert.equal(rejected.executions[0].firstResponseMs,null);
+    assert.equal(rejected.executions[0].completionMs,null);
+    assert.deepEqual(rejected.attempts,{dispatched:1,potentiallyBillable:1,notSent:0,unknown:1});
+  }
+});
 
 test('Codex discovers a paged model list with explicit speeds and no account details', async t => {
   const {options,log}=fixture(t);

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "id": "workshop",
+  "roles": ["designer"],
+  "episodes": ["gears.json", "pulleys.json"],
+  "defaults": [
+    {"key":"look.id","value":"technical-drawing","roles":["designer"],"source":"Workshop drawing guide"},
+    {"key":"theme.accent","value":"#126b68","roles":["designer"],"source":"Workshop palette","revision":"v2","locked":true},
+    {"key":"label.face","value":"drawing-face","roles":["designer"],"source":"Workshop type guide"},
+    {"key":"callout.order","value":["right","left","above"],"roles":["designer"],"source":"Workshop drawing guide"}
+  ],
+  "assets": {
+    "axle-marker": {
+      "variants": {
+        "standard": {
+          "defaultRevision": "v2",
+          "revisions": {
+            "v2": {
+              "representations": {
+                "svg": {"file":"marker.svg","roles":["designer"],"rights":"Original Workshop example"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "drawing-face": {
+      "variants": {
+        "regular": {
+          "revisions": {
+            "v1": {
+              "representations": {
+                "ttf": {"file":"DMSans.ttf","roles":["designer"],"rights":"SIL Open Font License 1.1","dependencies":["DMSans-LICENSE.txt"]}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

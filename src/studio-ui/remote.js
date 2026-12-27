@@ -29,7 +29,7 @@ function browserRow(browser, revoke) {
   const name = document.createElement('bdi');
   name.textContent = browser.name;
   const duration = document.createElement('span');
-  duration.textContent = browser.remembered ? 'Until revoked' : '24 hours';
+  duration.textContent = browser.needsPairing ? 'Pair again' : browser.remembered ? 'Until revoked' : '24 hours';
   const info = document.createElement('div');
   const date = new Date(browser.createdAt).toLocaleString([], {dateStyle:'medium',timeStyle:'medium'});
   info.textContent = browser.address + ' · Paired ' + date;
@@ -42,7 +42,7 @@ function browserRow(browser, revoke) {
   return row;
 }
 
-export function mountRemote({button, dialog, modal, change, refresh, remote, clean, notice}) {
+export function mountRemote({button, dialog, modal, change, refresh, remote, token, canDisconnect, expired, notice}) {
   button.hidden = !remote;
   if (!remote) return;
   const header = state => {
@@ -50,8 +50,9 @@ export function mountRemote({button, dialog, modal, change, refresh, remote, cle
     // Keep the header state without retaining the one-time code after close.
     const {local, enabled, devices, url, remembered} = state;
     remote = {local, enabled, devices, url, remembered};
+    button.disabled = !local && !enabled;
     const label = state.local ? 'Tailscale on' : 'Connected';
-    button.setAttribute('aria-description',state.enabled ? label : 'This computer only');
+    button.setAttribute('aria-description',enabled ? label : local ? 'This computer only' : 'Disconnected');
     button.title = state.enabled ? 'Remote access · ' + label : 'Remote access';
     button.innerHTML = icon('devices') + (state.enabled ? '<span>' + label + '</span>' : '');
   };
@@ -67,12 +68,21 @@ export function mountRemote({button, dialog, modal, change, refresh, remote, cle
         <div class="actions"><button id="remoteDisconnect">${remote.remembered ? 'Forget this browser' : 'Disconnect this browser'}</button></div>
       </section>`);
       const disconnect = modal.querySelector('#remoteDisconnect');
+      const grant = token;
       disconnect.onclick = async () => {
-        if (!clean()) return;
+        if (!canDisconnect()) return;
         disconnect.disabled = true;
         try {
-          const response = await fetch('/api/remote/logout',{method:'POST'});
-          if (!response.ok && response.status !== 401) throw Error();
+          const response = await fetch('/api/remote/logout',{method:'POST', headers:{'X-Folio-Token':grant}});
+          if (response.status === 401) return expired();
+          if (response.status === 403 && (await response.json()).code === 'STALE_TOKEN') {
+            if (modal.contains(disconnect)) modal.close();
+            notice('Your connection changed. Check Remote access before disconnecting again.');
+            return;
+          }
+          if (!response.ok) throw Error();
+          // The request can finish after the user returns to the editor.
+          if (!modal.open || !modal.contains(disconnect) || !canDisconnect()) return expired();
           location.reload();
         } catch {
           disconnect.disabled = false;
@@ -215,5 +225,15 @@ export function mountRemote({button, dialog, modal, change, refresh, remote, cle
       clearInterval(timer);
       panel.remove();
     }, {once:true});
+  };
+  // Pairing in another tab can change how long this browser is trusted.
+  // Update only the header, preserving any edits in the active workspace.
+  return session => {
+    if (remote.local) return;
+    const enabled = !!session, remembered = !!session?.remembered;
+    if (remote.enabled === enabled && !!remote.remembered === remembered && token === session?.token) return;
+    if (modal.open && modal.querySelector('#remoteDisconnect')) modal.close();
+    token = session?.token;
+    header({...remote, enabled, remembered});
   };
 }

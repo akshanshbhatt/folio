@@ -1,17 +1,19 @@
-import {parseArgs} from 'node:util';
-import {readFileSync} from 'node:fs';
-import {json} from './common.mjs';
-import {changeStudio, getStudio, initStudio, openStudio, readVideo, studioContext} from './studio.mjs';
-import {registerStudioCut} from './studio-cuts.mjs';
+import {isDeepStrictEqual, parseArgs} from 'node:util';
+import {lstatSync, readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {json, safeId} from './common.mjs';
+import {changeStudio, getStudio, initStudio, openStudio, readVideo, studioBinding, studioContext, videoFolder} from './studio.mjs';
+import {ReviewConflict, ReviewError, ReviewNotFound} from './review-engine.mjs';
 import {channelChoices} from './scene-renderers.mjs';
-import {startStudioServer} from './studio-server.mjs';
-import {openBrowser} from './review-cli.mjs';
 
 const help = `folio studio init DIR [--title NAME] [--agent NAME] [--voice PROVIDER] [--brief TEXT] [--compute TEXT]
 folio studio demo NEW_DIR [--format hd|short] [--renderers]
-folio studio serve DIR [--port 8766] [--open] [--tailscale] [--channel DIR [--episode ID]] [--recordings DIR]
+folio studio serve DIR [--port 8766] [--open] [--tailscale] [--channel DIR [--episode ID]] [--recordings DIR] [--trace-dir DIR]
+  Record agent timing in an existing private directory outside the project.
 folio studio discover ROOT [ROOT ...]
 folio studio list DIR
+folio studio jobs DIR VIDEO [--id JOB]
+  Read browser job status for this video. Use the full ID to follow one attempt without submitting work.
 folio studio search DIR QUERY [--video ID]
 folio studio rename DIR [VIDEO] --base N --title NAME
 folio studio edit-project DIR --base N [--title NAME] [--agent NAME] [--voice PROVIDER] [--brief TEXT] [--compute TEXT]
@@ -21,13 +23,22 @@ folio studio edit-video DIR VIDEO --base N [--title NAME] [video settings]
 folio studio performance DIR VIDEO --base N [--standout yes|no] [--tags 'tag one, tag two'] [--note TEXT]
   Use performance.revision from context, or 0 for the first mark. Clear tags or notes with --tags '' or --note ''.
 folio studio context DIR VIDEO [--target script|scene/ID] [--agent NAME] [--channel DIR [--episode ID]]
+folio studio identity DIR VIDEO --target scene/ID [--json]
+  Inspect the designer's rules and assets locally. An unbound video returns null.
+  Use --plan to review, then --accept APPROVAL_DIGEST --base N to save.
+  Use --saved latest|N to verify or --relink N to restore missing copies. See docs/studio-identity.md.
+  With --saved N, use --handoff agent|renderer for a local brief, or --edition DIR to review a source edition.
+  Repeat --saved N --edition DIR with --approve DIGEST to export. See docs/studio-identity-handoff.md.
+folio studio ops --help   List videos, stages, scenes, dependencies and revisions. Preview and apply a Script edit.
 folio studio renderer DIR VIDEO --target scene/ID --base N --use folio|remotion|hyperframes|blender [--channel DIR [--episode ID]]
 folio studio compare DIR VIDEO --target KEY --from N [--to N]
-folio studio save DIR VIDEO --target KEY --base N (--file TEXT_FILE | --outputs JSON_FILE | --workflow PATH --stage ID --role ROLE) [--status draft|requested|working|failed|ready] [--summary TEXT] [--agent NAME]
+folio studio save DIR VIDEO --target KEY --base N [--if-assignment DIGEST] (--file TEXT_FILE | --outputs JSON_FILE | --workflow PATH --stage ID --role ROLE) [--status draft|requested|working|failed|ready] [--summary TEXT] [--agent NAME]
+  For Script handoffs pass assignment.digest from the reviewed context. A stale Script requires this check.
 folio studio note DIR VIDEO --target KEY --base N --author NAME --text TEXT
 folio studio restore DIR VIDEO --target KEY --base N --from N
-folio studio render DIR VIDEO --version vN [--channel DIR [--episode ID] | --source-version vN] [--recordings DIR | --voice-worker FILE] [--profile review|master] [--subs both|sidecar|burn|none]
-folio studio deliver DIR VIDEO --version vN --dir NEW_DIRECTORY
+folio studio render DIR VIDEO --version vN [--channel DIR [--episode ID] | --source-version vN] [--recordings DIR | --voice-worker FILE [--approve-voice TOKEN]] [--profile review|master] [--subs both|sidecar|burn|none] [--trace-dir DIR [--trace-browser]]
+folio studio deliver DIR VIDEO --version vN --dir NEW_DIRECTORY [--trace-dir DIR [--trace-browser]]
+  Save an optional local trace outside the project. See docs/studio-tracing.md.
 folio studio register DIR VIDEO --version v1 (--file MP4 [--manifest JSON] | --bundle DIR)
 folio studio worker DIR VIDEO --command '["executable","arg"]' [--once | --resume round-001]
 For project and video settings use the revision from list. Stage writes use the target's current version, 0 for new work.
@@ -36,13 +47,13 @@ Results are JSON. Add --json for JSON errors on stderr. See docs/studio.md for e
 const projectFlags = 'title agent brief compute voice';
 const videoFlags = 'title agent voice format width height finish release';
 const allowed = {
-  init:projectFlags, demo:'format renderers', serve:'port open tailscale channel episode recordings', discover:'', list:'', search:'video',
+  init:projectFlags, demo:'format renderers', serve:'port open tailscale channel episode recordings trace-dir', discover:'', list:'', search:'video',
   add:videoFlags, 'edit-project':'base '+projectFlags, 'edit-video':'base '+videoFlags, rename:'base title',
-  performance:'base standout tags note', context:'target agent channel episode', compare:'target from to',
-  renderer:'target base use channel episode',
-  save:'target base file outputs workflow stage role summary status agent', note:'target base author text',
+  performance:'base standout tags note', context:'target agent channel episode', compare:'target from to', jobs:'id',
+  identity:'target plan accept base saved relink handoff edition approve', renderer:'target base use channel episode',
+  save:'target base if-assignment file outputs workflow stage role summary status agent', note:'target base author text',
   restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
-  render:'version channel episode source-version recordings voice-worker profile subs', deliver:'version dir',
+  render:'version channel episode source-version recordings voice-worker approve-voice profile subs trace-dir trace-browser', deliver:'version dir trace-dir trace-browser',
 };
 
 function number(value, name, min = 1) {
@@ -83,19 +94,40 @@ async function workflowOutput(o) {
 }
 
 export async function studioCli(argv) {
-  try { return await execute(argv); }
+  if (argv[0] === 'ops') {
+    const {operationCli} = await import('./studio-operations.mjs');
+    return operationCli(argv.slice(1));
+  }
+  const report = {};
+  try { return await execute(argv,report); }
   catch (error) {
     if (!argv.includes('--json')) throw error;
-    console.error(JSON.stringify({error:error.message, code:error.statusCode ?? error.code ?? 'STUDIO_ERROR'}));
+    console.error(JSON.stringify({error:error.message, code:error.statusCode ?? error.code ?? 'STUDIO_ERROR', ...report}));
     process.exitCode = 1;
   }
 }
 
-async function execute(argv) {
+// Loading an optional command yields control. A new project with the same
+// folder name and video IDs must never inherit the original command.
+function pinProject(root, videoId, jobs = false) {
+  const binding = () => {
+    const project = studioBinding(root, videoId ? videoFolder(root,videoId) : undefined);
+    if (!jobs) return project;
+    const state = join(root,'.folio'), queue = join(state,'studio-jobs');
+    if (!lstatSync(state,{throwIfNoEntry:false})?.isDirectory()) return project;
+    return {project, jobs:studioBinding(state,lstatSync(queue,{throwIfNoEntry:false}) ? queue : undefined)};
+  };
+  const opened = binding();
+  return () => {
+    if (!isDeepStrictEqual(opened,binding())) throw new ReviewConflict('Studio project changed. Check the folder and try again.');
+  };
+}
+
+async function execute(argv,report) {
   const flags = Object.values(allowed).join(' ').split(' ').filter(Boolean);
   const {values, positionals, tokens} = parseArgs({args:argv, allowPositionals:true, tokens:true,
     options:{...Object.fromEntries(flags.map(k => [k, {type:'string'}])),
-      tailscale:{type:'boolean'}, renderers:{type:'boolean'}, once:{type:'boolean'}, open:{type:'boolean'}, json:{type:'boolean'}, help:{type:'boolean', short:'h'}}});
+      plan:{type:'boolean'}, 'trace-browser':{type:'boolean'}, tailscale:{type:'boolean'}, renderers:{type:'boolean'}, once:{type:'boolean'}, open:{type:'boolean'}, json:{type:'boolean'}, help:{type:'boolean', short:'h'}}});
   const [action, dir, videoId] = positionals;
   if (!action || values.help) return console.log(help);
   if (!Object.hasOwn(allowed, action)) throw Error('Unknown Studio command: '+action+'. See folio studio --help.');
@@ -120,6 +152,44 @@ async function execute(argv) {
     const {createStudioDemo} = await import('./studio-demo.mjs');
     return print(await createStudioDemo(dir, o));
   }
+  if (action === 'identity') {
+    const shot = o.target?.startsWith('scene/') && o.target.slice(6);
+    if (!safeId(shot) || shot.length > 80 || shot === 'projects') throw new ReviewError('Choose one shot with --target scene/ID.');
+    let identity;
+    try {
+      const {root} = openStudio(dir,{checkPins:true});
+      const check = pinProject(root,videoId);
+      identity = await import('./studio-identity.mjs');
+      const {target,...options} = o;
+      const snapshots = Object.keys(options).length && await import('./identity-snapshots.mjs');
+      check();
+      const request = {video:videoId,shot};
+      const selection = snapshots ? await snapshots.identityOperation(root,request,options)
+        : identity.resolveIdentity(root,request);
+      check();
+      return print(selection);
+    } catch (error) {
+      // Only the resolver's public diagnostics and our folder conflict are safe to expose.
+      if (error instanceof ReviewConflict || (identity && error instanceof identity.IdentityError)) throw error;
+      throw new ReviewError('Cannot inspect identity. Check the Studio project, video and private library.');
+    }
+  }
+  if (action === 'jobs') {
+    try {
+      const {root} = openStudio(dir);
+      const check = pinProject(root,videoId,true);
+      const {jobStatus} = await import('./studio-queue.mjs');
+      check();
+      readVideo(root,videoId);
+      const snapshot = jobStatus(root,videoId,o.id);
+      check();
+      return print(snapshot);
+    } catch (error) {
+      // Folder and parser errors may contain paths or project data.
+      if (error instanceof ReviewConflict || error instanceof ReviewNotFound) throw error;
+      throw new ReviewError('Cannot read Studio jobs. Check the project, video, job ID and queue records.');
+    }
+  }
   const {root} = openStudio(dir);
   if (action === 'list') return print(getStudio(root));
   if (action === 'search' || action === 'compare') {
@@ -128,13 +198,17 @@ async function execute(argv) {
     return print(compareRevisions(root, videoId, o.target, number(o.from,'from'), o.to == null ? undefined : number(o.to,'to')));
   }
   if (action === 'serve') {
+    const check = pinProject(root);
+    const {startStudioServer} = await import('./studio-server.mjs');
+    const opener = o.open ? await import('./review-cli.mjs') : null;
+    check();
     const {url, server, remote} = await startStudioServer(root, Number(o.port ?? 8766), o);
     if (values.json) print({url,root,...(remote.enabled ? {remote:remote.url} : {})});
     else {
       console.log('Folio Studio ' + url + '\nProject ' + root);
       if (remote.enabled) console.log('Tailscale ' + remote.url + '\nGet a pairing code from Remote access in local Studio.');
     }
-    if (o.open) openBrowser(url);
+    opener?.openBrowser(url);
     await new Promise(done => {
       const stop = () => server.close(() => done());
       process.once('SIGINT', stop);
@@ -163,6 +237,13 @@ async function execute(argv) {
     if ('tags' in data) data.tags = data.tags === '' ? [] : data.tags.split(',').map(tag => tag.trim());
     return print(await changeStudio(root, {action, video:videoId, base:number(base,'base',0), data}));
   }
+  if (action === 'register') {
+    const check = pinProject(root, videoId);
+    const {registerStudioCut} = await import('./studio-cuts.mjs');
+    check();
+    const {project_id, version} = await registerStudioCut(root, readVideo(root,videoId), o);
+    return print({project_id, version});
+  }
   const video = readVideo(root, videoId);
   if (action === 'context' || action === 'renderer') {
     const ctx = studioContext(root,videoId,o.target,o.agent);
@@ -186,17 +267,25 @@ async function execute(argv) {
       base:number(o.base,'base',0), inputs:ctx.assignment.inputs, outputs, summary:'Use '+o.use+' for this scene'});
     return print({target:o.target,version:saved.version,status:saved.status,renderer:o.use});
   }
-  if (action === 'render') {
-    const {renderStudio} = await import('./studio-render.mjs');
-    return print(await renderStudio(root, videoId, o));
-  }
-  if (action === 'deliver') {
-    const {deliverStudio} = await import('./studio-delivery.mjs');
-    return print(await deliverStudio(root, videoId, o));
-  }
-  if (action === 'register') {
-    const {project_id, version} = await registerStudioCut(root, video, o);
-    return print({project_id, version});
+  if (action === 'render' || action === 'deliver') {
+    const {'trace-dir':dir,'trace-browser':browser,...options} = o;
+    if (browser && dir===undefined) throw Error('Use --trace-browser with --trace-dir DIR.');
+    const check = pinProject(root,videoId);
+    const produce = action === 'render' ? (await import('./studio-render.mjs')).renderStudio
+      : (await import('./studio-delivery.mjs')).deliverStudio;
+    if (dir===undefined) {
+      check();
+      return print(await produce(root,videoId,options));
+    }
+    const {traceProduction} = await import('./studio-trace.mjs');
+    check();
+    const run = await traceProduction({root,operation:action,dir,browser,delivery:options.dir},
+      hooks => produce(root,videoId,{...options,...hooks}));
+    if ('error' in run) {
+      report.trace = run.trace;
+      throw run.error;
+    }
+    return print({...run.result,trace:run.trace});
   }
   if (action === 'worker') {
     const {runReviewWorker} = await import('./studio-worker.mjs');
@@ -220,6 +309,12 @@ async function execute(argv) {
   if (action === 'note') return print(await changeStudio(root, {...change, action:'comment', author:o.author, text:o.text}));
   if (action === 'restore') return print(await changeStudio(root, {...change, action:'save', restore:number(o.from,'from')}));
   if (action !== 'save' || [o.file,o.outputs,o.workflow].filter(Boolean).length !== 1) throw Error(help);
+  if ('if-assignment' in o) {
+    if (o.target !== 'script' || !/^[a-f0-9]{64}$/.test(o['if-assignment'])) {
+      throw Error('Use --if-assignment with the digest from studio context --target script.');
+    }
+    change.assignmentDigest = o['if-assignment'];
+  }
   const outputs = o.workflow ? await workflowOutput(o) : o.outputs ? json(o.outputs) : {text:readFileSync(o.file,'utf8')};
   const saved = await changeStudio(root, {...change, action, outputs, status:o.status, agent:o.agent, summary:o.summary});
   print({target:saved.target, version:saved.version, status:saved.status});

@@ -55,6 +55,16 @@ When a host has prepared a streaming copy, **Playback quality** appears beside t
 
 If the first frame hasn’t appeared yet, click the picture or press **Play**. A stream that fails to load switches to the original cut at the same position. If playback stays stuck or the connection drops, choose **Retry playback** to reconnect at the playhead without clearing your draft. If the desk asks you to pair again, use another Studio tab in the same browser, then return here and retry.
 
+For long cuts, [measure local playback](playback-performance.md) on disposable 4K inputs. Review Desk waits to build the transcript until you open it.
+
+### Check the same frame in both qualities
+
+Use the [wheel proof](#try-the-desk-with-a-bundled-recording) with its [streaming copy](#play-a-cut-over-a-slower-connection). Pause on **Original**, focus the picture and use **←** and **→** around frame 397 near the end. Note the frame number and a visible detail. Switch to **Stream**, step back and forward, then return to **Original**. Expect the same moment, caption or transcript cue and draft marks at each stop. Compression can change fine details.
+
+For a cut at 60000/1001 fps (about 59.94), a saved note on frame 111 can read `1.8518` seconds. That rounded time must bring you back to frame 111. A transcript cue starting exactly on that frame belongs to the saved note even if the transcript uses more decimal places. A range ending at frame 15 excludes frame 15. Its strip ends on frame 14. Frame numbers start at zero.
+
+If a picture, cue or saved capture disagrees, pause and choose **Original**. Keep the draft open and verify the cut and frame before submitting. Check sound in motion around the edit. Folio keeps existing notes and captures as saved. If an older note landed one frame early, check the original and add a corrected note on the intended frame. A browser without frame presentation callbacks can still play a cut. It cannot confirm presentation timing in the automated check.
+
 ## Leave notes
 
 Press **Space** or use the play button to play and pause. Drag the ruler or either track to scrub. Use **←** and **→** to step one frame and zoom up to 10× for short intervals. For variable frame rate video, the controls step along the nominal frame rate, so more than one step can show the same picture. Use a constant frame rate proxy when frame numbers must match an edit exactly.
@@ -65,6 +75,8 @@ Press **Space** or use the play button to play and pause. Drag the ruler or eith
 | **Range** | Shift-drag the video track in either direction, or use Set In (`I`) and Set Out (`O`). The out point is exclusive. A five-picture filmstrip shows the selected interval. |
 | **Audio** | Choose narration, music, SFX or mix. Shift-drag the sound track for an interval or open Transcript and click Note next to a line. |
 | **Global** | Give feedback about the whole cut, such as pacing or typography. |
+
+If remote access ends while you have a pin on the picture, [keep the note open and pair again](remote-recovery.md#recover-a-review-desk-note). Check the frame, mark and draft round before adding the note. A lost reply can mean the note is already there.
 
 ### Review with the keyboard
 
@@ -92,10 +104,15 @@ Pins and other marks appear only when paused on their frame. The timestamp above
 The editor needs access to the source project. Choose **Copy resume prompt** to share its review package path, or let an editor run a watcher from a second terminal. These examples use the **my-film** MP4. For the bundled proof, use `--project wheel-proof`.
 
 ```sh
-node src/cli.mjs review watch --project my-film
+node src/cli.mjs review watch \
+  --project my-film
 ```
 
-The watcher reports the next submitted round as JSON and exits. Use `node src/cli.mjs review inbox` to list pending work. **Agent listening** in the standalone desk or **Listener active** in Studio can indicate a watcher. In Studio, [Stage agents](agent-handoff.md) can route new submissions to Codex or Antigravity. The [optional Studio worker](studio.md#review-worker-contract) can instead run a trusted custom editor.
+The watcher reports the next submitted round as JSON and exits. For a one-time check, run `node src/cli.mjs review inbox --project my-film`. Both commands read the shared registry and skip other projects’ review folders. Omit `--project` to include every project. For a Studio video, [use its Studio registry](studio.md#check-one-video-for-review-work).
+
+If a shell variable supplies the ID, check that it has a value. For example, `review watch --project ""` stops before advertising a listener. Supply the registered ID and try again.
+
+**Agent listening** in the standalone desk or **Listener active** in Studio can indicate a watcher. In Studio, [Stage agents](agent-handoff.md) can route new submissions to Codex or Antigravity. The [optional Studio worker](studio.md#review-worker-contract) can instead run a trusted custom editor.
 
 For example, an editor can start the round, rebuild the cut, then register the result and reply to each note.
 

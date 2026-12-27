@@ -1,9 +1,10 @@
 // Resolve the files a particular contributor can use. Edition archives have a
 // separate sharing decision for each source and each dependency.
-import {constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
+import {constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync,
   readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {dirname, extname, isAbsolute, join, relative, resolve, sep} from 'node:path';
-import {digest, safeId} from './common.mjs';
+import {digest, duplicateJsonKey, safeId} from './common.mjs';
+import {copyIdentityFile} from './identity-copy.mjs';
 import {localPath, realFile, stamp} from './project-file.mjs';
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -36,7 +37,7 @@ function permit(record, role) {
   }
 }
 
-function inspectSource(root, spec, role) {
+function inspectSource(root, spec, role, resolveFile) {
   need(object(spec), 'Expected an asset file declaration');
   permit(spec, role);
   const path = localPath(spec.file, 'Asset file');
@@ -46,16 +47,22 @@ function inspectSource(root, spec, role) {
     need(spec[key] === undefined || nonempty(spec[key]), 'Expected text for asset ' + key);
   }
   need(!spec.redistribute || nonempty(spec.rights), 'Shareable asset needs a rights statement: ' + path);
-  const asset = {path, ...stamp(realFile(root, path)), redistribute: spec.redistribute === true};
+  const asset = {path, ...stamp(resolveFile(root, path)), redistribute: spec.redistribute === true};
   need(spec.sha256 === undefined || spec.sha256 === asset.sha256, 'Declared SHA-256 differs for ' + path);
   need(spec.bytes === undefined || spec.bytes === asset.bytes, 'Declared byte count differs for ' + path);
   for (const key of ['rights', 'credit', 'source']) if (spec[key] !== undefined) asset[key] = spec[key];
   return asset;
 }
 
-export function resolveAssets(root, series, shot, context, role) {
+export function resolveAssets(root, series, shot, context, role, {resolveFile = realFile, strict = false} = {}) {
+  // Preserve legacy series reads. A reviewed identity must distinguish an
+  // omitted field from an invalid declaration that could drop a dependency.
+  function optional(value, fallback) {
+    need(!strict || value !== null, 'Expected an explicit asset value or an omitted field');
+    return value ?? fallback;
+  }
   need(safeId(role), 'Choose a valid asset handoff role');
-  const uses = shot.uses ?? [];
+  const uses = optional(shot.uses, []);
   need(Array.isArray(uses), 'Shot uses must be an array');
   const result = [];
   for (const use of uses) {
@@ -73,20 +80,21 @@ export function resolveAssets(root, series, shot, context, role) {
       variant = facts[0].value;
     }
     const state = lookup(def.variants, variant, 'variant of ' + use.asset);
-    const revision = use.revision ?? state.defaultRevision;
+    const revision = optional(use.revision, state.defaultRevision);
     const design = lookup(state.revisions, revision, 'revision of ' + use.asset + '/' + variant);
     const rep = lookup(design.representations, use.representation, 'representation of ' + use.asset);
     permit(state, role);
     permit(design, role);
-    const selected = inspectSource(root, rep, role);
-    const controls = names(rep.controls ?? [], 'representation controls');
-    const required = names(use.requires ?? [], 'required controls');
+    const selected = inspectSource(root, rep, role, resolveFile);
+    const controls = names(optional(rep.controls, []), 'representation controls');
+    const required = names(optional(use.requires, []), 'required controls');
     for (const control of required) {
       need(controls.includes(control), 'Missing control "' + control + '" on ' + use.asset + '/' + use.representation);
     }
-    need(Array.isArray(rep.dependencies ?? []), 'Representation dependencies must be an array');
-    const dependencies = (rep.dependencies ?? []).map(dep =>
-      inspectSource(root, typeof dep === 'string' ? {file: dep} : dep, role));
+    const declared = optional(rep.dependencies, []);
+    need(Array.isArray(declared), 'Representation dependencies must be an array');
+    const dependencies = declared.map(dep =>
+      inspectSource(root, typeof dep === 'string' ? {file: dep} : dep, role, resolveFile));
     names([selected.path, ...dependencies.map(dep => dep.path)], 'source and dependencies');
     result.push({asset: use.asset, variant, revision, representation: use.representation,
       controls, requires: required, ...selected, dependencies});
@@ -121,7 +129,10 @@ function archiveSource(tmp, root, source, include, archive) {
   const output = join(tmp, file);
   if (!archive.files.has(file)) {
     mkdirSync(dirname(output), {recursive: true});
-    copyFileSync(from, output, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+    if (archive.byDigest) {
+      need(path === source.sha256, 'Expected a digest-named identity source');
+      copyIdentityFile(root,dirname(output),source);
+    } else copyFileSync(from, output, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
     archive.files.add(file);
   }
   entry.path = file;
@@ -141,11 +152,11 @@ function archiveSelection(tmp, root, item, archive) {
     dependencies:item.dependencies.map(dep => archiveSource(tmp, root, dep, item.redistribute, archive))};
 }
 
-function archiveReport(tmp, root, report) {
+function archiveReport(tmp, root, report, byDigest) {
   need(object(report) && safeId(report.series) && safeId(report.episode) && Array.isArray(report.shots),
     'A series edition needs a resolved episode report');
   names(report.shots.map(shot => shot.id), 'edition shot IDs', safeId);
-  const archive = {files:new Set(), permissions:new Map()};
+  const archive = {files:new Set(), permissions:new Map(), byDigest};
   return report.shots.map(shot => {
     need(object(shot.roles), 'Expected shot roles in edition report');
     const roles = Object.fromEntries(Object.entries(shot.roles).map(([role,packet]) => {
@@ -175,8 +186,11 @@ function readInventory(root, subdir = '') {
   const result = [];
   for (const entry of readdirSync(join(root,subdir), {withFileTypes:true})) {
     const name = subdir ? subdir + '/' + entry.name : entry.name;
-    if (entry.isDirectory()) result.push(...readInventory(root,name));
-    else {
+    if (entry.isDirectory()) {
+      const children = readInventory(root,name);
+      need(children.length, 'Unexpected empty directory in edition');
+      result.push(...children);
+    } else {
       need(entry.isFile(), 'Unexpected symbolic or special edition entry: ' + name);
       result.push(name);
     }
@@ -187,7 +201,19 @@ function readInventory(root, subdir = '') {
 export function verifyEdition(dir, expectedRevision) {
   const contents = new Set(readInventory(dir));
   need(contents.delete(editionName), 'Missing edition manifest');
-  const manifest = JSON.parse(readFileSync(join(dir,editionName),'utf8'));
+  // A permissive decode can give two different documents the same revision.
+  const bytes = readFileSync(join(dir,editionName));
+  let manifest;
+  try {
+    const text = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+    manifest = JSON.parse(text,(key,value,context) => {
+      if (typeof value === 'number' && context.source !== String(value)) throw Error();
+      return value;
+    });
+    if (!object(manifest) || duplicateJsonKey(text) !== undefined) throw Error();
+  } catch {
+    throw Error('Check edition.json for invalid UTF-8, duplicate fields or invalid JSON values.');
+  }
   const {revision,...body} = manifest;
   need(manifest.version === 1 && checksum(revision) && revision === digest(body) &&
     (!expectedRevision || expectedRevision === revision), 'Edition manifest revision mismatch');
@@ -239,29 +265,41 @@ function workflowReceipt(workflow) {
   return {id:workflow.id, stage:workflow.stage, revision:workflow.revision, stages};
 }
 
-export function pinEdition(dir, report, files = {}, root, exportRoot) {
+function ownsDirectory(path, owner) {
+  if (!owner) return false;
+  const stat = lstatSync(path,{bigint:true,throwIfNoEntry:false});
+  return stat?.isDirectory() && stat.dev === owner.dev && stat.ino === owner.ino && stat.birthtimeNs === owner.birthtimeNs;
+}
+
+export function pinEdition(dir, report, files = {}, root, exportRoot, {beforePublish,byDigest = false} = {}) {
   const target = resolve(dir);
   need(!lstatSync(target, {throwIfNoEntry:false}), 'Choose a new edition directory');
   const parent = dirname(target);
   mkdirSync(parent,{recursive:true});
   const tmp = mkdtempSync(join(parent,'.folio-edition-'));
-  let reserved = false;
+  const prepared = lstatSync(tmp,{bigint:true});
+  let reserved;
   try {
     const body = {version:1,series:report.series,episode:report.episode,
-      shots: archiveReport(tmp,root,report), files:archiveDeliverables(tmp,files,exportRoot)};
+      shots: archiveReport(tmp,root,report,byDigest), files:archiveDeliverables(tmp,files,exportRoot)};
     if (report.workflow) body.workflow = workflowReceipt(report.workflow);
     const manifest = {...body,revision:digest(body)};
-    writeFileSync(join(tmp,editionName), JSON.stringify(manifest,null,2)+'\n');
-    verifyEdition(tmp);
+    const contents = Buffer.from(JSON.stringify(manifest,null,2)+'\n');
+    writeFileSync(join(tmp,editionName),contents,{flag:'wx'});
+    beforePublish?.();
+    need(ownsDirectory(tmp,prepared), 'Edition staging folder changed');
+    verifyEdition(tmp,manifest.revision);
+    need(readFileSync(join(tmp,editionName)).equals(contents), 'Edition manifest changed before publication');
     // mkdir is exclusive, even if another publisher chose the same name while
     // this edition was being assembled. rename only replaces our reservation.
     mkdirSync(target,{mode:0o700});
-    reserved = true;
+    reserved = lstatSync(target,{bigint:true});
+    need(ownsDirectory(tmp,prepared) && ownsDirectory(target,reserved), 'Edition folders changed');
     renameSync(tmp,target);
-    reserved = false;
+    reserved = undefined;
     return manifest;
   } finally {
-    rmSync(tmp,{recursive:true,force:true});
-    if (reserved && existsSync(target)) rmdirSync(target);
+    if (ownsDirectory(tmp,prepared)) rmSync(tmp,{recursive:true,force:true});
+    if (ownsDirectory(target,reserved)) rmdirSync(target);
   }
 }
