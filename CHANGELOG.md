@@ -48,6 +48,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Production tools and examples
 
+- [Check Blender keyed motion](docs/blender-qualification.md) with a slider and a delayed reverse move. Review the decoded positions before selecting Blender. The example scene now accepts a slide cue on its own.
 - [Check a timed reveal](docs/skill-qualification.md) on Remotion and HyperFrames. Verify the encoded frame clock and contact cue, record a local review, and see when a changed or unavailable tool blocks a new plan.
 
 - [Check stage coverage](docs/skills.md#check-stage-coverage) with `skills coverage`. See which stages have drafts and which still need skills. Local examples now require sections for input, method, expected result and check.

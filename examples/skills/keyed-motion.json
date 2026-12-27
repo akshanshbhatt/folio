@@ -1,0 +1,6 @@
+{
+  "stage": "scenes",
+  "requested": ["folio-keyed-motion"],
+  "tools": {"picture": "blender"},
+  "inputs": ["scene", "cues"]
+}

@@ -9,10 +9,11 @@ folio skills coverage
 folio skills list [--stage ID] [--tool ID] [--look ID]
 folio skills show ID [--example]
 folio skills resolve --request FILE
-folio skills prove GUIDE --operation timed-plate
+folio skills prove remotion|hyperframes --operation timed-plate
+folio skills prove blender --operation keyed-slider
 folio skills qualifications --reviews DIR [--host FILE]
 folio skills review ID --reviews DIR --decision qualified|retired
-  --reviewer ID --pin DIGEST --base empty|DIGEST [--operation timed-plate]
+  --reviewer ID --pin DIGEST --base empty|DIGEST [--operation ID]
   [--proof FILE --proof-digest DIGEST]
 
 All commands accept --json. Use --registry FILE for a trusted extra list.
@@ -22,7 +23,7 @@ resolve also require --reviews DIR. Only prove runs the test render.
 Only review writes decisions. Only show --example prints a reference.
 Coverage lists every Studio stage. Gaps and drafts are successful reads.
 Exit 0 for success, 2 for invalid data and 3 for a blocked preview.
-See docs/skills.md and docs/skill-qualification.md.`;
+See docs/skills.md, docs/skill-qualification.md and docs/blender-qualification.md.`;
 
 function invalid(message, code = 'INVALID_INPUT') {
   throw Object.assign(new Error(message), {code});
@@ -51,7 +52,7 @@ function argumentsFor(args) {
   if (values.reviews && !values.operations) invalid('Use --reviews with --operations.');
   if (values.operations && flags.get(command).includes('reviews') && !values.reviews) invalid('Supply --reviews DIR.');
   if (command === 'review' && !['pin','base','reviewer','decision'].every(key => values[key])) invalid(help);
-  if (command === 'prove' && !values.operation) invalid('Supply --operation timed-plate.');
+  if (command === 'prove' && !values.operation) invalid('Supply --operation keyed-slider or --operation timed-plate.');
   return {command,id,...values};
 }
 

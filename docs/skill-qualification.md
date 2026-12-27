@@ -20,7 +20,7 @@ skills qualifications --host "$host" \
   --reviews "$reviewdir" --json
 ~~~
 
-Expect an empty base, a candidate method and two candidate tools. The host file permits both IDs for the exercise. It cannot establish a passing result or make a missing runtime available. Keep this folder for later reads. A new empty folder starts with no reviews.
+Expect an empty base, two candidate methods and three candidate tools. This host file permits only HyperFrames and Remotion. It cannot establish a passing result or make a missing runtime available. Keep this folder for later reads. A new empty folder starts with no reviews.
 
 ## Prove the same cue twice
 
@@ -111,7 +111,7 @@ Expect Scenes to be covered and the plan to include the chosen operation and rev
 
 The default registry and its preview digests stay on version 1. Use `--operations` for the separate [version 2 list](../skills/operations.json). An optional trusted `--registry` in that mode must also use version 2. Keep the old registry and saved plans for historical cuts. Omit the flag to return to ordinary discovery. A version 1 plan never supplies reviewed evidence.
 
-For an existing guide, keep its ID and `GUIDE.md`, add [guide.json](../skills/guides/remotion/guide.json) and bump its registry version to match. The new digest includes both files. Each operation names a capability, handoff, required runtimes and a known test ID. This pilot recognizes only the `timed-plate` operation on Remotion and HyperFrames with the `pulse-boundaries` test. A Blender slider or label placement needs its own measurement.
+For an existing guide, keep its ID and `GUIDE.md`, add [guide.json](../skills/guides/remotion/guide.json) and bump its registry version to match. The new digest includes both files. Each operation names a capability, handoff, required runtimes and a known test ID. Remotion and HyperFrames use `pulse-boundaries` for `timed-plate`. [Check Blender separately](blender-qualification.md) with `slider-trajectory` for `keyed-slider`. Label placement still needs its own measurement.
 
 For a participating skill, publish a new version with `schemaVersion` 2. Keep its existing roles, stages, links and guide choices. Add an `operations` list for each capability. Every alternative must support every operation for that capability. See the complete [skill record](../skills/folio-timed-plate/skill.json), [instructions](../skills/folio-timed-plate/SKILL.md) and [request](../examples/skills/timed-plate.json).
 

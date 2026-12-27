@@ -6,6 +6,8 @@ import {canonical,digest} from './common.mjs';
 import {isSkillId,readJsonFile,verifyOperationRegistry} from './skill-files.mjs';
 import {appendReview,readReviews} from './skill-reviews.mjs';
 import {provePulse,pulseEnvironment} from './skill-pulse.mjs';
+import {operationSpec} from './skill-operation-specs.mjs';
+import {proveSlider,sliderEnvironment,validSliderObservation} from './skill-slider.mjs';
 
 const hash = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
 const fields = (obj,...names) => obj && typeof obj === 'object' && !Array.isArray(obj)
@@ -14,13 +16,13 @@ const pin = ({id,version,digest}) => ({id,version,digest});
 const proofId = evidence => digest('skill-proof-v1',canonical(evidence));
 const targetKey = (id,operation) => id+'/'+(operation ?? '');
 const fail = (code,message) => { throw Object.assign(Error(message),{code}); };
+const liveEnvironment = id => id === 'blender' ? sliderEnvironment() : pulseEnvironment(id);
 
 function checkedOperation(registry,id,operation) {
-  const guide = registry.guides.get(id);
+  const guide = registry.guides.get(id), spec = operationSpec(id);
   const entry = guide?.operations?.find(op => op.id === operation);
-  if (!entry || entry.test !== 'pulse-boundaries' || operation !== 'timed-plate'
-      || !['remotion','hyperframes'].includes(id)) {
-    fail('UNKNOWN_OPERATION','Select timed-plate on the Remotion or HyperFrames guide.');
+  if (!spec || operation !== spec.id || !isDeepStrictEqual(entry,spec)) {
+    fail('UNKNOWN_OPERATION','Select keyed-slider for Blender or timed-plate for Remotion or HyperFrames.');
   }
   return guide;
 }
@@ -30,28 +32,31 @@ function validateProof(proof,target) {
   if (!fields(proof,'schemaVersion','guide','operation','test','result','observed','versions','environment','proofDigest')) bad();
   const {proofDigest,...evidence} = proof;
   const {environment:env,versions} = proof;
+  const spec = operationSpec(target.id), slider = target.id === 'blender';
   const version = value => typeof value === 'string' && /^v?\d+(?:\.\d+){0,4}(?:[-+][\w.-]+)?$/.test(value) && value.length <= 80;
   if (proof.schemaVersion !== 1 || !isDeepStrictEqual(proof.guide,target)
-      || proof.operation !== 'timed-plate' || proof.test !== 'pulse-boundaries' || proof.result !== 'pass'
-      || !isDeepStrictEqual(proof.observed,{fps:24,frames:24,boundaries:[false,true,true,false]})
-      || !fields(versions,'browser','ffmpeg','ffprobe') || !Object.values(versions).every(version)
-      || !fields(env,'adapterDigest','fixtureDigest','runtimeDigest','platform','arch','node','renderer')
+      || !spec || proof.operation !== spec.id || proof.test !== spec.test || proof.result !== 'pass'
+      || !(slider ? validSliderObservation(proof.observed,env?.fixtureDigest)
+        : isDeepStrictEqual(proof.observed,{fps:24,frames:24,boundaries:[false,true,true,false]}))
+      || !fields(versions,slider ? 'blender' : 'browser','ffmpeg','ffprobe') || !Object.values(versions).every(version)
+      || !fields(env,'adapterDigest','fixtureDigest','runtimeDigest','platform','arch','node',...(slider ? [] : ['renderer']))
       || ![env.adapterDigest,env.fixtureDigest,env.runtimeDigest].every(hash)
-      || !isSkillId(env.platform) || !isSkillId(env.arch) || !version(env.node) || !version(env.renderer)
+      || !isSkillId(env.platform) || !isSkillId(env.arch) || !version(env.node) || (!slider && !version(env.renderer))
       || proofDigest !== proofId(evidence)) bad();
 }
 
 export async function proveOperation(registry,id,operation,reload) {
   const guide = pin(checkedOperation(registry,id,operation));
   let result;
-  try { result = await provePulse(id); }
+  try { result = id === 'blender' ? await proveSlider() : await provePulse(id); }
   catch {
+    if (id === 'blender') fail('PROOF_FAILED','Check Blender, FFmpeg, FFprobe and both 24 fps slider trajectories before retrying.');
     fail('PROOF_FAILED','Timing proof failed. Check installed tools, browsers and the 24 fps contact boundaries before retrying.');
   }
   if (!isDeepStrictEqual(guide,pin(checkedOperation(reload(),id,operation)))) {
     fail('STALE_PIN','Guide changed during the proof. Reload and retest.');
   }
-  const evidence = {schemaVersion:1,guide,operation,test:'pulse-boundaries',result:'pass',...result};
+  const evidence = {schemaVersion:1,guide,operation,test:operationSpec(id).test,result:'pass',...result};
   const proof = {...evidence,proofDigest:proofId(evidence)};
   validateProof(proof,guide);
   return proof;
@@ -62,7 +67,7 @@ function validateDecision(row) {
       || !fields(row.target,'id','version','digest') || !isSkillId(row.target.id)
       || typeof row.target.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(row.target.version)
       || !hash(row.target.digest) || !isSkillId(row.reviewer) || !['qualified','retired'].includes(row.decision)
-      || (row.operation !== null && (row.operation !== 'timed-plate' || !['remotion','hyperframes'].includes(row.target.id)))) {
+      || (row.operation !== null && (!isSkillId(row.operation) || operationSpec(row.target.id)?.id !== row.operation))) {
     fail('INVALID_DECISION','Supply a current pin, reviewer ID and qualified or retired decision.');
   }
   if (row.operation && row.decision === 'qualified') validateProof(row.proof,row.target);
@@ -124,7 +129,7 @@ export async function reviewSelection(registry,options,reload) {
   validateDecision(row);
   function recheck() {
     if (select(reload())?.digest !== target.digest) fail('STALE_PIN','Reload the changed package before deciding.');
-    if (proof && !isDeepStrictEqual(proof.environment,pulseEnvironment(id))) {
+    if (proof && !isDeepStrictEqual(proof.environment,liveEnvironment(id))) {
       fail('STALE_PROOF','Restore the proof environment or run a new proof before approving.');
     }
   }
@@ -135,7 +140,7 @@ export async function reviewSelection(registry,options,reload) {
 
 // The report contains no reviewer names, local paths or fixture contents.
 // A missing runtime suspends a route without invalidating historical proof.
-export function qualifications(registry,host,dir,environment = pulseEnvironment) {
+export function qualifications(registry,host,dir,environment = liveEnvironment) {
   verifyOperationRegistry(registry);
   const {base,get} = decisions(dir);
   function status(target,operation) {
