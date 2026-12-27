@@ -63,6 +63,8 @@ FOLIO_REMOTION_TEST=1 node src/cli.mjs workflow run examples/renderers/remotion.
 
 Find the voiced movie in the last stage’s `artifacts.movie.path`. The [React contact](../examples/renderers/pulse.jsx) lights up on frames 6 through 17 at 24 fps, just like the [HTML version](../examples/renderers/pulse.html). Run `node --test tests/remotion.test.mjs` with `FOLIO_REMOTION_ROOT` set to exercise the optional integration.
 
+For the [encoded Workshop proof](look-proof.md), use the existing Remotion installation with the bundled technical drawing. Check the label, marker and leader against the planned positions on every decoded frame.
+
 ### Pass a React composition to a stage
 
 | Field | Value |

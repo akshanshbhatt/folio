@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {getEventListeners} from 'node:events';
 import {existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
-import {ff, json, write} from '../src/common.mjs';
+import {pathToFileURL} from 'node:url';
+import {ff, json, ROOT, write} from '../src/common.mjs';
 import {stamp} from '../src/project-file.mjs';
-import {renderPlate} from '../src/scene-renderers.mjs';
+import {renderPlate, runAdapter} from '../src/scene-renderers.mjs';
 
 // Run the real visual adapter. Only the optional HTML tool is synthetic.
 // It writes a valid frame before stalling, failing or flooding stderr.
@@ -40,7 +42,7 @@ exec '${process.execPath.replaceAll("'","'\\''")}' "$0.mjs" "$@"
   `);
   process.env.FOLIO_HYPERFRAMES_BIN = tool;
   return {
-    tmp, movie,
+    tmp, movie, ready,
     async run(limits,checkpoint) {
       const source = {name:'hyperframes',entry:{file:'wheel.html'}};
       return renderPlate(source,{channel:dir,shot:{id:'wheel'},frames:1,fps:24,checkpoint},tmp,{},limits);
@@ -63,9 +65,109 @@ exec '${process.execPath.replaceAll("'","'\\''")}' "$0.mjs" "$@"
 
 test('10-E · a late external renderer cannot return a valid plate after timeout', async t => {
   const {run,stopped} = fixture(t,'late');
-  await assert.rejects(run({timeoutMs:1500}),/hyperframes.*timed out/i);
+  const {signal} = new AbortController();
+  await assert.rejects(run({timeoutMs:1500,signal}),/hyperframes.*timed out/i);
+  assert.equal(getEventListeners(signal,'abort').length,0);
   await stopped();
 });
+
+const cancelled = error => /hyperframes.*cancelled/i.test(error.message) && !error.message.includes('PRIVATE');
+
+test('04-E · a pre-cancelled render never starts the tool or leaves a plate', async t => {
+  const {run,tmp,ready} = fixture(t,'late');
+  const signal = AbortSignal.abort(Error('PRIVATE inputs'));
+  await assert.rejects(run({signal,timeoutMs:1500}),cancelled);
+  assert.equal(existsSync(ready),false);
+  assert.equal(getEventListeners(signal,'abort').length,0);
+  assert.deepEqual(readdirSync(tmp),['keep']);
+});
+
+test('04-E · cancelling an active renderer stops its process group and rejects the partial plate', async t => {
+  const {run,ready,stopped} = fixture(t,'late');
+  const controller = new AbortController();
+  const {signal} = controller;
+  const result = assert.rejects(run({signal,timeoutMs:5000}),cancelled);
+  for (let i=0;i<300 && !existsSync(ready);i++) await wait(10);
+  controller.abort(Error('PRIVATE inputs'));
+  await result;
+  assert.equal(getEventListeners(signal,'abort').length,0);
+  await stopped();
+});
+
+test('04-E · a failed launch leaves no process or cancellation listener', async t => {
+  const {run,tmp,ready} = fixture(t,'late');
+  const controller = new AbortController();
+  const {signal} = controller;
+  const result = run({signal,env:{INVALID:'\0'}});
+  controller.abort();
+  await assert.rejects(result,{code:'ERR_INVALID_ARG_VALUE'});
+  assert.equal(getEventListeners(signal,'abort').length,0);
+  assert.equal(existsSync(ready),false);
+  assert.deepEqual(readdirSync(tmp),['keep']);
+});
+
+const browser = process.env.FOLIO_REMOTION_BROWSER_BIN;
+const runtime = process.env.FOLIO_REMOTION_ROOT;
+test('04-E · cancelling Remotion after browser launch closes its detached browser', {
+  skip:process.platform==='win32' || !browser || !runtime
+    ? 'Set FOLIO_REMOTION_ROOT and FOLIO_REMOTION_BROWSER_BIN on a POSIX host' : false,
+  timeout:35_000,
+},async t => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(),'folio-browser-stop-')));
+  const wrapper = join(dir,'browser'), ready = wrapper+'.pid', composition = join(dir,'hold.jsx');
+  const video = join(dir,'plate.mp4');
+  const controller = new AbortController();
+  let pid;
+  t.after(() => {
+    controller.abort();
+    if (Number.isSafeInteger(pid) && pid>1) {
+      try { process.kill(-pid,'SIGKILL'); } catch (error) { if (error.code!=='ESRCH') throw error; }
+    }
+    rmSync(dir,{recursive:true,force:true});
+  });
+  writeFileSync(wrapper,'#!/bin/sh\necho "$$" > "$0.pid"\nexec "$TEST_BROWSER" "$@"\n',{mode:0o700});
+  // Hold the first browser open so completion cannot mask a lost process.
+  const pulse = readFileSync(join(ROOT,'examples/renderers/pulse.jsx'),'utf8');
+  writeFileSync(composition,"import {delayRender} from 'remotion'; delayRender('Wait for cancellation');\n"+pulse);
+  const request = {inputs:{composition},settings:{compositionId:'FolioPulse'},outputs:{video}};
+  const env = {HOME:dir,TMPDIR:dir,PATH:process.env.PATH,TEST_BROWSER:browser,
+    FOLIO_REMOTION_ROOT:runtime,FOLIO_REMOTION_BROWSER_BIN:wrapper};
+  const result = assert.rejects(runAdapter('remotion','review',request,
+    {signal:controller.signal,env,timeoutMs:25_000}),/remotion scene renderer cancelled/);
+  for (let i=0;i<1500 && !existsSync(ready);i++) await wait(10);
+  pid = Number(readFileSync(ready,'utf8'));
+  assert.ok(Number.isSafeInteger(pid) && pid>1);
+  await wait(1000);
+  process.kill(pid,0);
+  controller.abort();
+  await result;
+  for (let i=0;i<50;i++) {
+    try { process.kill(pid,0); } catch { break; }
+    await wait(10);
+  }
+  assert.throws(() => process.kill(pid,0),{code:'ESRCH'});
+  pid = undefined;
+  assert.equal(existsSync(video),false);
+});
+
+test('04-E · a stalled Remotion timeout handler cannot prevent forced cleanup',
+  {skip:process.platform==='win32',timeout:10_000},async t => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(),'folio-stalled-render-')));
+    t.after(()=>rmSync(dir,{recursive:true,force:true}));
+    // Stall just this adapter before loading any optional packages.
+    const preload = join(dir,'stall.mjs'), received = join(dir,'term');
+    writeFileSync(preload,`
+      import {writeFileSync} from 'node:fs';
+      process.on('SIGTERM',()=>writeFileSync(process.env.TERM_FILE,String(process.pid)));
+      setTimeout(()=>{writeFileSync(process.env.TERM_FILE,'still running'); process.exit(1);},7000);
+      await new Promise(()=>{});
+    `);
+    const env = {TERM_FILE:received,NODE_OPTIONS:'--import='+pathToFileURL(preload).href};
+    await assert.rejects(runAdapter('remotion','review',{},{timeoutMs:1000,env}),/remotion scene renderer timed out/);
+    const pid = Number(readFileSync(received,'utf8'));
+    assert.ok(Number.isSafeInteger(pid) && pid>1);
+    assert.throws(() => process.kill(pid,0),{code:'ESRCH'});
+  });
 
 test('10-E · stop a noisy external renderer without echoing its output', async t => {
   const {run,stopped} = fixture(t,'noisy');
@@ -90,7 +192,10 @@ test('10-E · cancellation at the adapter boundary refuses the plate', async t =
 
 test('10-E · a successful adapter hands off only a verified plate', async t => {
   const {run,tmp,movie} = fixture(t,'success');
-  const plate = await run();
+  const controller = new AbortController();
+  const plate = await run({signal:controller.signal});
+  assert.equal(getEventListeners(controller.signal,'abort').length,0);
+  controller.abort();
   assert.deepEqual(stamp(plate),stamp(movie));
   assert.deepEqual(readdirSync(tmp).sort(),['keep','plate.mp4']);
 });

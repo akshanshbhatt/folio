@@ -32,6 +32,9 @@ folio studio identity DIR VIDEO --target scene/ID [--json]
 folio studio look DIR VIDEO --target scene/ID --request FILE --host FILE [--json]
   Preview local Workshop label placement. No render or save. See docs/look-placement.md.
   Exit 0 for a preview or unbound video, 2 for bad input and 3 for a blocked preview.
+folio studio prove-look DIR VIDEO --target scene/ID --request FILE --host FILE --preview DIGEST [--json | --sheet]
+  Render a private Workshop test with Remotion and check decoded frames. No registration.
+  Use --sheet for a PNG on stdout. See docs/look-proof.md.
 folio studio ops --help   List videos, stages, scenes, dependencies and revisions. Preview and apply a Script edit.
 folio studio renderer DIR VIDEO --target scene/ID --base N --use folio|remotion|hyperframes|blender [--channel DIR [--episode ID]]
 folio studio compare DIR VIDEO --target KEY --from N [--to N]
@@ -55,6 +58,7 @@ const allowed = {
   performance:'base standout tags note', context:'target agent channel episode', compare:'target from to', jobs:'id',
   identity:'target plan accept base saved relink handoff edition approve', renderer:'target base use channel episode',
   look:'target request host',
+  'prove-look':'target request host preview sheet',
   save:'target base if-assignment file outputs workflow stage role summary status agent', note:'target base author text',
   restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
   render:'version channel episode source-version recordings voice-worker approve-voice profile subs trace-dir trace-browser', deliver:'version dir trace-dir trace-browser',
@@ -107,9 +111,11 @@ export async function studioCli(argv) {
   catch (error) {
     // Identify the action even when an unknown flag interrupted strict parsing.
     // Options may precede it, and a project or video might itself be named look.
-    if (parseStudio(argv,false).positionals[0] === 'look') {
+    const action = parseStudio(argv,false).positionals[0];
+    if (action === 'look' || action === 'prove-look') {
       const issue = report.lookError ?? {code:'INVALID_INPUT',
-        error:'Use studio look DIR VIDEO --target scene/ID --request FILE --host FILE [--json].'};
+        error:action === 'look' ? 'Use studio look DIR VIDEO --target scene/ID --request FILE --host FILE [--json].'
+          : 'Use studio prove-look with the same inputs, --preview DIGEST and either --json or --sheet.'};
       console.error(argv.includes('--json') ? JSON.stringify(issue) : issue.error);
       process.exitCode = 2;
       return;
@@ -140,6 +146,7 @@ function parseStudio(argv,strict = true) {
   const flags = Object.values(allowed).join(' ').split(' ').filter(Boolean);
   return parseArgs({args:argv, strict, allowPositionals:true, tokens:true,
     options:{...Object.fromEntries(flags.map(k => [k, {type:'string'}])),
+      sheet:{type:'boolean'},
       plan:{type:'boolean'}, 'trace-browser':{type:'boolean'}, tailscale:{type:'boolean'}, renderers:{type:'boolean'}, once:{type:'boolean'}, open:{type:'boolean'}, json:{type:'boolean'}, help:{type:'boolean', short:'h'}}});
 }
 
@@ -157,7 +164,9 @@ async function execute(argv,report) {
     o[key] = values[key];
   }
   const print = data => console.log(JSON.stringify(data, null, 2));
-  if (action === 'look') {
+  if (action === 'look' || action === 'prove-look') {
+    const proof = action === 'prove-look';
+    if (proof && (!/^[a-f0-9]{64}$/.test(o.preview) || (o.sheet && values.json))) throw Error(help);
     const shot = o.target?.startsWith('scene/') && o.target.slice(6);
     if (positionals.length !== 3 || !dir || !safeId(videoId) || videoId.length > 80 ||
         videoId === 'projects' || !safeId(shot) || shot.length > 80 || shot === 'projects' ||
@@ -168,18 +177,44 @@ async function execute(argv,report) {
       const check = pinProject(root,videoId);
       look = await import('./look-preview.mjs');
       const guard = () => {
-        if (realpathSync(dir) !== root) throw new ReviewConflict('The Studio folder changed.');
-        check();
+        try {
+          if (realpathSync(dir) === root) return check();
+        } catch {}
+        throw new ReviewConflict('The Studio folder changed.');
       };
       guard();
-      const result = look.resolveLook(root,{video:videoId,shot,request:o.request,host:o.host});
+      const options = {video:videoId,shot,request:o.request,host:o.host};
+      if (proof) {
+        const {proveLook} = await import('./look-proof.mjs');
+        guard();
+        const controller = new AbortController();
+        const cancel = () => controller.abort();
+        process.on('SIGINT',cancel);
+        process.on('SIGTERM',cancel);
+        try {
+          const {report:result,sheet} = await proveLook(root,options,o.preview,{guard,signal:controller.signal});
+          if (result.blockers.length) {
+            process.exitCode = 3;
+            return o.sheet ? console.error(JSON.stringify(result)) : print(result);
+          }
+          guard();
+          if (o.sheet) return process.stdout.write(sheet);
+          return print(result);
+        } finally {
+          process.off('SIGINT',cancel);
+          process.off('SIGTERM',cancel);
+        }
+      }
+      const result = look.resolveLook(root,options);
       guard();
       if (result?.blockers.length) process.exitCode = 3;
       return print(result);
     } catch (error) {
       if (look && error instanceof ReviewConflict) {
         process.exitCode = 3;
-        return print(look.stalePreview(videoId,shot));
+        const preview = look.stalePreview(videoId,shot);
+        const stale = proof ? {schemaVersion:1,video:videoId,shot,proofDigest:null,blockers:preview.blockers} : preview;
+        return o.sheet ? console.error(JSON.stringify(stale)) : print(stale);
       }
       report.lookError = look && error instanceof look.LookInputError
         ? {code:error.code,error:error.message}
