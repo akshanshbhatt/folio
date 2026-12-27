@@ -97,19 +97,24 @@ function referencesExample(body) {
   for (const block of marked.lexer(body)) {
     if (block.type === 'heading' && block.depth <= 2) {
       references = block.depth === 2 && block.text === 'References';
-    } else if (references) {
-      let found = false;
-      marked.walkTokens([block], token => {
-        // Image alt text can contain link tokens but never renders clickable links.
-        if (token.type === 'image') token.tokens = [];
-        // Inline links end in ")" even with a title. Reference links end in "]".
-        if (token.type === 'link' && token.href === 'references/example.md' &&
-            token.text.trim() && token.raw.endsWith(')')) found = true;
-      });
-      if (found) return true;
-    }
+    } else if (references && visibleMarkdown([block], token =>
+      // Inline links end in ")" even with a title. Reference links end in "]".
+      token.type === 'link' && token.href === 'references/example.md' &&
+      token.raw.endsWith(')') && visibleMarkdown(token.tokens))) return true;
   }
   return false;
+}
+
+// Require evidence in Markdown itself. A block containing raw HTML tags
+// can hide its contents, and headings and image labels are not body copy.
+function visibleMarkdown(tokens, matches = visibleExampleText) {
+  let visible = false, markup = false;
+  marked.walkTokens(tokens, token => {
+    if (token.type === 'image' || token.type === 'heading') token.tokens = [];
+    if (token.type === 'html' && !token.text.trimStart().startsWith('<!--')) markup = true;
+    if (matches(token)) visible = true;
+  });
+  return visible && !markup;
 }
 
 function visibleExampleText(token) {
@@ -117,6 +122,7 @@ function visibleExampleText(token) {
   // Marked leaves character references encoded in prose. In code the
   // reader sees the literal characters instead.
   const text = token.type !== 'text' ? token.text : token.text
+    .replace(/&(?:InvisibleTimes|InvisibleComma|ApplyFunction|af|it|ic);/g,'')
     .replace(/&(?:[A-Za-z]+Space|nbsp|emsp(?:13|14)?|ensp|thinsp|hairsp|numsp|puncsp|Tab|NewLine|zwn?j|shy|lrm|rlm|NoBreak);/g,'')
     .replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (_,hex,decimal) => {
       const value = hex ? parseInt(hex,16) : Number(decimal);
@@ -138,14 +144,7 @@ function validateExample(text, id) {
           current = {name:block.text,visible:false};
           sections.push(current);
         }
-      } else if (current && !current.visible) {
-        marked.walkTokens([block], token => {
-          // Only count visible Markdown content, skipping image alt text,
-          // nested headings, comments and the raw source of container tokens.
-          if (token.type === 'image' || token.type === 'heading') token.tokens = [];
-          if (visibleExampleText(token)) current.visible = true;
-        });
-      }
+      } else if (current && !current.visible) current.visible = visibleMarkdown([block]);
     }
   } catch { fail('Check the Markdown syntax in '+slot+'.'); }
   for (const name of required) {

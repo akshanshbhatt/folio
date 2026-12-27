@@ -16,14 +16,15 @@ test('03-C · choose the safe side in the placement reference and verify the enc
   const [,input,method,expected,check] = example.split(/^## .+$/m);
   const numbers = line => line.match(/[-−]?\d+(?:\.\d+)?/g).map(n => Number(n.replace('−','-')));
   const [width,min,max,anchor,size,gap] = numbers(input);
+  assert.deepEqual(input.match(/\d+ px\b/g),[width,anchor,size,gap].map(value => value+' px'));
   assert.ok(0 <= min && min < anchor && anchor < max && max <= width && size > 0 && gap > 0);
   assert.ok(input.includes('['+min+', '+max+')'));
   const [checkGap,crossing,checkSize] = numbers(check);
   const right = [anchor+gap,anchor+gap+size], left = [anchor-gap-size,anchor-gap];
   const fits = ([start,end]) => start >= min && end <= max && (end <= anchor-gap || start >= anchor+gap);
   assert.match(input,/Try right, then left/);
-  assert.ok(method.includes([anchor,gap,size].join(' + ')+' = '+right[1]));
-  assert.ok(method.includes(anchor+' − '+gap+' = '+left[1]));
+  assert.ok(method.includes([anchor,gap,size].join(' + ')+' = '+right[1]+' px'));
+  assert.ok(method.includes(anchor+' − '+gap+' = '+left[1]+' px'));
   assert.ok(right[1] > max);
   assert.match(expected,/^Choose left\. The label occupies \[-?\d+, -?\d+\)/m);
   assert.deepEqual([right,left].find(fits),numbers(expected));

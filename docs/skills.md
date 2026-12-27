@@ -117,7 +117,7 @@ Use up to 64 lowercase ASCII letters or digits with single hyphens between group
 
 Each key in `toolGuides` names a required capability and its nonempty array lists alternative guide IDs. Each registry guide entry has an `id` and `version` and points to `guides/<id>/GUIDE.md`. These are reading guides. A host determines which operations it has verified separately. The [Workshop host file](../examples/skills/workshop.json) contains `schemaVersion` 1, an `available` array of guide IDs and an optional `looks` object mapping look IDs to required skill IDs. The default inventory is empty.
 
-Use UTF-8 files up to 1 MiB each, with a maximum of 32 KiB for frontmatter. Write `schemaVersion` as the integer `1`. A registry load supports up to 1,024 entries across all skills and guides. Use a direct Markdown link with a visible label under References. An image description, code sample or raw HTML block cannot stand in for the link.
+Use UTF-8 files up to 1 MiB each, with a maximum of 32 KiB for frontmatter. Write `schemaVersion` as the integer `1`. A registry load supports up to 1,024 entries across all skills and guides. Under References, use a direct Markdown link with a visible text label. Keep the link and at least one block of content per example section free of raw HTML tags. Image descriptions and invisible characters alone cannot supply the text.
 
 Folio checks every dependency before browsing or planning, including when a host calls the planner directly. For example, a Scenes skill cannot require an audio-only skill. Fix that stage mismatch or remove the dependency. If a required cycle appears, follow the reported path and correct the link before trying again.
 

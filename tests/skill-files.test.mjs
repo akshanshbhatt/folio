@@ -149,6 +149,9 @@ test('01-A frontmatter is plain YAML and the reference points directly to a none
     text.replace('name:', 'unexpected: true\nname:'),
     text.replace('## References','## Unrelated'), text.replace('## References','## References\n## Another'),
     text.replace('[Study]', '![Study]'), text.replace('references/example.md','../references/example.md'),
+    ...['<!-- PRIVATE -->','&nbsp;','![Study](picture.png)','<span hidden>Study</span>']
+      .map(label => text.replace('[Study]', '['+label+']')),
+    text.replace('[Study]', '<span hidden>[Study]').trim()+'</span>',
     text.replace('[Study]', '    [Study]'), text.replace('[Study]', '`[Study]').trim()+'`',
     text.replace('[Study]', '<!-- [Study]').trim()+' -->',
     text.replace('[Study]', '<pre>\n[Study]')+'</pre>\n',
@@ -171,6 +174,8 @@ test('03-B · require a real, visible Check section and identify only its relati
   for (const ending of ['', '~~~md\n## Check\nPRIVATE\n~~~', '> ## Check\n> PRIVATE',
     '## Check\n\n  ', '## Check\n\n<!-- PRIVATE -->', '## Check\n\n~~~\n\n~~~',
     '## Check\n\n&nbsp;', '## Check\n\n&#x20; &#160;', '## Check\n\n\u200b',
+    '## Check\n\n<span hidden>PRIVATE</span>', '## Check\n\n<template>PRIVATE</template>',
+    '## Check\n\n&InvisibleTimes;&af;&it;&ic;',
     '## Check\n\n![PRIVATE](example.png)', '## Check\n\n> ## PRIVATE',
     '## Check\n\nPass.\n\n## Check\n\nPRIVATE']) {
     put(slot,prefix.replace('40 px','PRIVATE')+ending);
