@@ -24,12 +24,12 @@ cat "$proof"
 
 Folio runs only the bundled scene with the [slider cue](../examples/renderers/slider-timing.json). It renders two silent 320 × 180 plates at 24 fps. The camera is fixed. Both plates must have the right presentation time for each of the 24 frames.
 
-Look at `observed.centers` and `observed.control` in pixels from the left edge. The slider holds through frame 6, passes the middle on frame 12 and reaches the other end on frame 18. The control starts at the opposite end and follows the motion one frame later. Here are rounded positions from one local render.
+Look at `observed.centers` and `observed.control` in pixels from the left edge. The slider holds through frame 6, passes the middle on frame 12 and reaches the other end on frame 18. The reverse control starts one frame later and stops at frame 15. It moves from +1.38 to −0.69 scene units. This shorter, uneven move catches a scene that guesses the destination or duration from the first key. Here are rounded positions from one local render.
 
 | Move | First key | Midpoint | Last key |
 | --- | --- | --- | --- |
 | Forward | 6 → 76 px | 12 → 158 px | 18 → 240 px |
-| Reverse | 7 → 240 px | 13 → 158 px | 19 → 76 px |
+| Reverse | 7 → 240 px | 11 → 179 px | 15 → 117 px |
 
 Each entry shows the frame number and horizontal position. Check the direction, both holds and smooth progress. A missing slider, reversed result or one-frame slip fails the proof.
 
@@ -92,7 +92,7 @@ Expect a plan digest, an explicit Blender selection and a reviewed keyed-slider 
 
 ## Recover a blocked preview
 
-If the executable is missing, restore the approved setup. Status checks read local file metadata without starting any tools. Keep the installations trusted and repeat the test after changing libraries or color settings. The color, size and track checks assume this scene and camera. A pair of stationary marks can mimic a moving center, so Folio also checks that the orange pixels stay together on the rail.
+If the executable is missing, restore the approved setup. The launch path matters even when two aliases point to one file. Restore the bundled source files if one is missing, redirected, oversized or no longer a regular file. Status checks read local file metadata without starting any tools. Keep the installations trusted and repeat the test after changing libraries or color settings. The color, size and track checks assume this scene and camera. A pair of stationary marks can mimic a moving center, so Folio also checks that the orange pixels stay together on the rail.
 
 If the scene, adapter, guide or runtime changed, check the new result before approving it. A stale or unavailable selection returns exit 3 with no plan digest. An invalid proof or review returns exit 2. After interruption, inspect the current revision before retrying. See [host history and recovery](skill-qualification.md#review-one-route) for permissions, backup and withdrawal.
 

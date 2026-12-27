@@ -45,6 +45,11 @@ function source(path, slot, canonical = false) {
   }
 }
 
+// The proof runner needs the exact text hashed during host discovery.
+export function readProofSource(path) {
+  return source(path,'the bundled proof source',true);
+}
+
 function parseJson(text, slot) {
   let result, invalidVersion = false;
   try {

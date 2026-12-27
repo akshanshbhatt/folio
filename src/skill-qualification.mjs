@@ -36,7 +36,7 @@ function validateProof(proof,target) {
   const version = value => typeof value === 'string' && /^v?\d+(?:\.\d+){0,4}(?:[-+][\w.-]+)?$/.test(value) && value.length <= 80;
   if (proof.schemaVersion !== 1 || !isDeepStrictEqual(proof.guide,target)
       || !spec || proof.operation !== spec.id || proof.test !== spec.test || proof.result !== 'pass'
-      || !(slider ? validSliderObservation(proof.observed)
+      || !(slider ? validSliderObservation(proof.observed,env?.fixtureDigest)
         : isDeepStrictEqual(proof.observed,{fps:24,frames:24,boundaries:[false,true,true,false]}))
       || !fields(versions,slider ? 'blender' : 'browser','ffmpeg','ffprobe') || !Object.values(versions).every(version)
       || !fields(env,'adapterDigest','fixtureDigest','runtimeDigest','platform','arch','node',...(slider ? [] : ['renderer']))

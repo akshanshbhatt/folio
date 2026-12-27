@@ -70,7 +70,8 @@ test('03-D/E · review the rendered slider and suspend only its route when Blend
   assert.equal(centers.length,24);
   assert.equal(control.length,24);
   assert.ok(centers[6] < centers[12] && centers[12] < centers[18]);
-  assert.ok(control[7] > control[13] && control[13] > control[19]);
+  assert.ok(control[7] > control[11] && control[11] > control[15]);
+  assert.ok(Math.abs(control[15]-117) <= 5 && Math.abs(control[23]-control[15]) <= 1);
 
   const first = report(), guide = first.operations.find(row => row.id === 'blender');
   assert.equal(first.base,'empty');

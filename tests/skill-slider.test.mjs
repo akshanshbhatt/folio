@@ -30,9 +30,22 @@ test('03-D · a Blender slide can bind its own position keys without a pulse',re
 test('03-D · motion evidence must show two visible, smooth, oppositely keyed trajectories',async () => {
   const {validSliderObservation:valid} = await import('../src/skill-slider.mjs');
   const centers = [76,76,76,76,76,76,76,79,88,102,118,138,158,178,197,214,228,237,240,240,240,240,240,240];
-  const control = [240,...centers.slice(0,-1).map(x => 316-x)];
+  const control = [240,240,240,240,240,240,240,240,235,221,201,179,156,136,122,117,117,117,117,117,117,117,117,117];
+  const mirrored = [240,...centers.slice(0,-1).map(x => 316-x)];
   const proof = {fps:24,frames:24,centers,control};
+  // Deriving the last key from the first one used to pass both renders.
+  assert.equal(valid({...proof,control:mirrored}),false);
+  const preview = 'df076622bf4b1e3e1c0f3cb3d964fe24a7ee89bd585c0a3258dde5e3dfaf631d';
+  assert.equal(valid({...proof,control:mirrored},preview),true);
+  assert.equal(valid(proof,preview),false);
   assert.equal(valid(proof),true);
+  for (const [last,end] of [[19,117],[15,76],[16,117]]) {
+    const guessed = control.map((_,i) => {
+      const t = Math.min(1,Math.max(0,(i-7)/(last-7)));
+      return Math.round(240+(end-240)*t*t*(3-2*t));
+    });
+    assert.equal(valid({...proof,control:guessed}),false);
+  }
   for (const bad of [null,{},[],{...proof,extra:true},{...proof,frames:25},{...proof,fps:30},
     {...proof,centers:centers.slice(1)}, {...proof,control:centers}, {...proof,control:centers.toReversed()},
     {...proof,centers:centers.with(0,{toString:0})},
@@ -94,7 +107,9 @@ test('03-D · inspect the real one-second Blender slider and delayed reverse con
   assert.equal(validSliderObservation(observed),true);
   for (const id of ['blender','ffmpeg','ffprobe']) assert.match(versions[id],/^\d+(\.\d+)+$/);
   assert.ok(observed.centers[18]-observed.centers[6] > 100);
-  assert.ok(observed.control[7]-observed.control[19] > 100);
+  for (const [frame,x] of [[7,240],[11,179],[15,117],[23,117]]) {
+    assert.ok(Math.abs(observed.control[frame]-x) <= 3);
+  }
 });
 
 test('03-D · two stationary bars with a moving average cannot stand in for a slider', t => {

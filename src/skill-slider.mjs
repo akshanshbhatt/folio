@@ -1,8 +1,9 @@
 import {execFileSync} from 'node:child_process';
-import {accessSync,constants,lstatSync,mkdtempSync,readFileSync,realpathSync,rmSync,statSync,writeFileSync} from 'node:fs';
+import {accessSync,constants,lstatSync,mkdtempSync,realpathSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {delimiter,isAbsolute,join} from 'node:path';
 import {ROOT,digest,duplicateJsonKey} from './common.mjs';
+import {readProofSource} from './skill-files.mjs';
 import {checkPlateClock} from './skill-video-check.mjs';
 
 const scene = join(ROOT,'examples/renderers/slider.py');
@@ -14,14 +15,15 @@ function executable(path) {
   const file = realpathSync(path), stat = statSync(file,{bigint:true});
   if (!stat.isFile() || !stat.size) throw Error();
   accessSync(file,constants.X_OK);
-  return [file,stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].map(String);
+  // A launcher can select a different runtime by its invocation name.
+  return [path,file,stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].map(String);
 }
 
 // No child processes on status or planning reads. Bind only this proof's
 // fixtures, including Blender's sequence export and the shared clock check.
 function setup() {
   try {
-    const bin = process.env.FOLIO_BLENDER_BIN;
+    const bin = process.env.FOLIO_BLENDER_BIN, blender = executable(bin);
     const paths = process.env.PATH.split(delimiter).filter(isAbsolute);
     const tools = ['ffmpeg','ffprobe'].map(name => {
       for (const path of paths) {
@@ -30,13 +32,14 @@ function setup() {
       throw Error();
     });
     const adapterDigest = digest(...['adapters/visual.mjs','adapters/blender-export.py','src/scene-renderers.mjs']
-      .map(file => readFileSync(join(ROOT,file))));
-    const fixtureDigest = digest(readFileSync(timing),readFileSync(scene),
-      readFileSync(import.meta.filename),readFileSync(join(ROOT,'src/skill-video-check.mjs')));
-    const runtimeDigest = digest(executable(bin),tools);
+      .map(file => readProofSource(join(ROOT,file)).hash));
+    const cues = readProofSource(timing), script = readProofSource(scene);
+    const fixtureDigest = digest(cues.hash,script.hash,
+      readProofSource(import.meta.filename).hash,readProofSource(join(ROOT,'src/skill-video-check.mjs')).hash);
+    const runtimeDigest = digest(blender,tools);
     const environment = {adapterDigest,fixtureDigest,runtimeDigest,
       platform:process.platform,arch:process.arch,node:process.versions.node};
-    return {environment,bin,path:paths.join(delimiter)};
+    return {environment,bin,path:paths.join(delimiter),timingText:cues.text,sceneText:script.text};
   } catch { return null; }
 }
 
@@ -93,25 +96,29 @@ export function sliderCenters(file,env) {
 // Blender frame 1 is decoded frame 0. The slider holds on the first key,
 // then follows the smooth curve through the last key. Check both holds
 // and every interior sample, allowing a small codec and shading tolerance.
-function trajectory(xs,start,from,to) {
+function trajectory(xs,start,end,from,to) {
   if (!Array.isArray(xs) || xs.length !== 24 || Object.keys(xs).length !== 24 || !xs.every(Number.isInteger)) return false;
   const direction = Math.sign(to-from);
   if (Math.abs(xs[0]-from) > 5 || Math.abs(xs[23]-to) > 5) return false;
   for (let i=0; i<24; i++) {
-    const t = Math.max(0,Math.min(1,(i-start)/12));
+    const t = Math.max(0,Math.min(1,(i-start)/(end-start)));
     const expected = xs[0]+(xs[23]-xs[0])*t*t*(3-2*t);
     if (Math.abs(xs[i]-expected) > (t === 0 || t === 1 ? 1 : 2)) return false;
-    if (i > start && i <= start+12 && direction*(xs[i]-xs[i-1]) <= 0) return false;
+    if (i > start && i <= end && direction*(xs[i]-xs[i-1]) <= 0) return false;
   }
   return true;
 }
 
-export function validSliderObservation(data) {
+export function validSliderObservation(data,fixtureDigest) {
   if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).length !== 4 ||
       !['fps','frames','centers','control'].every(key => Object.hasOwn(data,key)) ||
-      data.fps !== 24 || data.frames !== 24 || !trajectory(data.centers,6,76,240) ||
-      !trajectory(data.control,7,240,76)) return false;
-  // Mirror around the measured midpoint after removing the one-frame delay.
+      data.fps !== 24 || data.frames !== 24 || !trajectory(data.centers,6,18,76,240)) return false;
+  // Keep histories from the 3e7a947 preview readable. Its original fixture
+  // fingerprint cannot match a live approval or selection on this build.
+  if (fixtureDigest !== 'df076622bf4b1e3e1c0f3cb3d964fe24a7ee89bd585c0a3258dde5e3dfaf631d') {
+    return trajectory(data.control,7,15,240,117);
+  }
+  if (!trajectory(data.control,7,19,240,76)) return false;
   const sum = data.centers[0]+data.centers[23];
   return data.control.slice(1).every((x,i) => Math.abs(x+data.centers[i]-sum) <= 2);
 }
@@ -140,25 +147,29 @@ export async function proveSlider() {
       now.birthtimeNs === original.birthtimeNs;
   }
   try {
-    const timeline = parseSliderTiming(readFileSync(timing,'utf8'));
+    const timeline = parseSliderTiming(host.timingText);
     const shot = timeline.shots[0], cue = shot.actions[0], props = shot.objects.slider.properties;
     dir = mkdtempSync(join(tmpdir(),'folio-slider-'));
     original = lstatSync(dir,{bigint:true});
+    const snapshot = join(dir,'slider.py');
+    writeFileSync(snapshot,host.sceneText,{flag:'wx'});
     const env = {HOME:dir,TMPDIR:dir,PATH:host.path,FOLIO_BLENDER_BIN:host.bin};
     const versions = {blender:version(host.bin,'--version',env),
       ffmpeg:version('ffmpeg','-version',env),ffprobe:version('ffprobe','-version',env)};
     async function render(name) {
       const cues = join(dir,name+'.json'), video = join(dir,name+'.mp4');
       writeFileSync(cues,JSON.stringify(timeline),{flag:'wx'});
-      await runAdapter('blender','review',{inputs:{scene,cues},outputs:{video}},{timeoutMs:90_000,env});
+      await runAdapter('blender','review',{inputs:{scene:snapshot,cues},outputs:{video}},{timeoutMs:90_000,env});
       if (!ownsScratch() || !lstatSync(video).isFile()) throw Error();
       return sliderCenters(video,env);
     }
     const centers = await render('forward');
-    // Reversing the actual property values also rejects a scene that uses
-    // cue times but silently draws the built-in start and end positions.
-    [props.position,cue.to] = [cue.to,props.position];
-    for (const key of ['startFrame','endFrame','filmStartFrame','filmEndFrame']) cue[key]++;
+    // Vary both keys independently. Mirroring the values and shifting both
+    // times equally lets a scene infer the final key from the initial one.
+    props.position = 1.38;
+    cue.to = -0.69;
+    cue.startFrame = cue.filmStartFrame = 7;
+    cue.endFrame = cue.filmEndFrame = 15;
     cue.start = cue.startFrame/clock.fps;
     cue.end = cue.endFrame/clock.fps;
     const control = await render('reverse');
