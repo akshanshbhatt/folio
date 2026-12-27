@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 2,
+  "skills": ["folio-timed-plate"],
+  "guides": [
+    {"id": "hyperframes", "version": "1.1.0"},
+    {"id": "remotion", "version": "1.1.0"}
+  ]
+}

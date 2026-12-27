@@ -1,5 +1,6 @@
 import {closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync} from 'node:fs';
 import {dirname, isAbsolute, join} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
 import {marked} from 'marked';
 import {isAlias, isMap, parseDocument, visit} from 'yaml';
 import {digest, duplicateJsonKey, safeId} from './common.mjs';
@@ -47,7 +48,9 @@ function parseJson(text, slot) {
   let result, invalidVersion = false;
   try {
     result = JSON.parse(text, (key, value, context) => {
-      // A fractional token can round to the supported version during parsing.
+      // Never round a changed frame count or version into a reviewed value.
+      if (slot === 'proof' && typeof value === 'number' &&
+          (!Number.isSafeInteger(value) || context.source !== String(value))) throw Error();
       if (key === 'schemaVersion' && typeof value === 'number' && context.source !== String(value)) invalidVersion = true;
       return value;
     });
@@ -75,12 +78,14 @@ function idSet(value, label, nonempty = false) {
   }
 }
 
-function sidecar(text, id) {
+function sidecar(text, id, schemaVersion) {
   const slot = id+'/skill.json', data = parseJson(text, slot);
   const sets = ['stages','inputs','outputs','requires','suggests','related'];
-  fields(data, ['schemaVersion','id','version',...sets,'toolGuides'], slot);
-  if (data.schemaVersion !== 1 || data.id !== id || !version(data.version)) {
-    fail('Check '+slot+'. Use schemaVersion 1, the directory ID and a three-part numeric version.');
+  const names = ['schemaVersion','id','version',...sets,'toolGuides'];
+  if (schemaVersion === 2) names.push('operations');
+  fields(data, names, slot);
+  if (data.schemaVersion !== schemaVersion || data.id !== id || !version(data.version)) {
+    fail('Check '+slot+'. Use schemaVersion '+schemaVersion+', the directory ID and a three-part numeric version.');
   }
   for (const key of sets) idSet(data[key], slot+' '+key, key === 'stages');
   if (!data.stages.every(stage => stageIds.has(stage))) fail('Use Studio stage IDs in '+slot+'.');
@@ -89,7 +94,66 @@ function sidecar(text, id) {
     if (!isSkillId(capability)) fail('Use valid capability IDs in '+slot+' toolGuides.');
     idSet(guides, slot+' toolGuides.'+capability, true);
   }
+  if (schemaVersion === 2) {
+    const capabilities = Object.keys(data.toolGuides);
+    if (!object(data.operations) || Object.keys(data.operations).length !== capabilities.length) {
+      fail('Match the operations keys to the toolGuides capabilities in '+slot+'.');
+    }
+    for (const capability of capabilities) {
+      idSet(data.operations[capability],slot+' operations.'+capability,true);
+    }
+  }
   return data;
+}
+
+// Supply permitted filenames in ASCII order. Never enumerate adjacent files.
+function packageFiles(root, directory, names) {
+  const hashes = [];
+  const contents = names.map(name => {
+    const slot = directory+'/'+name;
+    const {text,hash} = source(join(root,slot),slot,true);
+    hashes.push([name,hash]);
+    return text;
+  });
+  return {contents,digest:digest(hashes)};
+}
+
+function guideFiles(root, id, version, operations) {
+  const directory = 'guides/'+id;
+  const files = packageFiles(root,directory,operations ? ['GUIDE.md','guide.json'] : ['GUIDE.md']);
+  if (!operations) return {id,version,digest:files.digest};
+  const slot = directory+'/guide.json', data = parseJson(files.contents[1],slot);
+  fields(data,['schemaVersion','id','version','operations'],slot);
+  if (data.schemaVersion !== 1 || data.id !== id || data.version !== version) {
+    fail('Match the registry ID and version and use schemaVersion 1 in '+slot+'.');
+  }
+  // The pilot supports one built-in fixture per adapter. A registry can
+  // name that fixture but cannot supply an executable or change its setup.
+  if (!['hyperframes','remotion'].includes(id) || !Array.isArray(data.operations) || data.operations.length !== 1) {
+    fail('Check '+slot+'. Supply one timed-plate operation for HyperFrames or Remotion.');
+  }
+  const [op] = data.operations;
+  fields(op,['id','capability','handoff','requirements','test'],slot+' operations');
+  if (op.id !== 'timed-plate' || op.capability !== 'picture' || op.handoff !== 'direct-adapter'
+      || op.test !== 'pulse-boundaries' || !Array.isArray(op.requirements) || op.requirements.length !== 2
+      || op.requirements[0] !== id || op.requirements[1] !== 'chromium') {
+    fail('Check '+slot+'. Match the timed-plate operation and pulse-boundaries setup.');
+  }
+  return {id,version,operations:data.operations,digest:files.digest};
+}
+
+function checkBindings(skills, guides) {
+  for (const skill of skills.values()) {
+    for (const [capability,choices] of Object.entries(skill.toolGuides)) {
+      for (const guide of choices) {
+        const available = guides.get(guide)?.operations;
+        if (!available || !skill.operations[capability].every(id =>
+          available.some(op => op.id === id && op.capability === capability))) {
+          fail('Check '+skill.id+'/skill.json operations.'+capability+'. Every selected guide must support each operation.');
+        }
+      }
+    }
+  }
 }
 
 function referencesExample(body) {
@@ -187,53 +251,59 @@ function description(text, id) {
 }
 
 function skillFiles(root,id) {
-  const hashes = [];
-  function read(name) {
-    const slot = id+'/'+name;
-    const {text,hash} = source(join(root,slot),slot,true);
-    hashes.push([name,hash]);
-    return text;
-  }
-  // Stable ASCII filename order. Never enumerate adjacent files.
-  const instructions = read('SKILL.md'), example = read('references/example.md'), manifest = read('skill.json');
-  return {instructions, example, manifest, digest:digest(hashes)};
+  const files = packageFiles(root,id,['SKILL.md','references/example.md','skill.json']);
+  const [instructions,example,manifest] = files.contents;
+  return {instructions,example,manifest,digest:files.digest};
 }
 
-export function loadSkillFiles(registryFiles) {
-  const skills = new Map(), guides = new Map(), locations = new Map();
-  function unique(id) {
-    if (!isSkillId(id)) fail('Use lowercase IDs up to 64 characters in registry.json.');
-    if (skills.has(id) || guides.has(id)) fail('Remove duplicate ID '+id+' from registry.json.', 'DUPLICATE_ID');
+// A resident host can hold a registry across edits. Keep the trusted lists
+// private and check both the on-disk pins and the in-memory bindings.
+const operationLists = new WeakMap();
+export function verifyOperationRegistry(registry) {
+  const paths = operationLists.get(registry);
+  if (!paths || registry.operations !== true) fail('Load the complete version 2 operation registry.');
+  const fresh = loadSkillFiles(paths,{operations:true});
+  if (!isDeepStrictEqual(fresh.skills,registry.skills) || !isDeepStrictEqual(fresh.guides,registry.guides)) {
+    fail('Reload the changed operation registry and check the current pins.','STALE_PIN');
   }
-  for (const path of registryFiles) {
+}
+
+export function loadSkillFiles(registryFiles, {operations = false} = {}) {
+  const paths = [...registryFiles];
+  const skills = new Map(), guides = new Map(), locations = new Map();
+  const schemaVersion = operations ? 2 : 1;
+  const slot = operations ? 'operations.json' : 'registry.json';
+  function unique(id) {
+    if (!isSkillId(id)) fail('Use lowercase IDs up to 64 characters in '+slot+'.');
+    if (skills.has(id) || guides.has(id)) fail('Remove duplicate ID '+id+' from '+slot+'.', 'DUPLICATE_ID');
+  }
+  for (const path of paths) {
     if (typeof path !== 'string' || !isAbsolute(path)) fail('Supply an absolute registry file path.');
-    const data = readJsonFile(path,'registry.json');
-    fields(data,['schemaVersion','skills','guides'],'registry.json');
-    if (data.schemaVersion !== 1 || !Array.isArray(data.skills) || !Array.isArray(data.guides)) {
-      fail('Provide schemaVersion 1 and arrays of skills and guides in registry.json.');
+    const data = readJsonFile(path,slot);
+    fields(data,['schemaVersion','skills','guides'],slot);
+    if (data.schemaVersion !== schemaVersion || !Array.isArray(data.skills) || !Array.isArray(data.guides)) {
+      fail('Provide schemaVersion '+schemaVersion+' and arrays of skills and guides in '+slot+'.');
     }
     if (skills.size + guides.size + data.skills.length + data.guides.length > 1024) {
       fail('Limit the combined registry to 1,024 skills and guides.');
     }
     let root;
     try { root = realpathSync(dirname(path)); }
-    catch { fail('Check the directory containing registry.json.'); }
+    catch { fail('Check the directory containing '+slot+'.'); }
     for (const id of data.skills) {
       unique(id);
       const files = skillFiles(root,id);
-      const entry = sidecar(files.manifest,id);
+      const entry = sidecar(files.manifest,id,schemaVersion);
       validateExample(files.example,id);
       skills.set(id,{...entry, description:description(files.instructions,id), digest:files.digest});
       locations.set(id,{root,pin:files.digest});
     }
     for (const entry of data.guides) {
-      fields(entry,['id','version'],'registry.json guide');
+      fields(entry,['id','version'],slot+' guide');
       const {id,version:v} = entry;
       unique(id);
-      if (!version(v)) fail('Provide a three-part version for guide '+id+' in registry.json.');
-      const slot = 'guides/'+id+'/GUIDE.md';
-      const {hash} = source(join(root,slot),slot,true);
-      guides.set(id,{id,version:v,digest:digest([['GUIDE.md',hash]])});
+      if (!version(v)) fail('Provide a three-part version for guide '+id+' in '+slot+'.');
+      guides.set(id,guideFiles(root,id,v,operations));
     }
   }
   function readExample(id) {
@@ -243,5 +313,9 @@ export function loadSkillFiles(registryFiles) {
     if (files.digest !== location.pin) fail('Reload the changed skill '+id+' before reading its example.','STALE_PIN');
     return files.example;
   }
-  return {skills,guides,readExample};
+  if (!operations) return {skills,guides,readExample};
+  checkBindings(skills,guides);
+  const registry = {skills,guides,readExample,operations:true};
+  operationLists.set(registry,paths);
+  return registry;
 }

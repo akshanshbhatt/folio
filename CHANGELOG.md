@@ -48,6 +48,8 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Production tools and examples
 
+- [Check a timed reveal](docs/skill-qualification.md) on Remotion and HyperFrames. Verify the encoded frame clock and contact cue, record a local review, and see when a changed or unavailable tool blocks a new plan.
+
 - [Check stage coverage](docs/skills.md#check-stage-coverage) with `skills coverage`. See which stages have drafts and which still need skills. Local examples now require sections for input, method, expected result and check.
 
 - The [skill registry](docs/skills.md) checks local packages, finds shared guidance by stage and previews assignments with exact content pins. The example for each skill stays in its local references.

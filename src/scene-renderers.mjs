@@ -82,10 +82,11 @@ export function pictureSource(shot, channel, inputs) {
 
 // The adapter may launch a browser, renderer and encoder. Drain both pipes
 // without retaining tool logs or returning them in the public job history.
-function runAdapter(name, profile, request, {timeoutMs = 3_600_000, maxOutputBytes = 32*1024*1024} = {}) {
+export function runAdapter(name, profile, request,
+    {timeoutMs = 3_600_000, maxOutputBytes = 32*1024*1024, env = process.env} = {}) {
   const input = JSON.stringify(request);
   const detached = process.platform !== 'win32';
-  const env = profile === 'review' ? {...process.env, FOLIO_REMOTION_TEST:'1'} : process.env;
+  if (profile === 'review') env = {...env, FOLIO_REMOTION_TEST:'1'};
   return new Promise((resolve,reject) => {
     const deadline = performance.now()+timeoutMs;
     const child = spawn(process.execPath,[adapter,name],{detached,env,stdio:'pipe'});

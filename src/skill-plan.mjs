@@ -3,6 +3,7 @@
 import {canonical, digest} from './common.mjs';
 import {isSkillId} from './skill-files.mjs';
 import {toolBlocker, toolOptions, validateSkillGraph} from './skill-index.mjs';
+import {qualifications} from './skill-qualification.mjs';
 import {stages} from './studio-stages.mjs';
 
 function requireField(ok, message, code = 'INVALID_REQUEST') {
@@ -104,7 +105,35 @@ function checkRoles(selected, inputs, blockers) {
 
 const pin = ({id,version,digest}) => ({id,version,digest});
 
-export function resolveSkills(registry, request, {looks} = {}) {
+function checkReviews(registry,selected,bindings,available,reviews,blockers) {
+  requireField(typeof reviews === 'string' && reviews.trim(),'Supply the private review directory.','INVALID_REVIEWS');
+  // Read current evidence here, never from the request or a saved preview.
+  const report = qualifications(registry,{available:[...available]},reviews);
+  const methods = [], operations = [];
+  for (const {id} of selected) {
+    const row = report.skills.find(item => item.id === id);
+    if (row.status === 'qualified') methods.push({id,reviewDigest:row.reviewDigest});
+    else blockers.push({code:'METHOD_REVIEW_REQUIRED',skill:id,status:row.status,
+      action:'Review the current method or replace a withdrawn version.'});
+  }
+  for (const [capability,guide] of bindings) {
+    const required = new Set(selected.flatMap(s => s.operations[capability] ?? []));
+    for (const operation of [...required].sort()) {
+      const row = report.operations.find(r => r.id === guide && r.capability === capability && r.operation === operation);
+      if (row?.eligible) {
+        operations.push({capability,guide,operation,proofDigest:row.proofDigest,reviewDigest:row.reviewDigest});
+      } else {
+        const code = !row?.ready ? 'TOOL_UNAVAILABLE' : row.status === 'stale' ? 'STALE_PROOF'
+          : row.status === 'retired' ? 'RETIRED' : 'OPERATION_PROOF_REQUIRED';
+        blockers.push({code,capability,guide,operation,
+          action:'Check the selected tool, proof and decision or explicitly choose a reviewed alternative.'});
+      }
+    }
+  }
+  return {methods,operations};
+}
+
+export function resolveSkills(registry, request, {looks,reviews} = {}) {
   validateSkillGraph(registry,{looks});
   const {available, ...normalized} = validate(registry,request);
   const {requested, tools, inputs} = normalized;
@@ -117,6 +146,10 @@ export function resolveSkills(registry, request, {looks} = {}) {
   }
   for (const [capability,options] of choices) {
     const explicit = Object.hasOwn(tools,capability);
+    if (registry.operations && !explicit && options.length) {
+      blockers.push({code:'TOOL_CHOICE_REQUIRED',capability,options,action:'Name the reviewed guide explicitly.'});
+      continue;
+    }
     const choice = explicit ? tools[capability] : undefined;
     const issue = toolBlocker(capability,options,available,choice);
     if (issue) {
@@ -133,9 +166,10 @@ export function resolveSkills(registry, request, {looks} = {}) {
   const optional = new Set(selected.flatMap(s => s.suggests));
   for (const {id} of selected) optional.delete(id);
   const suggestions = [...optional].sort();
-  const schemaVersion = 1;
+  const schemaVersion = registry.operations ? 2 : 1;
+  const evidence = registry.operations ? checkReviews(registry,selected,bindings,available,reviews,blockers) : {};
   const planDigest = blockers.length ? null : digest(canonical({
-    schemaVersion,request:normalized,skills,guides,bindings:Object.fromEntries(bindings),
+    schemaVersion,request:normalized,skills,guides,bindings:Object.fromEntries(bindings),...evidence,
   }));
-  return {schemaVersion,skills,guides,reasons,suggestions,blockers,planDigest};
+  return {schemaVersion,skills,guides,...evidence,reasons,suggestions,blockers,planDigest};
 }

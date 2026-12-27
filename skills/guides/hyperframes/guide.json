@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "hyperframes",
+  "version": "1.1.0",
+  "operations": [{
+    "id": "timed-plate",
+    "capability": "picture",
+    "handoff": "direct-adapter",
+    "requirements": ["hyperframes", "chromium"],
+    "test": "pulse-boundaries"
+  }]
+}

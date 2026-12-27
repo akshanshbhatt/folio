@@ -1,5 +1,6 @@
 import {stages} from './studio-stages.mjs';
 import {isSkillId} from './skill-files.mjs';
+import {qualifications} from './skill-qualification.mjs';
 
 // Combine a skill's own guide declarations with its prerequisites, or the
 // declarations of an entire selection when resolving an assignment.
@@ -68,7 +69,12 @@ function indexTools(skills, ids) {
   return tools;
 }
 
-export function validateSkillGraph({skills,guides}, {available = [], looks} = {}) {
+export function validateSkillGraph({skills,guides,operations = false}, {available = [], looks} = {}) {
+  for (const entry of [...skills.values(),...guides.values()]) {
+    if (Object.hasOwn(entry,'operations') !== operations || (entry.schemaVersion === 2 && !operations)) {
+      fail('INVALID_REGISTRY','Keep the complete operation registry separate from reading previews.');
+    }
+  }
   const ids = [...skills.keys()].sort(), ready = new Set(available);
   const parents = new Map(ids.map(id => [id,[]]));
   const reference = id => isSkillId(id) ? ' '+id : '';
@@ -104,23 +110,55 @@ export function validateSkillGraph({skills,guides}, {available = [], looks} = {}
   return {ids, ready, parents, tools:indexTools(skills,ids), requireSkill, requireStage, requireTool};
 }
 
+// Method reviews are per package. Combining two reviewed methods can still
+// require a change of output ownership. Visit a shared producer only once.
+function compatibleWriters(skills,root) {
+  const selected = new Set([root]), outputs = new Set();
+  for (const id of selected) {
+    const skill = skills.get(id);
+    for (const role of skill.outputs) {
+      if (outputs.has(role)) return false;
+      outputs.add(role);
+    }
+    for (const child of skill.requires) selected.add(child);
+  }
+  return true;
+}
+
 export function createSkillIndex(registry, host = {}) {
   const {skills} = registry, {looks} = host;
   const {ids,ready,parents,tools,requireSkill,requireStage,requireTool} = validateSkillGraph(registry,host);
 
-  function coverage() {
+  function coverage(reviews) {
     const counts = {gap:0,draft:0,covered:0};
+    const methods = new Set(), routes = new Map();
+    if (registry.operations) {
+      const report = qualifications(registry,{available:[...ready]},reviews);
+      const reviewed = new Set(report.skills.filter(s => s.status === 'qualified').map(s => s.id));
+      // indexTools inserts every prerequisite before its consumers.
+      for (const id of tools.keys()) {
+        const skill = skills.get(id);
+        if (reviewed.has(id) && skill.requires.every(dep => methods.has(dep))
+            && compatibleWriters(skills,id)) methods.add(id);
+        const options = toolOptions([skill],skill.requires.map(dep => routes.get(dep)));
+        for (const [capability,required] of Object.entries(skill.operations)) {
+          options.set(capability,options.get(capability).filter(guide => required.every(operation =>
+            report.operations.some(row => row.id === guide && row.capability === capability
+              && row.operation === operation && row.eligible))));
+        }
+        routes.set(id,options);
+      }
+    }
     const rows = stages.map(({id,label}) => {
       const candidates = [];
       for (const key of ids) {
         const skill = skills.get(key);
         if (!skill.stages.includes(id)) continue;
-        // Neither registration nor host availability is reviewed evidence.
-        const pending = ['method-review'];
-        if (tools.get(key).size) pending.push('operation-proof');
-        candidates.push({id:key,version:skill.version,status:'draft',pending});
+        const pending = methods.has(key) ? [] : ['method-review'];
+        if ([...tools.get(key).keys()].some(cap => !routes.get(key)?.get(cap)?.length)) pending.push('operation-proof');
+        candidates.push({id:key,version:skill.version,status:pending.length ? 'draft' : 'covered',pending});
       }
-      const status = candidates.length ? 'draft' : 'gap';
+      const status = candidates.some(c => c.status === 'covered') ? 'covered' : candidates.length ? 'draft' : 'gap';
       counts[status]++;
       return {id,label,status,skills:candidates};
     });
@@ -166,6 +204,7 @@ export function createSkillIndex(registry, host = {}) {
     const {schemaVersion,version,description,digest,stages,inputs,outputs,requires,suggests,related,toolGuides} = skills.get(id);
     const metadata = structuredClone({schemaVersion,id,version,description,digest,stages,inputs,outputs,
       requires,suggests,related,toolGuides});
+    if (registry.operations) metadata.operations = structuredClone(skills.get(id).operations);
     return {...metadata,requiredBy};
   }
   return {list,show,coverage};
