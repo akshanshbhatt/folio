@@ -3,7 +3,7 @@
 import {constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync,
   readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {dirname, extname, isAbsolute, join, relative, resolve, sep} from 'node:path';
-import {digest, safeId} from './common.mjs';
+import {digest, duplicateJsonKey, safeId} from './common.mjs';
 import {copyIdentityFile} from './identity-copy.mjs';
 import {localPath, realFile, stamp} from './project-file.mjs';
 
@@ -186,8 +186,11 @@ function readInventory(root, subdir = '') {
   const result = [];
   for (const entry of readdirSync(join(root,subdir), {withFileTypes:true})) {
     const name = subdir ? subdir + '/' + entry.name : entry.name;
-    if (entry.isDirectory()) result.push(...readInventory(root,name));
-    else {
+    if (entry.isDirectory()) {
+      const children = readInventory(root,name);
+      need(children.length, 'Unexpected empty directory in edition');
+      result.push(...children);
+    } else {
       need(entry.isFile(), 'Unexpected symbolic or special edition entry: ' + name);
       result.push(name);
     }
@@ -198,7 +201,19 @@ function readInventory(root, subdir = '') {
 export function verifyEdition(dir, expectedRevision) {
   const contents = new Set(readInventory(dir));
   need(contents.delete(editionName), 'Missing edition manifest');
-  const manifest = JSON.parse(readFileSync(join(dir,editionName),'utf8'));
+  // A permissive decode can give two different documents the same revision.
+  const bytes = readFileSync(join(dir,editionName));
+  let manifest;
+  try {
+    const text = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+    manifest = JSON.parse(text,(key,value,context) => {
+      if (typeof value === 'number' && context.source !== String(value)) throw Error();
+      return value;
+    });
+    if (!object(manifest) || duplicateJsonKey(text) !== undefined) throw Error();
+  } catch {
+    throw Error('Check edition.json for invalid UTF-8, duplicate fields or invalid JSON values.');
+  }
   const {revision,...body} = manifest;
   need(manifest.version === 1 && checksum(revision) && revision === digest(body) &&
     (!expectedRevision || expectedRevision === revision), 'Edition manifest revision mismatch');
@@ -269,10 +284,12 @@ export function pinEdition(dir, report, files = {}, root, exportRoot, {beforePub
       shots: archiveReport(tmp,root,report,byDigest), files:archiveDeliverables(tmp,files,exportRoot)};
     if (report.workflow) body.workflow = workflowReceipt(report.workflow);
     const manifest = {...body,revision:digest(body)};
-    writeFileSync(join(tmp,editionName), JSON.stringify(manifest,null,2)+'\n');
+    const contents = Buffer.from(JSON.stringify(manifest,null,2)+'\n');
+    writeFileSync(join(tmp,editionName),contents,{flag:'wx'});
     beforePublish?.();
     need(ownsDirectory(tmp,prepared), 'Edition staging folder changed');
     verifyEdition(tmp,manifest.revision);
+    need(readFileSync(join(tmp,editionName)).equals(contents), 'Edition manifest changed before publication');
     // mkdir is exclusive, even if another publisher chose the same name while
     // this edition was being assembled. rename only replaces our reservation.
     mkdirSync(target,{mode:0o700});

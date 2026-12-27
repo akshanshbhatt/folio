@@ -227,3 +227,44 @@ test('02-H · a replaced staging directory survives failed publication and canno
   assert.equal(existsSync(target),false);
   assert.equal(readFileSync(join(stage,'sentinel'),'utf8'),'preserve');
 });
+
+test('02-H · an ambiguous or modified edition manifest never passes the reviewed revision', t => {
+  const {base,root,report} = project(t), target = join(base,'edition');
+  const edit = (file,change) => writeFileSync(file,change(readFileSync(file,'utf8')));
+  const duplicate = text => text.replace('"asset":','"asset":"PRIVATE","asset":');
+  for (const change of [duplicate, text => text+' ']) {
+    const beforePublish = () => {
+      const stage = readdirSync(base).find(name => name.startsWith('.folio-edition-'));
+      edit(join(base,stage,'edition.json'),change);
+    };
+    assert.throws(() => pinEdition(target,report(),{},root,undefined,{beforePublish}));
+    assert.equal(existsSync(target),false);
+  }
+  const receipt = pinEdition(target,report(),{},root);
+  const file = join(target,'edition.json'), original = readFileSync(file,'utf8');
+  for (const change of [duplicate, text => text.replace('"series":','"series":"PRIVATE","series":'),
+    text => text.replace('"version": 1','"version": 1.00000000000000001')]) {
+    const altered = change(original);
+    assert.notEqual(altered,original);
+    writeFileSync(file,altered);
+    assert.throws(() => verifyEdition(target,receipt.revision),error => !error.message.includes('PRIVATE'));
+  }
+});
+
+test('02-H · invalid UTF-8 cannot stand in for a printed replacement character', t => {
+  const {base,root,rig,report} = project(t), target = join(base,'edition');
+  rig.credit = 'Artist \uFFFD';
+  const receipt = pinEdition(target,report(),{},root);
+  const file = join(target,'edition.json'), original = readFileSync(file);
+  const start = original.indexOf('\uFFFD');
+  assert.ok(start >= 0);
+  writeFileSync(file,Buffer.concat([original.subarray(0,start),Buffer.from([255]),original.subarray(start+3)]));
+  assert.throws(() => verifyEdition(target,receipt.revision));
+});
+
+test('02-H · empty directories cannot disclose unlisted names in a verified edition', t => {
+  const {base,root,report} = project(t), target = join(base,'edition');
+  const receipt = pinEdition(target,report(),{},root);
+  mkdirSync(join(target,'sources','PRIVATE-folder'));
+  assert.throws(() => verifyEdition(target,receipt.revision),error => !error.message.includes('PRIVATE'));
+});
