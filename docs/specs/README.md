@@ -27,6 +27,8 @@ The [production skill standard](03-skill-repertoire.md) separates a valid teachi
 
 For 03-D and E, [check a timed picture tool](../skill-qualification.md). Follow the [operation bindings](../../tests/skill-operations.test.mjs), [frame checks](../../tests/skill-pulse.test.mjs), [review history](../../tests/skill-reviews.test.mjs), [stale proofs](../../tests/skill-evidence.test.mjs) and [plan and catalog tests](../../tests/skill-qualification.test.mjs). For [Blender keyed motion](../blender-qualification.md), check the [two trajectories](../../tests/skill-slider.test.mjs) and [independent review](../../tests/skill-blender-cli.test.mjs). Layout and job handoffs remain [separate steps](03-skill-repertoire.md#sequence-and-recovery).
 
+The [look recipe proposal](04-look-recipes.md) describes a read-only [Workshop preview](04-look-recipes.md#read-only-pilot-for-04-a-through-c). It covers placement across each visible frame. Renderer checks and editorial review follow separately.
+
 The [skill registry decision](01-skill-registry.md) covers local discovery and assignment previews. Follow the [Workshop walkthrough](../skills.md) and check the [CLI examples](../../tests/skills-cli.test.mjs), [package validation](../../tests/skill-files.test.mjs), [traversal](../../tests/skill-index.test.mjs) and [plan tests](../../tests/skill-plan.test.mjs). Studio handoff remains a separate decision.
 
 ~~~mermaid

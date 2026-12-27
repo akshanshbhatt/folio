@@ -1,6 +1,6 @@
 # 04 · Reuse a visual treatment across shots and tools
 
-**Proposal for implementation.** A creator can choose a look, see what it requires and move a callout for one shot. This proposal adds a recipe format and a placement planner. The examples describe future behavior. They do not install a renderer or run a job.
+**Proposed · maintainer decision.** A creator can choose a look, see what it requires and move a callout for one shot. This proposal adds a recipe format and a placement planner. The examples describe future behavior. They do not install a renderer or run a job.
 
 ## Business case
 
@@ -24,22 +24,21 @@ Run a paired pilot on the same machine with the same approved assets. First recr
 
 Folio already has [world and screen transforms](../motion-scene.md), [measured cues](../cue-direction.md) and [declared per-shot renderers](../../src/scene-renderers.mjs). Keep those mechanisms. A single export preset cannot describe a moving anchor, and a generic prompt cannot enforce protected areas. A universal scene language would also discard useful tool-specific controls.
 
+The [existing identity preview](../studio-identity.md) already selects the rules and files, but leaves every position to the artist. Copying an existing scene preserves the drawing at its original size and adds another place to correct it. A read-only layout pass can reuse the identity and report a bad frame before rendering. Its cost is maintaining a predictable text measurement and collision rule for each supported drawing style. Revisit that cost after the paired pilot.
+
 ## A concrete walkthrough
 
 The proposed Workshop series has two videos, `gears` at 1920 × 1080 and `pulleys` at 1080 × 1920. Both use the same technical drawing, axle marker revision v2 and type role. For the pilot choose Remotion for the wide shot and HyperFrames for the Short. Verify both using FFmpeg. The second subject is near the right edge. The designer wants the label to stay legible and to point to the same part throughout the move.
 
 ~~~mermaid
 flowchart TD
-    A[Axle label] --> B{Right fits?}
-    B -->|Yes| C[Use right]
-    B -->|No| D{Left fits?}
-    D -->|Yes| E[Use left]
-    D -->|No| F{Above fits?}
-    F -->|Yes| G[Use above]
-    F -->|No| H[Flag]
+    A[Read allowed sides] --> B[Test each full cue]
+    B --> C{Any fit?}
+    C -->|Yes| D[First fit]
+    C -->|No| E[Block cue]
 ~~~
 
-Each fit test covers every visible frame. The Short changes sides because of its available space. A different Short could use the right side. For a deliberate exception, the designer can choose above for just this shot. A manually chosen position that hides a caption goes back to the designer.
+Try right, then left, then above in the Workshop order. Each fit test covers every visible frame. The Short changes sides because of its available space. A different Short could use the right side. For a deliberate exception, the designer can choose above for just this shot. A manually chosen position that hides a caption goes back to the designer.
 
 ## Engineering contract
 
@@ -61,7 +60,7 @@ Add a versioned, declarative recipe file under a trusted recipe root. Ship the n
   ],
   "slots": {"marker": "axle-marker"},
   "controls": {
-    "ink": {"from": "label.ink"},
+    "ink": {"from": "theme.accent"},
     "face": {"from": "label.face"},
     "order": {"from": "callout.order"}
   },
@@ -69,43 +68,131 @@ Add a versioned, declarative recipe file under a trusted recipe root. Ship the n
     "gap": 24,
     "inset": 54,
     "captionBand": 0.18,
-    "minType": 42
+    "minType": 42,
+    "markerSize": 36,
+    "leaderWidth": 2,
+    "labelWidth": 240,
+    "labelHeight": 72,
+    "padding": 8
   }
 }
 ~~~
 
-This is a proposed project recipe. Its slot names an asset ID, never the bytes or revision. The public equivalent must use a redistributable fixture or an unbound slot. All scalar distances are design pixels at a short edge of 1080. The band is a fraction of frame height. Validate the schema and reject unknown fields, unsupported versions, nonfinite or negative dimensions, an empty order, missing bindings or an invalid fraction. Require positive type size and a nonempty usable rectangle.
+This is the proposed Workshop recipe. It describes the full intended toolchain, including the future finish check. Its slot names an asset ID, never the bytes or revision. The public pilot uses the redistributable Workshop marker. All scalar distances are design pixels at a short edge of 1080. The band is a fraction of frame height. Validate the schema and reject unknown fields, unsupported versions, nonfinite or negative dimensions, an empty order, missing bindings or an invalid fraction. Require positive type size and a nonempty usable rectangle.
+
+### Read-only pilot for 04-A through C
+
+Start with the [two fresh Workshop videos](../studio-identity.md#try-two-videos) before the [later v3 exercise](../studio-identity-handoff.md). Use the [series defaults](../../examples/identity/series.json), bundled marker and registered face. The editor supplies one shot request and the host selects a trusted recipe. The following command is proposed. The implementation will supply the request files, matching help and recovery examples in `docs/look-placement.md`.
+
+~~~sh
+node src/cli.mjs studio look "$p" gears \
+  --target scene/axle \
+  --request examples/looks/gears.json \
+  --host examples/skills/timing-host.json \
+  --json
+~~~
+
+Repeat for `pulleys` with its request. Expect the same stamped marker and face, a different identity for each shot, and a stable side for the cue. To test a clash, reserve the right box on frame 12 of Gears. The explanation should point to that frame and show the left choice across all twelve frames. Remove that reservation to recover the original result. This inspection writes no files.
+
+Only the host selects the recipe source. A shot may name an ID and exact version, never a filesystem path or executable. Keep the pilot to the single bundled recipe until a second trusted root is needed. A request for Gears could use this complete record. The caption is an example of a protected box on a single frame. Inspect the output for the full interval.
+
+~~~json
+{
+  "schemaVersion": 1,
+  "recipe": {"id":"technical-drawing","version":"1.0.0"},
+  "picture": "remotion",
+  "fps": 30,
+  "frames": 30,
+  "scale": 1,
+  "labels": [{
+    "id": "axle",
+    "text": "Axle",
+    "startFrame": 6,
+    "endFrame": 18,
+    "priority": 1,
+    "anchor": [850,480]
+  }],
+  "obstacles": [{
+    "id": "caption",
+    "startFrame": 12,
+    "endFrame": 13,
+    "box": [300,900,1620,980]
+  }]
+}
+~~~
+
+For Pulleys use `hyperframes`, point `[900,800]` and no additional obstacles. A moving anchor supplies `anchors`, one projected point per visible frame in order, in place of `anchor`. A manual `side` belongs to one label. Take dimensions from the selected Studio video and accept a full or half size preview. Reject unknown keys, repeated JSON keys, duplicate IDs, non-finite coordinates, incomplete samples and intervals outside the shot. Bound work before allocating frame arrays. For the pilot allow up to 1 MiB per request, 32 labels, 64 obstacles, 3,600 shot frames and 8,192 visible label samples in total. Stop with a repair hint when any limit is exceeded.
+
+- Resolve the current designer view with [`resolveIdentity`](../../src/studio-identity.mjs) using the video and shot IDs. An unbound video or a valid identity without a look returns `null` with exit 0. A selected but unknown recipe blocks. Validate the one authorized marker SVG and one matching TTF with their dependencies. Bind the exact variants, revisions and byte stamps selected by identity. Reject a missing, ambiguous, redirected or inaccessible asset. For Workshop, the ink is the locked `theme.accent`. Use `label.face` and `callout.order` as supplied. A manual side must appear in the order and may narrow an unlocked choice for one cue. If the order is locked, use the full sequence without forcing a side. Do not write defaults or bypass a lock.
+- Use the [version 1 placement method](../../skills/folio-label-placement/skill.json), [skill planner](../../src/skill-plan.mjs) and [host inventory](../../examples/skills/timing-host.json) to check the explicit reading path with `anchor`, `label` and `layout`. The host list allows a guide for preview. A timed reveal or a keyed slider gives no evidence of label placement. The proposed `folio-cut-check` and finish guide are future work. Report placement rendering and finishing as unverified. No tool discovery by execution, video generation, review write, registration or network access occurs here.
+- Return a versioned private preview with shot IDs, source and recipe pin, identity and reading plan digests, asset stamps, effective controls and sources, frame geometry, clock, chosen directions, frame bounds and candidate failures. Bind these to a deterministic preview digest. Keep paths, raw files, examples and unrelated notes out of the report. Recheck selection and file identity before returning success. A preview grants no permission to render or reuse a plate.
+- Invalid data returns exit 2 with a repair hint. A valid request with missing requirements or no legal placement returns exit 3, a stable reason and no successful digest. Give a cue ID, candidate, zero-based frame and obstacle ID when available. Suppress partial placements. Keep the previous plan and cut intact. Fix the offending input and re-read the selection before trying again.
+
+### Guided rendering after the preview
+
+The following contract applies when a placement operation and finish check exist. It depends on the [qualification rules](03-skill-repertoire.md#tool-guides-and-qualification) and the separate [Studio handoff](https://github.com/akshanshbhatt/folio/pull/5).
 
 1. Resolve the designer's role for the bound shot using `resolveIdentity` from 02. Read `look.id`, the asset selection, the control values and their sources. Follow existing per-key inheritance and locks. An allowed shot edit changes the relevant scoped decision. The recipe cannot overwrite a locked value. If no look is selected, leave the current render route alone.
 2. Call `resolveLook` with the recipe, identity, selected tool path, trusted inventory, declared shot implementations, frame geometry and resolved cues. A draft without timing or geometry may display intended rules with placement pending. A render requires both. Use `resolveSkills` from 01 and guides from 03 for the selected path. Combine explicit stage skills with the recipe’s skills. Resolve placement with the anchor, label and layout roles and the picture choice. Resolve checks separately with the finish choice. Preflight the declared plate output as a required input contract, then verify that the actual plate exists before running the check. A missing check capability blocks a guided render up front. Pin the planned check inputs as a contract and record its separate resolved plan once the plate exists. A tool path requires **all** its capabilities. The two paths are alternatives. A guide describes usage. The host still verifies the installed tools and the shot's actual renderer source, required controls and asset formats.
 3. Honor a valid explicit selection. Otherwise offer compatible paths in declared order, preserving the saved renderer when possible. If an explicit choice is unavailable, show alternatives and the missing requirement. Never install software, send media or substitute a renderer silently. Manual export remains available with its inputs and checks listed.
-4. For a complete render request, return either a blocked result with stable reasons, shot and offending inputs, or a private plan with recipe pin, `identityDigest`, both skill plans and their `planDigest` values, selected path, implementation hashes, applied controls, placements by cue and the reason for each choice. Bind the plan to the stage revision and cue clock. Compute `renderDigest` over the effective drawing inputs, selected renderer and source pins, geometry, resolved cue frames, assets and layout using recursively sorted JSON keys and preserved array order. Keep explanatory text and unrelated guides out of the picture cache key.
+4. For a complete render request, return either a blocked result with stable reasons, shot and offending inputs, or a private plan with recipe pin, `identityDigest`, the placement `planDigest` and the finish check input contract, selected path, implementation hashes, applied controls, placements by cue and the reason for each choice. Bind the plan to the stage revision and cue clock. Compute `renderDigest` over the effective drawing inputs, selected renderer and source pins, geometry, resolved cue frames, assets and layout using recursively sorted JSON keys and preserved array order. Keep explanatory text and unrelated guides out of the picture cache key.
 
 ~~~mermaid
-sequenceDiagram
-    participant P as Planner
-    participant R as Renderer
-    P->>P: Bind assets and cues
-    P->>R: Approved plan
-    R-->>P: Plate and bounds
-    P->>P: Verify frames
+stateDiagram-v2
+    [*] --> Preview
+    Preview --> Blocked : Conflict
+    Preview --> Approved : Owner permits
+    Approved --> Staged : Render
+    Staged --> Blocked : Drift or failure
+    Staged --> Verified : Check frames
+    Verified --> [*]
 ~~~
 
-Planning ends before execution. After normal render authorization, the selected adapter consumes the frozen plan. The checker compares its reported bounds with the plan and inspects the encoded result. A matching manifest alone cannot establish that the label was visible.
+A preview never advances to rendering on its own. A conflict stops the job and leaves the previous cut active. After normal render authorization, the selected adapter consumes the frozen plan. The checker compares its reported bounds with the plan and inspects the encoded result. A matching manifest alone cannot establish that the label was visible.
 
 ### Placement and timing
 
-Use a top-left origin with positive y down. Obtain the subject point after the camera transform at each output frame in the half-open cue interval. Keep marker and label size in screen space. Measure the real shaped text with the registered font, padding and outline. Missing glyphs or a missing typeface require an explicit replacement. Include other protected captions, logos and masks in addition to the reserved bottom band.
+Use top-left coordinates with positive y down. Input points and rectangles are in full Studio video pixels after the camera transform. Frame numbers start at zero. Count the start frame but exclude the end frame. Include the left and top edges of a box and exclude the right and bottom edges. A box is `[left,top,right,bottom]`. Two edges that just touch do not overlap. Sort manual placements first, then automatic ones. Within each group use descending integer priority then ascending ASCII ID. Earlier accepted locations reserve their space only while visible.
 
-Place manual positions first, then required labels by descending priority and stable ID. At each priority use the first candidate that works throughout the interval. Reject a box outside the inset, a collision with another reserved box, or a leader crossing protected material. The marker's own anchor is exempt from its leader test. Return the first failing frame and obstacle per candidate if none fits. Do not silently reduce type, hide evidence or move a fixed label. A designer can split the cue or reframe. The first version uses a deterministic greedy search and reports unresolved conflicts even if a global rearrangement might succeed.
+1. Multiply each design distance by the full short edge divided by 1080. Apply the preview scale to all positions and distances once. Require integer output dimensions. Reserve an inset on every side and the bottom caption band, using the tighter bottom limit. Round final edges to the nearest pixel with halves toward positive infinity. Round the usable frame inward. Round the edges of protected boxes outward. Test the actual rounded bounds. Reject collapsed shapes.
+2. Center the marker in a 36 × 36 box on the projected point. This is its displayed size, independent of the [96 × 96 SVG canvas](../../examples/identity/marker.svg). Right and left labels center vertically on the point. Above centers horizontally. Measure the 24 px gap from the point to the nearest edge of the label. Connect the marker rim to that edge with an axis-aligned 2 px leader. Exempt only the object's own joins. Require the complete marker, leader and box to be inside the usable area and clear of other reservations.
+3. Keep a fixed 240 × 72 label box in design units. This specifies the container separately from the measured glyph width. Check shaped text at the target size with the approved face, type size at least 42 design pixels and 8 design pixels of padding. Include outlines in the occupied bounds if the renderer adds them. For the first proof use the bundled DM Sans TTF with the known Workshop lettering. Refuse unsupported faces or glyphs instead of falling back to system fonts. Do not shrink type or truncate text to rescue an invalid layout.
+4. For each candidate, visit the visible frames in order. A direction must pass the whole interval. The label can follow its anchor but must never flip sides within a cue. On a tie, check the frame boundary and band first, then reservations in stable ID order. Keep the first failure per rejected side even if a later side succeeds. A manual choice gets one attempt. If all attempts fail, report a blocked preview. A designer can move an obstruction, reframe or split the cue. Greedy placement may miss a legal global rearrangement.
 
-**Worked fixture.** At 30 fps the label runs on frames 6 through 17. A 240 × 72 box centered vertically on a stationary point at (850, 480) in `gears` starts at x = 874 on the right. At (900, 800) in `pulleys` its right edge would reach 1164, past the usable limit of 1026. On the left it spans 636–876. An above override centers it at x = 900 with its bottom at y = 776. Check the marker and leader separately. At half resolution, scale every distance by one half before rounding final edges.
+**Worked fixture.** At 30 fps the label is visible on frames 6 through 17. The Short's right edge would reach 1164, past its usable limit of 1026. A manual above override puts the bottom at 776.
 
-### Rendering, failure and recovery
+![At the same scale, the axle label fits on the right in Gears. In Pulleys the dashed right option extends 138 pixels past the safe limit. The left option fits.](../diagrams/workshop-callout-bounds.svg)
+
+Both crops use full-size coordinates. The solid boxes show the chosen side. Hatching marks the part outside the safe area. These are layout diagrams. The renderer proof must still verify the actual type and marker.
+
+| Shot and choice | Full size box | Half size box |
+| --- | --- | --- |
+| Gears, right | 874, 444, 1114, 516 | 437, 222, 557, 258 |
+| Pulleys, left | 636, 764, 876, 836 | 318, 382, 438, 418 |
+| Pulleys, above | 780, 704, 1020, 776 | 390, 352, 510, 388 |
+
+For 04-C, put a box at `[950,460,990,500]` on frame 12 of Gears only. The label must stay left even on frame 6. Add boxes at `[690,460,730,500]` and `[830,400,870,430]` on that frame to block the remaining sides. A protected box across just the leader, such as `[869,479,873,481]`, also rejects right.
+
+### Later renderer handoff
 
 Extend the existing plate handoff with a validated, read-only layout input. A Remotion implementation can consume props. A HyperFrames composition can read a staged data asset. Neither guide supplies executable source. Stage only authorized representations with their dependencies and verify their hashes. Keep recordings, duration, caption timing and frame count fixed when switching paths.
 
 Log the candidate decision and frame IDs locally. Recheck source pins at job start and before registration. On drift, cancellation, malformed output or a missing required check, discard only the new temporary output. Retain the last good cut and the artist's original source. Studio in 05 receives a redacted explanation. A renderer without geometry reporting can supply a manual proof with an explicit human check, never an automated pass.
+
+### Failure modes and recovery
+
+Use the [failure review](../development/failure-modes.md) before each slice. A preview is local and disposable. No Studio or renderer job consumes it yet.
+
+| Case and consequence | Safe response and evidence to require |
+| --- | --- |
+| 04-A · A missing binding, ambiguous file, stale shot, lock conflict or substituted asset gives a plausible but wrong look. | Reject the selection with the affected ID. The designer checks permissions and revisions and repeats the read. Verify unchanged inputs, saved cut and sibling shot. |
+| 04-B · Wrong scale, font fallback, incomplete tracking or bad rounding clips a label. | Stop on unsupported measurements. Check corners, joins, lettering and interval endpoints in both sizes. The tool owner must verify additional fonts and scripts before supporting them. |
+| 04-C · A brief collision, manual clash or excessive request causes flicker or a stalled preview. | Report the blocked candidate and frame or the exceeded limit. Test a one-frame obstruction, exact edge contact, ordering ties and limit boundaries. The editor decides whether to split the shot. |
+| 04-D · Missing checks or an adapter that ignores the approved layout could produce a misleading pass. | Block guided rendering. The renderer maintainer compares the encoded picture with the expected geometry and requalifies that path independently. |
+| 04-E · Interrupted work, drift or concurrent registration could replace the wrong cut or expose assets. | Recheck pins and expected base, publish only verified output and keep prior receipts. Reconcile an unknown registration result before retrying. Test cancellation, stale base and late asset replacement before dispatch. |
+| 04-F · Geometric success can still leave unreadable text or distracting motion. | Require the editor's review at phone size and normal speed. Record exceptions separately. No automatic promotion follows a preview. |
+
+Keep path-bearing inputs, observations and recipes local. The operator owns the project, host inventory and any future render permission. Do not copy a recipe, teaching example, source paths, executable settings or unrelated identity fields into browser or agent responses. No new service, dependency, paid account or telemetry is required for the preview.
 
 ## Documentation and acceptance plan
 
@@ -113,11 +200,11 @@ Write the two-shot walkthrough and the failure messages first. Use synthetic art
 
 | ID | First test and expected evidence | Documentation to prove |
 | --- | --- | --- |
-| 04-A | `look-recipes.test.mjs` rejects a missing marker or locked control override before a process starts. A project with no recipe takes its old path. | Recipe reference and corrective messages |
-| 04-B | `look-placement.test.mjs` reproduces both boxes above, checks a manual above placement, and repeats at half scale. | Wide and Short walkthrough |
-| 04-C | Block the right side only at frame 12. Use left for the full cue. Block all sides and assert obstacle IDs, frame numbers and unchanged type size. | Collision recovery guide |
+| 04-A | `look-recipes.test.mjs` rejects a missing marker or locked control override before a process starts. Unbound returns null. Unknown selected recipe blocks. No project or sibling edits. | Recipe reference and corrective messages |
+| 04-B | `look-placement.test.mjs` reproduces all three boxes, checks a moving point and manual above placement, and repeats at half scale. | Wide and Short walkthrough |
+| 04-C | In the same suite block the right side only at frame 12. Use left for the full cue. Block all sides and assert obstacle IDs, frame numbers and unchanged type size. | Collision recovery guide |
 | 04-D | `look-renderers.test.mjs` checks both paths with the same clock. Decode frames 5, 6, 17 and 18. Detect the marker only on 6 and 17 among those samples, with bounds within one output pixel of the fixture. | Adapter guide and decoded contact sheet |
 | 04-E | Replace a font after planning, cancel an encode and try an undeclared renderer. Assert no new active cut or changed source bytes. | Retry and rollback procedure |
 | 04-F | Review both aspect ratios at phone size and normal speed. Record legibility, cue timing and any visible jumping separately from geometry results. | Human review checklist |
 
-Ship a read-only planner first. Next qualify a single renderer, then compare the second. Keep qualification per path and record unavailable binaries as unverified. Save a new recipe version for changes. Reverting selects an earlier compatible pin for new work. Existing cuts keep their receipts. Before expanding, decide whether to support multiple language layouts per shot and whether the real pilot warrants a more expensive collision solver.
+Ship a read-only planner first. Next qualify a single renderer, then compare the second. Work through 04-D and E on each path and record 04-F separately. Keep qualification per path and record unavailable binaries as unverified. Save a new recipe version for changes. Reverting selects an earlier compatible pin for new work. Existing cuts keep their receipts. Before expanding, decide whether to support multiple language layouts per shot and whether the real pilot warrants a more expensive collision solver.
