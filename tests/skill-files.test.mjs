@@ -32,7 +32,22 @@ const manifest = {
 const list = {schemaVersion: 1, skills: [id], guides: [{id:'native',version:'1.2.0'}]};
 const text = '---\r\nname: place-label\r\ndescription: >-\r\n  Position the\r\n  label.\r\n---\r\n' +
   'Measure once.\r\n## References\r\n[Study](references/example.md)\r\n';
-const example = 'An example for local use.\n';
+const example = `## Input
+
+An anchor at 40 px and a gap of 8 px.
+
+## Method
+
+Add the gap to the anchor.
+
+## Expected result
+
+The box starts at 48 px.
+
+## Check
+
+Accept 48 px. Reject 40 px because the gap is missing.
+`;
 
 function fixture(t) {
   const root = workspace(t);
@@ -147,6 +162,52 @@ test('01-A frontmatter is plain YAML and the reference points directly to a none
   put(id+'/SKILL.md',text);
   put(id+'/references/example.md','  \n');
   assert.throws(load, /references\/example\.md/);
+});
+
+test('03-B · require a real, visible Check section and identify only its relative slot', t => {
+  const {root,put,load} = fixture(t);
+  const slot = id+'/references/example.md';
+  const prefix = example.slice(0,example.indexOf('## Check'));
+  for (const ending of ['', '~~~md\n## Check\nPRIVATE\n~~~', '> ## Check\n> PRIVATE',
+    '## Check\n\n  ', '## Check\n\n<!-- PRIVATE -->', '## Check\n\n~~~\n\n~~~',
+    '## Check\n\n&nbsp;', '## Check\n\n&#x20; &#160;', '## Check\n\n\u200b',
+    '## Check\n\n![PRIVATE](example.png)', '## Check\n\n> ## PRIVATE',
+    '## Check\n\nPass.\n\n## Check\n\nPRIVATE']) {
+    put(slot,prefix.replace('40 px','PRIVATE')+ending);
+    assert.throws(load, error => {
+      assert.equal(error.code,'INVALID_REGISTRY');
+      assert.ok(error.message.includes(slot));
+      assert.match(error.message,/## Check/);
+      assert.ok(!error.message.includes(root));
+      assert.doesNotMatch(error.message,/PRIVATE/);
+      return true;
+    });
+  }
+});
+
+test('03-B · check each required heading in order and reject an empty middle section', t => {
+  const {put,load} = fixture(t);
+  const slot = id+'/references/example.md';
+  for (const heading of ['## Input','## Method','## Expected result']) {
+    put(slot,example.replace(heading,''));
+    assert.throws(load, error => error.code === 'INVALID_REGISTRY' &&
+      error.message.includes(slot) && error.message.includes(heading));
+  }
+  put(slot,example.replace('## Method','## TEMP').replace('## Expected result','## Method')
+    .replace('## TEMP','## Expected result'));
+  assert.throws(load,{code:'INVALID_REGISTRY',message:/## (Method|Expected result)/});
+  put(slot,example.replace('Add the gap to the anchor.','<!-- PRIVATE -->'));
+  assert.throws(load,{code:'INVALID_REGISTRY',message:/## Method/});
+});
+
+test('03-B · visible lists and fenced data can supply example content', t => {
+  const {put,load} = fixture(t);
+  const content = example.replace('Add the gap to the anchor.','- Add the gap to the anchor.')
+    .replace('The box starts at 48 px.','~~~json\n{"left":48}\n~~~').replaceAll('\n','\r\n');
+  put(id+'/references/example.md',content);
+  assert.equal(load().readExample(id),content);
+  put(id+'/references/example.md',content.replace('Add the gap to the anchor.','`&nbsp;`'));
+  assert.doesNotThrow(load);
 });
 
 test('01-F example access rechecks the whole package, independent of sibling files', t => {

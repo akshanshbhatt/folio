@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createSkillIndex} from '../src/skill-index.mjs';
+import {stages} from '../src/studio-stages.mjs';
 
 const skill = (id, fields = {}) => ({
   schemaVersion:1, id, version:'1.0.0', description:id, digest:'a'.repeat(64),
@@ -12,6 +13,25 @@ function index(records, host) {
   return createSkillIndex({skills:new Map(records.map(s => [s.id,s])), guides}, host);
 }
 const ids = rows => rows.map(s => s.id);
+
+test('03-A coverage follows Studio order, even for a new stage, and counts each stage once', t => {
+  stages.push({id:'translation',label:'Translation',needs:[],guide:'private'});
+  t.after(() => stages.pop());
+  const report = index([
+    skill('manual',{suggests:['paint'],status:'covered'}),
+    skill('paint',{toolGuides:{picture:['remotion']}}),
+    skill('finish',{requires:['paint']}),
+    skill('check',{requires:['finish']}),
+  ],{available:['remotion']}).coverage();
+  assert.deepEqual(report.stages.map(s => s.id),ids(stages));
+  assert.deepEqual(report.stages.at(-1),{id:'translation',label:'Translation',status:'gap',skills:[]});
+  assert.deepEqual(report.counts,{gap:stages.length-1,draft:1,covered:0});
+  assert.deepEqual(report.stages.find(s => s.id === 'scenes').skills,
+    ['check','finish','manual','paint'].map(id => ({
+      id,version:'1.0.0',status:'draft',
+      pending:id === 'manual' ? ['method-review'] : ['method-review','operation-proof'],
+    })));
+});
 
 test('01-B two stages reach the same skill, with reciprocal optional links outside the required graph', () => {
   const placement = skill('folio-label-placement', {

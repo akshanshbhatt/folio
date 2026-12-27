@@ -112,6 +112,52 @@ function referencesExample(body) {
   return false;
 }
 
+function visibleExampleText(token) {
+  if (token.tokens || !['text','escape','codespan','code'].includes(token.type)) return false;
+  // Marked leaves character references encoded in prose. In code the
+  // reader sees the literal characters instead.
+  const text = token.type !== 'text' ? token.text : token.text
+    .replace(/&(?:[A-Za-z]+Space|nbsp|emsp(?:13|14)?|ensp|thinsp|hairsp|numsp|puncsp|Tab|NewLine|zwn?j|shy|lrm|rlm|NoBreak);/g,'')
+    .replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (_,hex,decimal) => {
+      const value = hex ? parseInt(hex,16) : Number(decimal);
+      return value <= 0x10ffff ? String.fromCodePoint(value) : '';
+    });
+  return /[^\s\p{Default_Ignorable_Code_Point}\p{Cc}]/u.test(text);
+}
+
+function validateExample(text, id) {
+  const slot = id+'/references/example.md';
+  const required = ['Input','Method','Expected result','Check'];
+  const sections = [];
+  try {
+    let current;
+    for (const block of marked.lexer(text)) {
+      if (block.type === 'heading' && block.depth <= 2) {
+        current = undefined;
+        if (block.depth === 2 && required.includes(block.text)) {
+          current = {name:block.text,visible:false};
+          sections.push(current);
+        }
+      } else if (current && !current.visible) {
+        marked.walkTokens([block], token => {
+          // Only count visible Markdown content, skipping image alt text,
+          // nested headings, comments and the raw source of container tokens.
+          if (token.type === 'image' || token.type === 'heading') token.tokens = [];
+          if (visibleExampleText(token)) current.visible = true;
+        });
+      }
+    }
+  } catch { fail('Check the Markdown syntax in '+slot+'.'); }
+  for (const name of required) {
+    const matches = sections.filter(section => section.name === name);
+    if (matches.length !== 1) fail('Check '+slot+'. Include ## '+name+' once at the top level.');
+    if (!matches[0].visible) fail('Check '+slot+'. Add visible content under ## '+name+'.');
+  }
+  if (sections.some((section,index) => section.name !== required[index])) {
+    fail('Check '+slot+'. Use ## '+required.join(', ## ')+' in that order.');
+  }
+}
+
 function description(text, id) {
   const slot = id+'/SKILL.md';
   const header = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
@@ -177,6 +223,7 @@ export function loadSkillFiles(registryFiles) {
       unique(id);
       const files = skillFiles(root,id);
       const entry = sidecar(files.manifest,id);
+      validateExample(files.example,id);
       skills.set(id,{...entry, description:description(files.instructions,id), digest:files.digest});
       locations.set(id,{root,pin:files.digest});
     }
