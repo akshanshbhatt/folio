@@ -23,6 +23,8 @@ For 02-D through F, check [saves and relinking](../../tests/studio-identity-snap
 
 For 02-G and H, [adopt a new marker on one shot](../studio-identity-handoff.md). The [adoption test](../../tests/studio-identity-adoption.test.mjs) verifies the old edition. Check the [recipient payloads](../../tests/studio-identity-handoff.test.mjs) and [source permissions](../../tests/studio-identity-edition.test.mjs) before connecting jobs.
 
+The [production skill standard](03-skill-repertoire.md) separates a valid teaching example, a reviewed operation and a tool available on this host. Start with [coverage and the native proof](03-skill-repertoire.md#sequence-and-recovery).
+
 The [skill registry decision](01-skill-registry.md) covers local discovery and assignment previews. Follow the [Workshop walkthrough](../skills.md) and check the [CLI examples](../../tests/skills-cli.test.mjs), [package validation](../../tests/skill-files.test.mjs), [traversal](../../tests/skill-index.test.mjs) and [plan tests](../../tests/skill-plan.test.mjs). Studio handoff remains a separate decision.
 
 ~~~mermaid
