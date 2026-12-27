@@ -27,7 +27,11 @@ function setup(id) {
   try {
     const env = process.env;
     const paths = env.PATH.split(delimiter).filter(isAbsolute);
-    const tools = ['ffmpeg','ffprobe'].map(name => {
+    // HyperFrames resolves its own Node through /usr/bin/env. It can
+    // differ from the parent interpreter even on the same host.
+    const commands = ['ffmpeg','ffprobe'];
+    if (id === 'hyperframes') commands.push('node');
+    const tools = commands.map(name => {
       for (const path of paths) {
         try { return identity(join(path,name),true); } catch {}
       }

@@ -1,5 +1,6 @@
 import {closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync} from 'node:fs';
 import {dirname, isAbsolute, join} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
 import {marked} from 'marked';
 import {isAlias, isMap, parseDocument, visit} from 'yaml';
 import {digest, duplicateJsonKey, safeId} from './common.mjs';
@@ -255,7 +256,20 @@ function skillFiles(root,id) {
   return {instructions,example,manifest,digest:files.digest};
 }
 
+// A resident host can hold a registry across edits. Keep the trusted lists
+// private and check both the on-disk pins and the in-memory bindings.
+const operationLists = new WeakMap();
+export function verifyOperationRegistry(registry) {
+  const paths = operationLists.get(registry);
+  if (!paths || registry.operations !== true) fail('Load the complete version 2 operation registry.');
+  const fresh = loadSkillFiles(paths,{operations:true});
+  if (!isDeepStrictEqual(fresh.skills,registry.skills) || !isDeepStrictEqual(fresh.guides,registry.guides)) {
+    fail('Reload the changed operation registry and check the current pins.','STALE_PIN');
+  }
+}
+
 export function loadSkillFiles(registryFiles, {operations = false} = {}) {
+  const paths = [...registryFiles];
   const skills = new Map(), guides = new Map(), locations = new Map();
   const schemaVersion = operations ? 2 : 1;
   const slot = operations ? 'operations.json' : 'registry.json';
@@ -263,7 +277,7 @@ export function loadSkillFiles(registryFiles, {operations = false} = {}) {
     if (!isSkillId(id)) fail('Use lowercase IDs up to 64 characters in '+slot+'.');
     if (skills.has(id) || guides.has(id)) fail('Remove duplicate ID '+id+' from '+slot+'.', 'DUPLICATE_ID');
   }
-  for (const path of registryFiles) {
+  for (const path of paths) {
     if (typeof path !== 'string' || !isAbsolute(path)) fail('Supply an absolute registry file path.');
     const data = readJsonFile(path,slot);
     fields(data,['schemaVersion','skills','guides'],slot);
@@ -299,6 +313,9 @@ export function loadSkillFiles(registryFiles, {operations = false} = {}) {
     if (files.digest !== location.pin) fail('Reload the changed skill '+id+' before reading its example.','STALE_PIN');
     return files.example;
   }
-  if (operations) checkBindings(skills,guides);
-  return operations ? {skills,guides,readExample,operations:true} : {skills,guides,readExample};
+  if (!operations) return {skills,guides,readExample};
+  checkBindings(skills,guides);
+  const registry = {skills,guides,readExample,operations:true};
+  operationLists.set(registry,paths);
+  return registry;
 }

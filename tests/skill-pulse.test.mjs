@@ -37,20 +37,21 @@ test('03-D · inspect the decoded clock and every contact, including the four cu
   assert.throws(() => checkPulse(wrongClock), error => !error.message.includes(root));
 });
 
-test('03-E · status launches nothing, detects runtime changes and refuses an absent browser', async t => {
+test('03-E · status detects a changed or absent child Node and browser without launching them', async t => {
   const {pulseEnvironment,provePulse} = await import('../src/skill-pulse.mjs');
   const root = workspace(t), bin = join(root,'bin','hyperframes.mjs'), browser = join(root,'browser');
   const marker = join(root,'launched');
   mkdirSync(join(root,'bin'));
   mkdirSync(join(root,'dist'));
-  for (const file of [bin,browser,join(root,'dist/cli.js')]) {
-    writeFileSync(file,'#!/bin/sh\ntouch "' + marker + '"\n',{mode:0o700});
+  const child = join(root,'node');
+  for (const file of [child,bin,browser,join(root,'dist/cli.js'),join(root,'ffmpeg'),join(root,'ffprobe')]) {
+    writeFileSync(file,'#!/bin/sh\n: > "' + marker + '"\n',{mode:0o700});
   }
   const manifest = version => writeFileSync(join(root,'package.json'),
     JSON.stringify({name:'hyperframes',version,bin:{hyperframes:'./bin/hyperframes.mjs'}}));
   manifest('1.0.0');
   const saved = process.env;
-  process.env = {...saved,FOLIO_HYPERFRAMES_BIN:bin,HYPERFRAMES_BROWSER_PATH:browser};
+  process.env = {...saved,PATH:root,FOLIO_HYPERFRAMES_BIN:bin,HYPERFRAMES_BROWSER_PATH:browser};
   t.after(() => { process.env = saved; });
   const before = pulseEnvironment('hyperframes');
   assert.equal(before.renderer,'1.0.0');
@@ -58,8 +59,15 @@ test('03-E · status launches nothing, detects runtime changes and refuses an ab
   manifest('1.0.1');
   assert.notEqual(pulseEnvironment('hyperframes').runtimeDigest,before.runtimeDigest);
   manifest('1.0.0');
+  chmodSync(child,0o600);
+  assert.equal(pulseEnvironment('hyperframes'),null);
+  await assert.rejects(provePulse('hyperframes'),/unavailable/i);
+  writeFileSync(child,'#!/bin/sh\nexit 1\n');
+  chmodSync(child,0o700);
+  const replaced = pulseEnvironment('hyperframes');
+  assert.notEqual(replaced.runtimeDigest,before.runtimeDigest);
   writeFileSync(browser,'#!/bin/sh\nexit 1\n');
-  assert.notEqual(pulseEnvironment('hyperframes').runtimeDigest,before.runtimeDigest);
+  assert.notEqual(pulseEnvironment('hyperframes').runtimeDigest,replaced.runtimeDigest);
   chmodSync(browser,0o600);
   assert.equal(pulseEnvironment('hyperframes'),null);
   await assert.rejects(provePulse('hyperframes'),/unavailable/i);

@@ -3,7 +3,7 @@
 import {resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {canonical,digest} from './common.mjs';
-import {isSkillId,readJsonFile} from './skill-files.mjs';
+import {isSkillId,readJsonFile,verifyOperationRegistry} from './skill-files.mjs';
 import {appendReview,readReviews} from './skill-reviews.mjs';
 import {provePulse,pulseEnvironment} from './skill-pulse.mjs';
 
@@ -136,7 +136,8 @@ export async function reviewSelection(registry,options,reload) {
 // The report contains no reviewer names, local paths or fixture contents.
 // A missing runtime suspends a route without invalidating historical proof.
 export function qualifications(registry,host,dir,environment = pulseEnvironment) {
-  const {base,get} = decisions(resolve(dir));
+  verifyOperationRegistry(registry);
+  const {base,get} = decisions(dir);
   function status(target,operation) {
     const {record,prior} = get(target,operation);
     if (!record) return {status:prior ? 'stale' : 'candidate'};

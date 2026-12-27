@@ -101,7 +101,8 @@ Expect Scenes to be covered and the plan to include the chosen operation and rev
 ## Recover a blocked plan
 
 - Remove the chosen renderer from a copy of the host inventory or make its browser unavailable. The preview blocks with exit 3 and no plan digest. Restore the same setup or explicitly select another reviewed tool.
-- A changed guide, fixture, adapter or runtime makes the affected proof stale. Rerun the proof and review the new evidence. The runtime fingerprint tracks the platform, tool versions, package manifests and selected executable and entry files. It assumes trusted installations. Recheck after changing other dependencies.
+- A changed guide, fixture, adapter or runtime makes the affected proof stale. Rerun the proof and review the new evidence. The runtime fingerprint tracks the platform, tool versions, package manifests and selected executable and entry files, including the Node executable HyperFrames finds on PATH. It assumes trusted installations. Recheck after changing other dependencies.
+- If two required skills claim the same output, their combination stays a draft. Resolve output ownership and review the changed method before planning again.
 - To withdraw a decision, use `--decision retired` with the current pin and base. Omit both proof flags. A retired pin stays withdrawn. Review a new version to replace it.
 - Invalid arguments, bad evidence and damaged records return exit 2. Fix the reported input and check the current base. For manual work, omit the operation pilot and use the existing workflow.
 
@@ -126,3 +127,5 @@ For a participating skill, publish a new version with `schemaVersion` 2. Keep it
 ~~~
 
 Always name the chosen guide for each capability, including prerequisites. Do not add reviews, executable paths or tool availability to the request. Method reviews bind the exact skill pin. Tool reviews bind the guide pin, operation, result and proof environment. A change to an unrelated reviewer decision leaves an existing plan digest intact.
+
+For a long-running host, keep the complete object returned by `loadSkillFiles(paths, {operations:true})`. Pass the private directory to `index.coverage(dir)` and `resolveSkills(registry, request, {reviews:dir})`. Both read current evidence. On `STALE_PIN`, reload the registry and rebuild the index before trying again. A previously printed report cannot stand in for the review directory.

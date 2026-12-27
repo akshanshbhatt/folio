@@ -7,6 +7,8 @@ import {ROOT,canonical,digest,json,treeHash} from '../src/common.mjs';
 import {loadSkillFiles} from '../src/skill-files.mjs';
 import {qualifications,reviewSelection} from '../src/skill-qualification.mjs';
 import {appendReview} from '../src/skill-reviews.mjs';
+import {createSkillIndex} from '../src/skill-index.mjs';
+import {resolveSkills} from '../src/skill-plan.mjs';
 
 const host = json(join(ROOT,'examples/skills/timing-host.json'));
 const method = 'folio-timed-plate', operation = 'timed-plate';
@@ -49,6 +51,64 @@ function fixture(t) {
   const status = (live = environment,inventory = host) => qualifications(load(),inventory,dir,live);
   return {dir,file,load,add,status};
 }
+
+test('03-E · a resident host must reload changed packages before reporting coverage or issuing a plan', async t => {
+  const {dir,file,load,add} = fixture(t);
+  await add(method);
+  const registry = load(), index = createSkillIndex(registry,host);
+  const request = {...json(join(ROOT,'examples/skills/timed-plate.json')),available:host.available};
+  const stripped = {skills:registry.skills,guides:registry.guides};
+  assert.throws(() => resolveSkills(stripped,request),{code:'INVALID_REGISTRY'});
+  const stale = {code:'STALE_PIN'};
+  for (const slot of ['guides/remotion/GUIDE.md',method+'/SKILL.md']) {
+    const before = readFileSync(file(slot));
+    writeFileSync(file(slot),before+'\nChanged.');
+    assert.throws(() => qualifications(registry,host,dir),stale);
+    assert.throws(() => index.coverage(dir),stale);
+    assert.throws(() => resolveSkills(registry,request,{reviews:dir}),stale);
+    writeFileSync(file(slot),before);
+  }
+  registry.skills.get(method).operations.picture = [];
+  assert.throws(() => resolveSkills(registry,request,{reviews:dir}),stale);
+});
+
+test('03-E · coverage reads current host records and rejects a supplied status report', async t => {
+  const {dir,load,add,status} = fixture(t);
+  await add(method);
+  await add('remotion');
+  const index = createSkillIndex(load(),host);
+  const fabricated = status();
+  fabricated.operations.find(row => row.id === 'remotion').operation = 'unrelated';
+  assert.throws(() => index.coverage(fabricated),invalid);
+  const before = index.coverage(dir);
+  await add(method,row => { row.decision = 'retired'; });
+  assert.deepEqual(index.coverage(dir).counts,{gap:9,draft:1,covered:0});
+  assert.ok(before.stages.find(s=>s.id==='scenes').skills.some(s=>s.id===method && !s.pending.includes('method-review')));
+});
+
+test('03-E · two required writers cannot count as a covered route after both reviews', async t => {
+  const {dir,file,load} = fixture(t);
+  const manifest = json(file('operations.json'));
+  const root = 'second-writer';
+  const parent = file(root);
+  cpSync(file(method),parent,{recursive:true});
+  writeFileSync(join(parent,'SKILL.md'),readFileSync(join(parent,'SKILL.md'),'utf8').replace(method,root));
+  const skill = {...json(file(method+'/skill.json')),operations:{},toolGuides:{}};
+  writeFileSync(file(method+'/skill.json'),JSON.stringify(skill));
+  writeFileSync(join(parent,'skill.json'),JSON.stringify({...skill,id:root,requires:[method]}));
+  writeFileSync(file('operations.json'),JSON.stringify({...manifest,skills:[root,method]}));
+  const registry = load();
+  let base = 'empty';
+  for (const id of [method,root]) {
+    const row = await reviewSelection(registry,{id,pin:registry.skills.get(id).digest,decision:'qualified',
+      base,reviews:dir,reviewer:'editor'},load);
+    base = row.digest;
+  }
+  const report = createSkillIndex(registry,host).coverage(dir);
+  const scene = report.stages.find(s=>s.id==='scenes');
+  assert.equal(scene.skills.find(s=>s.id===method).status,'covered');
+  assert.equal(scene.skills.find(s=>s.id===root).status,'draft');
+});
 
 test('03-E · a changed guide or runtime input affects only its own proof and exact restoration recovers it', async t => {
   const {dir,file,add,status} = fixture(t);

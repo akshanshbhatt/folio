@@ -144,19 +144,17 @@ export async function skillsCli(args) {
     // The planner validates the graph itself so direct host calls get the
     // same checks. Build it only once per command.
     const index = o.command === 'resolve' ? null : createSkillIndex(files,host);
-    let report;
-    if (o.operations && o.command !== 'resolve' && (o.reviews || o.command === 'prove')) {
+    if (['prove','review','qualifications'].includes(o.command)) {
       const {qualifications,proveOperation,reviewSelection} = await import('./skill-qualification.mjs');
       if (o.command === 'prove') return print(await proveOperation(files,o.id,o.operation,reload),o.json);
       if (o.command === 'review') return print(await reviewSelection(files,o,reload),o.json);
-      report = qualifications(files,host,o.reviews);
-      if (o.command === 'qualifications') return print(report,o.json);
+      return print(qualifications(files,host,o.reviews),o.json);
     }
     switch (o.command) {
       case 'check':
         return print({skills:files.skills.size,guides:files.guides.size},o.json);
       case 'coverage':
-        return print(index.coverage(report),o.json);
+        return print(index.coverage(o.reviews),o.json);
       case 'list':
         return print(index.list(o),o.json);
       case 'show':
