@@ -119,7 +119,7 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
     blockers:[{code,action:reasons[code],...details}]}});
   const plan = resolveLook(root,options);
   if (!plan?.previewDigest || plan.previewDigest !== previewDigest) return block('STALE_PREVIEW');
-  let dir,owner,phase = 'STALE_PREVIEW';
+  let dir,owner,videoFile,plate,phase = 'STALE_PREVIEW';
   const owns = () => {
     const now = lstatSync(dir,{bigint:true,throwIfNoEntry:false});
     return now?.isDirectory() && now.dev === owner.dev && now.ino === owner.ino &&
@@ -148,7 +148,6 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
     const env = {HOME:dir,TMPDIR:dir,PATH:process.env.PATH.split(delimiter).filter(isAbsolute).join(delimiter),
       FOLIO_REMOTION_ROOT:process.env.FOLIO_REMOTION_ROOT,FOLIO_REMOTION_BROWSER_BIN:process.env.FOLIO_REMOTION_BROWSER_BIN};
     const {input,intact} = stage(dir,source,plan,request,host.composition);
-    const videoFile = input.outputs.video;
     const recheck = () => {
       phase = 'STALE_PREVIEW';
       signal.throwIfAborted();
@@ -159,13 +158,13 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
     recheck();
     phase = 'RENDER_FAILED';
     await runAdapter('remotion','review',input,{env,signal,timeoutMs:90_000});
+    phase = 'CHECK_FAILED';
+    videoFile = input.outputs.video;
+    plate = filePin(videoFile);
     recheck();
     phase = 'CHECK_FAILED';
-    const plate = filePin(videoFile);
     const {observed,sheet} = await decodeLookPlate(videoFile,plan,{env,signal,inspect:inspectLookFrame});
     recheck();
-    phase = 'CHECK_FAILED';
-    if (hash(filePin(videoFile)) !== hash(plate)) throw Error();
 
     const result = {schemaVersion:1,video,shot,picture:'remotion',operation:'workshop-callout',
       previewDigest,identityDigest:plan.identityDigest,sourceDigest:host.composition.hash,
@@ -179,6 +178,9 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
     if (dir) {
       try {
         if (!owner || !owns()) throw Error();
+        // A replacement may belong to another writer. Withhold even a
+        // completed sheet and leave the private directory for inspection.
+        if (videoFile && (!plate || hash(filePin(videoFile)) !== hash(plate))) throw Error();
         rmSync(dir,{recursive:true,force:true});
       } catch { return block('CLEANUP_FAILED'); }
     }

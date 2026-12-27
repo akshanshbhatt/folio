@@ -57,7 +57,7 @@ export async function decodeLookPlate(file,plan,{env,signal,inspect}) {
   let decoder, checking;
   try {
     checkpoint();
-    checkPlateClock(file,plan,env);
+    checkPlateClock(file,plan,env,{squarePixels:true});
     const {canvas,draw} = contactSheet(plan,first,last);
     const boundaries = [], rgb = Buffer.alloc(width*height*3);
     let filled = 0, frame = 0;

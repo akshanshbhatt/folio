@@ -36,6 +36,18 @@ function measureBox(dark,[l,t,r,b]) {
   return [edge(l,1,t,b,true),edge(t,1,l,r,false),edge(r-1,-1,t,b,true)+1,edge(b-1,-1,l,r,false)+1];
 }
 
+// Average each stroke separately. Subsampling can leave individual pixels
+// nearly grey, especially along a leader between two chroma rows.
+function checkStroke(rgb,width,[l,t,r,b]) {
+  let red=0,green=0,blue=0,n=0;
+  for (let y=t;y<b;y++) for (let x=l;x<r;x++) {
+    if (y>=t+2 && y<b-2 && x>=l+2 && x<r-2) continue;
+    const i = (y*width+x)*3;
+    red+=rgb[i]; green+=rgb[i+1]; blue+=rgb[i+2]; n++;
+  }
+  check(green>68*n && green<135*n && green-red>10*n && blue>60*n && Math.abs(green-blue)<40*n);
+}
+
 function checkLabel(rgb,width,dark,[l,t,r,b]) {
   let left=r,top=b,right=l,bottom=t,ink=0,teal=0,fill=0;
   for (let y=t+3;y<b-3;y++) for (let x=l+3;x<r-3;x++) {
@@ -61,6 +73,20 @@ function checkLabel(rgb,width,dark,[l,t,r,b]) {
     else other++;
   }
   check(a>24 && stem>10 && other<6);
+  // The x has two separated arms at each end, joined at the center.
+  const run = (y,start,end) => {
+    let count=0;
+    for (let x=start;x<end;x++) if (dark(left+x,y)) count++;
+    return count;
+  };
+  for (const y of [bottom-18,bottom-3]) {
+    check(run(y,27,34)>=3 && run(y,39,46)>=3 && run(y,34,39)<=1);
+  }
+  check(run(bottom-11,33,41)>=5);
+  // The l stays upright throughout. A numeral 1 widens near the top.
+  for (let y=top+1;y<bottom-1;y++) {
+    check(run(y,48,54)>=3 && run(y,47,56)<=6);
+  }
   // The final e has a full crossbar and an opening below it. A missing
   // crossbar can evade a check of the overall text size and ink count.
   let bar=0,opening=0;
@@ -140,6 +166,8 @@ export function inspectLookFrame(rgb,plan,frame) {
   const box = measureBox(ink,row.box);
   const marker = measureMarker(dark,row.marker);
   const leader = measureLeader(ink,row.leader,side,marker,box);
+  checkStroke(rgb,width,box);
+  checkStroke(rgb,width,leader);
   const inkPixels = checkLabel(rgb,width,dark,box);
   return {frame,visible:true,box,marker,leader,inkPixels};
 }

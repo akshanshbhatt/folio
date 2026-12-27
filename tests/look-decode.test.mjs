@@ -55,6 +55,29 @@ test('04-D · inspect every RGB frame and crop each decoded boundary pair around
   assert.equal(boxes,2*240*72);
 });
 
+test('04-D · reject a stretched or rotated picture before comparing encoded pixel coordinates',async t => {
+  const {decodeLookPlate} = await import('../src/look-decode.mjs');
+  const {file,dir} = plate(t);
+  for (const [name,before,after] of [
+    ['stretched',[],['-aspect','32:9']],
+    ['rotated',['-display_rotation','90'],[]],
+  ]) {
+    const altered = join(dir,name+'.mp4');
+    const copy = (input,output) => execFileSync('ffmpeg',['-v','error','-nostdin',...input,'-i',file,
+      '-c','copy',...output,altered],{timeout:15000,stdio:'pipe'});
+    try { copy(before,after); } catch (error) {
+      if (name!=='rotated') throw error;
+      copy([],['-metadata:s:v:0','rotate=90']); // FFmpeg 5
+    }
+    let decoded = 0;
+    await assert.rejects(decodeLookPlate(altered,plan,{inspect(rgb,input,frame) {
+      decoded++;
+      return {frame,visible:!!cue[frame-1]};
+    }}));
+    assert.equal(decoded,0);
+  }
+});
+
 test('04-D · wrong clock, incomplete decoding and a failed interior frame suppress the sheet',async t => {
   const {decodeLookPlate} = await import('../src/look-decode.mjs');
   const {file,dir} = plate(t);

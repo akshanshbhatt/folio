@@ -216,3 +216,33 @@ test('04-D · even a silent H.264 plate with the exact clock fails when the call
   ff(['-f','lavfi','-i','color=c=0xfaf8ee:s=1920x1080:r=30','-frames:v','6','-c:v','libx264',movie]);
   await assert.rejects(decodeLookPlate(movie,plan,{inspect:inspectLookFrame}),error=>error.frame===1);
 });
+
+test('04-E · preserve a replaced plate and suppress the result after verification',{skip:remotion},async t => {
+  const {proveLook} = await import('../src/look-proof.mjs');
+  const {root} = await workshop(t);
+  const parent = mkdtempSync(join(tmpdir(),'folio-replacement-')), previous = process.env.TMPDIR;
+  t.after(()=>{
+    if (previous===undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+    rmSync(parent,{recursive:true,force:true});
+  });
+  process.env.TMPDIR = parent;
+  const options = {video:'gears',shot:'axle',request:file('gears'),host};
+  const plan = resolveLook(root,options);
+  let replacement, seen = 0;
+  function guard() {
+    const dir = readdirSync(parent).find(name=>name.startsWith('folio-look-'));
+    const file = join(parent,dir,'plate.mp4');
+    if (existsSync(file) && ++seen === 2) {
+      renameSync(file,file+'.old');
+      writeFileSync(file,'other writer');
+      replacement = file;
+    }
+  }
+  const {report,sheet} = await proveLook(root,options,plan.previewDigest,{guard,signal:new AbortController().signal});
+  assert.ok(replacement);
+  assert.equal(report.proofDigest,null);
+  assert.equal(sheet,undefined);
+  assert.equal(report.blockers[0]?.code,'CLEANUP_FAILED');
+  assert.equal(readFileSync(replacement,'utf8'),'other writer');
+});

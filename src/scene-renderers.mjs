@@ -96,7 +96,7 @@ export function runAdapter(name, profile, request,
     if (signal?.aborted) return reject(issue('cancelled'));
     const deadline = performance.now()+timeoutMs;
     const child = spawn(process.execPath,[adapter,name],{detached,env,stdio:'pipe'});
-    let bytes = 0, failure, closed = false;
+    let bytes = 0, failure, closed = false, awaitingTerm = false;
     let timer = setTimeout(() => stop('timed out'),timeoutMs);
     function terminate(signal) {
       // A failed adapter may already have exited while its tool is still
@@ -111,6 +111,7 @@ export function runAdapter(name, profile, request,
       }
     }
     function forceStop() {
+      awaitingTerm = false;
       terminate('SIGKILL');
       timer = setTimeout(() => {
         child.unref();
@@ -125,6 +126,7 @@ export function runAdapter(name, profile, request,
       // Remotion starts Chromium in a separate process group. Give its TERM
       // handler time to close that browser before forcing a stalled adapter.
       if (detached && name === 'remotion' && (reason === 'cancelled' || reason === 'timed out')) {
+        awaitingTerm = true;
         terminate('SIGTERM');
         timer = setTimeout(forceStop,3000);
       } else forceStop();
@@ -136,6 +138,9 @@ export function runAdapter(name, profile, request,
       else if (performance.now() >= deadline) stop('timed out');
       closed = true;
       clearTimeout(timer);
+      // Closing the adapter's pipes only confirms its own exit. Finish
+      // stopping any same-group helpers that ignored the graceful signal.
+      if (awaitingTerm) terminate('SIGKILL');
       if (failure) reject(failure);
       else resolve();
     });

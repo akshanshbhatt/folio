@@ -150,6 +150,47 @@ test('04-E · cancelling Remotion after browser launch closes its detached brows
   assert.equal(existsSync(video),false);
 });
 
+test('04-E · cancellation stops a Remotion helper even if the adapter exits promptly on TERM',
+  {skip:process.platform==='win32',timeout:10_000},async t => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(),'folio-render-helper-')));
+    const preload = join(dir,'adapter.mjs'), ready = join(dir,'started');
+    const controller = new AbortController();
+    let pid;
+    t.after(() => {
+      controller.abort();
+      if (Number.isSafeInteger(pid) && pid>1) {
+        try { process.kill(pid,'SIGKILL'); } catch (error) { if (error.code!=='ESRCH') throw error; }
+      }
+      rmSync(dir,{recursive:true,force:true});
+    });
+    // The helper shares the process group but holds none of the adapter's
+    // pipes, so the adapter can close while the helper ignores TERM.
+    writeFileSync(preload,`
+      import {spawn} from 'node:child_process';
+      process.on('SIGTERM',()=>process.exit(0));
+      spawn(process.execPath,['-e',\`
+        process.on('SIGTERM',()=>{});
+        require('node:fs').writeFileSync(process.env.READY,String(process.pid));
+        setTimeout(()=>{},7000);
+      \`],{env:{READY:process.env.READY},stdio:'ignore'});
+      await new Promise(()=>{});
+    `);
+    const env = {READY:ready,NODE_OPTIONS:'--import='+pathToFileURL(preload).href};
+    const result = assert.rejects(runAdapter('remotion','review',{},
+      {signal:controller.signal,timeoutMs:5000,env}),/remotion scene renderer cancelled/);
+    for (let i=0;i<300 && !existsSync(ready);i++) await wait(10);
+    pid = Number(readFileSync(ready,'utf8'));
+    assert.ok(Number.isSafeInteger(pid) && pid>1);
+    controller.abort();
+    await result;
+    for (let i=0;i<50;i++) {
+      try { process.kill(pid,0); } catch { break; }
+      await wait(10);
+    }
+    assert.throws(() => process.kill(pid,0),{code:'ESRCH'});
+    pid = undefined;
+  });
+
 test('04-E · a stalled Remotion timeout handler cannot prevent forced cleanup',
   {skip:process.platform==='win32',timeout:10_000},async t => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(),'folio-stalled-render-')));

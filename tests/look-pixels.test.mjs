@@ -103,3 +103,22 @@ test('04-D · tolerate local compression noise while rejecting unrelated marks',
   active.set(noise,(514*wide.width+1200)*3);
   assert.throws(()=>inspectLookFrame(active,wide,6),mismatch);
 });
+
+test('04-D · require the crossing and vertical strokes even when the lettering bounds match',() => {
+  const missing = paint(wide,right);
+  // Mask just the x. The remaining A, l and e still satisfy the overall ink count.
+  for (let y=460;y<505;y++) for (let x=981;x<1003;x++) missing.set([217,238,230],(wide.width*y+x)*3);
+  assert.throws(()=>inspectLookFrame(missing,wide,6),mismatch);
+  for (const text of ['Anle','Aole','Azle','Asle','A+le','Ax1e']) {
+    assert.throws(()=>inspectLookFrame(paint(wide,right,{text}),wide,6),mismatch,text);
+  }
+});
+
+test('04-D · both the outline and leader need Workshop ink, including thin strokes',() => {
+  // The narrow line can lose much of its blue-green chroma in YUV 4:2:0.
+  const compressed = paint(wide,right,{leader:'#435945'});
+  assert.deepEqual(inspectLookFrame(compressed,wide,6).leader,right.leader);
+  for (const part of ['border','leader']) for (const color of ['#000000','#0000ff','#00b500','#808080']) {
+    assert.throws(()=>inspectLookFrame(paint(wide,right,{[part]:color}),wide,6),mismatch,part+' '+color);
+  }
+});

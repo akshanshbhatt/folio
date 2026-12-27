@@ -45,7 +45,7 @@ Expect a silent 30-frame plate at 30 fps. Frames 5 and 18 should be clear. Frame
 
 Read the report before using the evidence. A successful test sets `verification.placement` to `passed`. Finishing stays `unverified` and qualification stays `unreviewed`. The report binds the preview and identity, adapter and runtime, composition and checker, encoded plate hash and observations to a `proofDigest`. It grants no permission to run a job or reuse the plate.
 
-The clock check requires a single H.264 stream, exact dimensions, presentation timestamps, duration and frame count. The picture check reads RGB pixels from each decoded frame. It measures box borders, fits the v2 marker pattern, checks the connecting line and tests the lettering’s color, extent and distinctive strokes. A tolerance for compression around edges allows slight color variation. The measured edges must stay within one pixel. Other areas should show clear paper. These tests cover this drawing only. They cannot read arbitrary words or judge legibility.
+The clock check requires a single H.264 stream, exact dimensions, presentation timestamps, duration and frame count. It rejects stretched pixels and display transforms such as rotation. The picture check reads RGB pixels from each decoded frame. It measures the box and connecting line, checks the teal on each, fits the v2 marker pattern and looks for distinctive strokes in all four letters. A tolerance for compression around edges allows slight color variation. The measured edges must stay within one pixel. Other areas should show clear paper. These tests cover this drawing only. They cannot read arbitrary words or judge legibility.
 
 ## Inspect the vertical shot
 
@@ -77,9 +77,9 @@ Exit 0 returns the report or PNG on stdout. Exit 2 reports invalid inputs on std
 | `UNSUPPORTED_PROOF` | Check the Workshop limits and explicit Remotion choice. The command never switches tools for you. |
 | `PROOF_UNAVAILABLE` or `RENDER_FAILED` | Verify the runtime, installed headless browser, FFmpeg and FFprobe. The adapter has a 90-second limit. |
 | `CHECK_FAILED` | Check cue boundaries, the reported frame if available, the exact stream clock and the local decoder. A tiny duration discrepancy can invalidate an otherwise playable MP4. |
-| `STAGING_FAILED` or `CLEANUP_FAILED` | Check space, permissions and the private `folio-look-` directory in the system temporary folder. Confirm ownership and stopped processes before removing abandoned files. |
+| `STAGING_FAILED` or `CLEANUP_FAILED` | Check space, permissions and the private `folio-look-` directory in the system temporary folder. If the plate changes during verification, Folio withholds the result and leaves the folder in place. Check ownership and stop any writers before removing abandoned files. |
 | `PROOF_CANCELLED` | Allow the adapter and decoder to stop. Recheck the project before running a fresh proof. |
 
-On POSIX, a cancellation or timeout gives Remotion up to three seconds to close Chromium before forcing the adapter group to stop. A running FFprobe check may take up to 15 seconds to return. An abrupt host exit, a very early browser launch or a detached child on Windows can still leave a browser or temporary files behind. Check for them before retrying. Existing cuts and source files stay in place.
+On POSIX, a cancellation or timeout gives Remotion up to three seconds to close Chromium before forcing the adapter group to stop. Helpers in that group are stopped even if the adapter exits early. A running FFprobe check may take up to 15 seconds to return. An abrupt host exit, a very early browser launch or a detached child on Windows can still leave a browser or temporary files behind. Check for them before retrying. Existing cuts and source files stay in place.
 
 The shared adapter change can make earlier [timing](skill-qualification.md#recover-a-blocked-plan) and [Blender](blender-qualification.md) evidence stale. Keep the previous records. Repeat the appropriate operation and its independent review when needed. Stopping use of `prove-look` requires no project migration.
