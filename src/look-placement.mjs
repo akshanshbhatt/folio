@@ -5,21 +5,27 @@ const parts = ['marker','leader','box'];
 const valid = ([l,t,r,b]) => l < r && t < b;
 const overlaps = (a,b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
-function bounds(frame,x,y,side,{markerSize,leaderWidth,labelWidth:w,labelHeight:h,gap}) {
+function bounds(frame,x,y,side,shortEdge,{markerSize,leaderWidth,labelWidth:w,labelHeight:h,gap}) {
+  // Combine offsets in design units before rounding. Subtracting a scaled gap
+  // and height in separate steps can push an exact half pixel below the tie.
+  const rect = (l,t,r,b) => [
+    Math.round((x*1080+l*shortEdge)/1080),Math.round((y*1080+t*shortEdge)/1080),
+    Math.round((x*1080+r*shortEdge)/1080),Math.round((y*1080+b*shortEdge)/1080),
+  ];
   const m = markerSize/2, s = leaderWidth/2;
-  const marker = [x-m,y-m,x+m,y+m].map(Math.round);
+  const marker = rect(-m,-m,m,m);
   let leader,box;
   if (side === 'above') {
-    box = [x-w/2,y-gap-h,x+w/2,y-gap];
-    leader = [x-s,y-gap,x+s,y-m];
+    box = rect(-w/2,-gap-h,w/2,-gap);
+    leader = rect(-s,-gap,s,-m);
   } else if (side === 'left') {
-    box = [x-gap-w,y-h/2,x-gap,y+h/2];
-    leader = [x-gap,y-s,x-m,y+s];
+    box = rect(-gap-w,-h/2,-gap,h/2);
+    leader = rect(-gap,-s,-m,s);
   } else {
-    box = [x+gap,y-h/2,x+gap+w,y+h/2];
-    leader = [x+m,y-s,x+gap,y+s];
+    box = rect(gap,-h/2,gap+w,h/2);
+    leader = rect(m,-s,gap,s);
   }
-  return {frame,box:box.map(Math.round),marker,leader:leader.map(Math.round)};
+  return {frame,box,marker,leader};
 }
 
 function conflict(current,usable,bottom,reservations) {
@@ -45,11 +51,12 @@ function conflict(current,usable,bottom,reservations) {
 export function placeLabels(request,placement,video,order,measure) {
   const {scale} = request;
   const width = video.width*scale, height = video.height*scale;
-  const factor = Math.min(width,height)/1080;
-  const {captionBand,...distances} = placement;
-  const sizes = Object.fromEntries(Object.entries(distances).map(([k,v]) => [k,v*factor]));
-  const {minType:fontSize,padding} = sizes;
-  const inset = Math.ceil(sizes.inset), bottom = height-inset;
+  const shortEdge = Math.min(width,height);
+  const {captionBand} = placement;
+  // Divide last so an integral inset (e.g. 55 at 1100 px) stays exact before ceil.
+  const pixels = distance => distance*shortEdge/1080;
+  const fontSize = pixels(placement.minType), padding = pixels(placement.padding);
+  const inset = Math.ceil(pixels(placement.inset)), bottom = height-inset;
   const usable = [inset,inset,width-inset,Math.min(bottom,height-Math.ceil(height*captionBand))];
   const result = {width,height,usable,fontSize};
   const blocked = blockers => ({...result,placements:[],blockers});
@@ -77,7 +84,7 @@ export function placeLabels(request,placement,video,order,measure) {
       const frames = [];
       for (let frame=startFrame; frame<endFrame; frame++) {
         const [x,y] = label.anchor ?? label.anchors[frame-startFrame];
-        const current = bounds(frame,x*scale,y*scale,side,sizes);
+        const current = bounds(frame,x*scale,y*scale,side,shortEdge,placement);
         const [l,t,r,b] = current.box;
         const failure = conflict(current,usable,bottom,reserved[frame]) ??
           (ink.width+2*padding > r-l || ink.height+2*padding > b-t ? {code:'TEXT_OVERFLOW',part:'box'} : null);

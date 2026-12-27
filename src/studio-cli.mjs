@@ -105,7 +105,9 @@ export async function studioCli(argv) {
   const report = {};
   try { return await execute(argv,report); }
   catch (error) {
-    if (argv.find(arg => arg !== '--json') === 'look') {
+    // Identify the action even when an unknown flag interrupted strict parsing.
+    // Options may precede it, and a project or video might itself be named look.
+    if (parseStudio(argv,false).positionals[0] === 'look') {
       const issue = report.lookError ?? {code:'INVALID_INPUT',
         error:'Use studio look DIR VIDEO --target scene/ID --request FILE --host FILE [--json].'};
       console.error(argv.includes('--json') ? JSON.stringify(issue) : issue.error);
@@ -134,11 +136,15 @@ function pinProject(root, videoId, jobs = false) {
   };
 }
 
-async function execute(argv,report) {
+function parseStudio(argv,strict = true) {
   const flags = Object.values(allowed).join(' ').split(' ').filter(Boolean);
-  const {values, positionals, tokens} = parseArgs({args:argv, allowPositionals:true, tokens:true,
+  return parseArgs({args:argv, strict, allowPositionals:true, tokens:true,
     options:{...Object.fromEntries(flags.map(k => [k, {type:'string'}])),
       plan:{type:'boolean'}, 'trace-browser':{type:'boolean'}, tailscale:{type:'boolean'}, renderers:{type:'boolean'}, once:{type:'boolean'}, open:{type:'boolean'}, json:{type:'boolean'}, help:{type:'boolean', short:'h'}}});
+}
+
+async function execute(argv,report) {
+  const {values, positionals, tokens} = parseStudio(argv);
   const [action, dir, videoId] = positionals;
   if (!action || values.help) return console.log(help);
   if (!Object.hasOwn(allowed, action)) throw Error('Unknown Studio command: '+action+'. See folio studio --help.');

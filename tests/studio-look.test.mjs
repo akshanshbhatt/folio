@@ -194,6 +194,22 @@ test('04-A · malformed options, duplicate fields and bad host files expose no p
   assert.equal(run('gears',2,{request}).code,'INVALID_REQUEST');
 });
 
+test('04-A · options before look cannot expose native errors or private flags',() => {
+  const run = args => spawnSync(process.execPath,[join(ROOT,'src/cli.mjs'),'studio','--target','scene/axle',
+    ...args,'--json'],{encoding:'utf8'});
+  for (const [args,code] of [
+    [['look','--PRIVATE'],'INVALID_INPUT'],
+    [['look','PRIVATE-project','gears','--request','x','--host','y'],'INVALID_PROJECT'],
+  ]) {
+    const result = run(args);
+    assert.doesNotMatch(result.stderr,/PRIVATE/);
+    assert.equal(result.status,2);
+    assert.equal(result.stdout,'');
+    assert.equal(JSON.parse(result.stderr).code,code);
+  }
+  assert.equal(run(['context','missing','look']).status,1);
+});
+
 test('04-A · changing the project during lazy loading stops a preview before it can read a replacement',async t => {
   const {root,args} = await pilot(t);
   const source = `

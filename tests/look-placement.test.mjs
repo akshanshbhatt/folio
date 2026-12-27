@@ -127,6 +127,17 @@ test('04-B/C · scale design and projected pixels once, round inward at the band
   assert.equal(half.placements[0].rejected[0].obstacle,'fraction');
 });
 
+test('04-B · an exact design inset stays on its pixel boundary for custom sizes', () => {
+  const result = layout({labels:[{...axle,anchor:[73,480]}],obstacles:[]},{width:1920,height:1100});
+  assert.deepEqual(result.usable,[55,55,1865,902]);
+  assert.equal(result.placements[0].side,'right');
+  assert.equal(result.placements[0].frames[0].marker[0],55);
+  const half = layout({labels:[{...axle,anchor:[500,208.7],side:'above'}],
+    obstacles:[obstacle('edge',[468,150,480,158])]},{width:1024,height:576});
+  assert.deepEqual(half.blockers,[]);
+  assert.equal(half.placements[0].frames[0].box[1],158);
+});
+
 test('04-B · refuse collapsed leaders, fractional output dimensions, unsupported glyphs and overfull lettering', () => {
   const small = layout({labels:[{...axle,anchor:[85,48]}],obstacles:[]},{width:192,height:108});
   assert.ok(small.blockers.some(r => r.code === 'COLLAPSED_SHAPE'));

@@ -41,7 +41,8 @@ test('04-A · reject changed bindings, unsupported tools, invalid dimensions and
     {command:'PRIVATE'},{toolPaths:[]},{toolPaths:[toolPaths[0],toolPaths[0]]},
     {toolPaths:[...toolPaths,{picture:'blender',finish:'ffmpeg'}]},
     ...[{gap:-1},{inset:Infinity},{markerSize:0},{leaderWidth:0},{labelWidth:0},{labelHeight:null},
-      {captionBand:1},{captionBand:-0.1},{minType:0},{padding:36},{rename:'PRIVATE'}]
+      {captionBand:1},{captionBand:-0.1},{minType:0},{padding:36},{rename:'PRIVATE'},
+      {minType:41},{padding:0},{captionBand:0},{inset:0},{gap:25},{markerSize:32}]
       .map(change => ({placement:{...placement,...change}})),
   ]) {
     assert.throws(() => validateLookRecipe({...recipe,...fields}),

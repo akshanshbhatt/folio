@@ -39,20 +39,17 @@ export function readLookRecipe() {
 }
 
 export function validateLookRecipe(recipe) {
-  const {placement:p,...bindings} = recipe ?? {};
-  if (!isDeepStrictEqual(bindings,{
+  // This trusted pilot has a single version. Its dimensions are part of the
+  // same contract as its bindings, including the type floor and caption band.
+  if (!isDeepStrictEqual(recipe,{
     schemaVersion:1,id:'technical-drawing',version:'1.0.0',stage:'scenes',
     skills:['folio-label-placement'],checks:['folio-cut-check'],
     toolPaths:[{picture:'remotion',finish:'ffmpeg'},{picture:'hyperframes',finish:'ffmpeg'}],
     slots:{marker:'axle-marker'},
     controls:{ink:{from:'theme.accent'},face:{from:'label.face'},order:{from:'callout.order'}},
-  })) fail('INVALID_RECIPE','Restore the bundled technical-drawing recipe and its Workshop bindings.');
-  if (!fields(p,'gap','inset','captionBand','minType','markerSize','leaderWidth','labelWidth','labelHeight','padding')
-      || !Object.values(p).every(x => number(x) && x >= 0) || p.captionBand >= 1
-      || !p.minType || !p.markerSize || !p.leaderWidth || p.gap <= p.markerSize/2
-      || Math.min(p.labelWidth,p.labelHeight) <= 2*p.padding) {
-    fail('INVALID_RECIPE','Check the placement dimensions, padding, marker gap and caption fraction.');
-  }
+    placement:{gap:24,inset:54,captionBand:0.18,minType:42,markerSize:36,
+      leaderWidth:2,labelWidth:240,labelHeight:72,padding:8},
+  })) fail('INVALID_RECIPE','Restore the bundled technical-drawing 1.0.0 recipe, dimensions and bindings.');
   return recipe;
 }
 
