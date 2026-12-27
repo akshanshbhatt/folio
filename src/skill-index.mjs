@@ -108,6 +108,25 @@ export function createSkillIndex(registry, host = {}) {
   const {skills} = registry, {looks} = host;
   const {ids,ready,parents,tools,requireSkill,requireStage,requireTool} = validateSkillGraph(registry,host);
 
+  function coverage() {
+    const counts = {gap:0,draft:0,covered:0};
+    const rows = stages.map(({id,label}) => {
+      const candidates = [];
+      for (const key of ids) {
+        const skill = skills.get(key);
+        if (!skill.stages.includes(id)) continue;
+        // Neither registration nor host availability is reviewed evidence.
+        const pending = ['method-review'];
+        if (tools.get(key).size) pending.push('operation-proof');
+        candidates.push({id:key,version:skill.version,status:'draft',pending});
+      }
+      const status = candidates.length ? 'draft' : 'gap';
+      counts[status]++;
+      return {id,label,status,skills:candidates};
+    });
+    return {schemaVersion:1,counts,stages:rows};
+  }
+
   function list({stage,tool,look} = {}) {
     if (stage !== undefined) requireStage(stage,'the stage filter');
     if (tool !== undefined) requireTool(tool,'the tool filter');
@@ -149,5 +168,5 @@ export function createSkillIndex(registry, host = {}) {
       requires,suggests,related,toolGuides});
     return {...metadata,requiredBy};
   }
-  return {list,show};
+  return {list,show,coverage};
 }

@@ -5,6 +5,7 @@ import {isSkillId, loadSkillFiles, readJsonFile} from './skill-files.mjs';
 import {createSkillIndex} from './skill-index.mjs';
 
 const help = `folio skills check
+folio skills coverage
 folio skills list [--stage ID] [--tool ID] [--look ID]
 folio skills show ID [--example]
 folio skills resolve --request FILE
@@ -12,6 +13,7 @@ folio skills resolve --request FILE
 All commands accept --json, --registry FILE (additional trusted list)
 and --host FILE (trusted guide availability and optional look catalog).
 Only show --example prints the worked reference. Nothing is executed.
+Coverage lists every Studio stage. Gaps and drafts are successful reads.
 Exit 0 for success, 2 for invalid data and 3 for a blocked preview.
 See docs/skills.md for the Workshop walkthrough.`;
 
@@ -25,7 +27,7 @@ function argumentsFor(args) {
   const {values, positionals, tokens} = parseArgs({args, options, tokens:true, allowPositionals:true});
   const [command,id] = positionals;
   if (values.help || !args.length) return {help:true};
-  const flags = new Map([['check',[]], ['show',['example']], ['list',['stage','tool','look']], ['resolve',['request']]]);
+  const flags = new Map([['check',[]], ['coverage',[]], ['show',['example']], ['list',['stage','tool','look']], ['resolve',['request']]]);
   if (!flags.has(command) || positionals.length !== (command === 'show' ? 2 : 1)) invalid(help);
   const valid = new Set(['json','registry','host', ...flags.get(command)]);
   for (const {kind,name,value} of tokens) {
@@ -70,6 +72,17 @@ function print(value, json) {
     }
     return;
   }
+  if (value.counts) {
+    const {gap,draft,covered} = value.counts;
+    console.log(gap+' gap'+(gap === 1 ? '' : 's')+', '+draft+' draft'+(draft === 1 ? '' : 's')+' and '+covered+' covered');
+    for (const stage of value.stages) {
+      console.log(stage.label+' ('+stage.id+')  '+stage.status);
+      for (const skill of stage.skills) {
+        console.log('  '+skill.id+'@'+skill.version+'  '+skill.status+'  '+skill.pending.join(', '));
+      }
+    }
+    return;
+  }
   if (typeof value.skills === 'number') {
     return console.log('Registry valid. Skills '+value.skills+', guides '+value.guides+'.');
   }
@@ -102,6 +115,8 @@ export async function skillsCli(args) {
     switch (o.command) {
       case 'check':
         return print({skills:files.skills.size,guides:files.guides.size},o.json);
+      case 'coverage':
+        return print(index.coverage(),o.json);
       case 'list':
         return print(index.list(o),o.json);
       case 'show':

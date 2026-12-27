@@ -37,6 +37,32 @@ node src/cli.mjs skills show \
 
 The example lives under References in the skill. Ordinary listings and plans omit the example, the instructions and filesystem paths. Studio never receives the example.
 
+## Check stage coverage
+
+Before assigning the Workshop video, find which stages still need a method.
+
+```sh
+node src/cli.mjs skills coverage
+node src/cli.mjs skills coverage --json
+```
+
+Expect **8 gaps, 2 drafts and 0 covered** across the ten Studio stages. Scenes and Thumbnail both list `folio-label-placement@1.0.0`. A gap means no skill is registered for that stage. A draft gives you a method to inspect. Plan to do the work manually until a reviewer has checked the method and the required tools.
+
+For automation, read `schemaVersion` 1, `counts` by stage status and `stages` in Studio order. Each stage has an ID, label, status and a list of skills sorted by ID. Each skill reports its ID, version, status and pending checks.
+
+- All drafts need `method-review`. A tool requirement anywhere in the prerequisite chain adds `operation-proof`.
+- Folio has no store of reviewed evidence yet, so even with `--host examples/skills/workshop.json` no stage can become `covered`.
+- Gaps are a successful read. An invalid list stops the whole report with exit 2.
+
+To check the [placement reference](../skills/folio-label-placement/references/example.md) separately, run the native test with the bundled font and FFmpeg.
+
+```sh
+node --test \
+  tests/skill-placement.test.mjs
+```
+
+Expect the left box to fit and the crossing variant to fail the placement rule. The test renders a temporary scene, decodes a frame and checks the box edges and visible lettering. If it fails, check the reference, font and frame before relying on the method. A passing test leaves coverage unchanged. Review readability in the finished shot yourself.
+
 ## Filter by tool or look
 
 ```sh
@@ -67,7 +93,7 @@ Folio loads its shipped list from `skills/registry.json`. To add a local list fo
 Put three regular files under `my-label-review/`.
 
 - `SKILL.md` starts with YAML frontmatter between lines of three dashes. Set `name` to the directory ID and `description` to a nonblank string of up to 1,024 characters. Use plain data without tags or aliases. Under `## References`, include a direct Markdown link to `references/example.md`.
-- `references/example.md` gives one small input, method, expected result and check.
+- `references/example.md` uses four headings in order, each exactly once at the top level, with visible content under each. Use `## Input` for the facts and units, `## Method` for the choice, `## Expected result` for the outcome and `## Check` for a passing observation and a change that should fail. Keep it to one screen. Headings inside quotes or code blocks do not count. A comment alone leaves a section empty.
 - `skill.json` describes the roles and links. Use every field shown below.
 
 ```json
@@ -91,13 +117,15 @@ Use up to 64 lowercase ASCII letters or digits with single hyphens between group
 
 Each key in `toolGuides` names a required capability and its nonempty array lists alternative guide IDs. Each registry guide entry has an `id` and `version` and points to `guides/<id>/GUIDE.md`. These are reading guides. A host determines which operations it has verified separately. The [Workshop host file](../examples/skills/workshop.json) contains `schemaVersion` 1, an `available` array of guide IDs and an optional `looks` object mapping look IDs to required skill IDs. The default inventory is empty.
 
-Use UTF-8 files up to 1 MiB each, with a maximum of 32 KiB for frontmatter. Write `schemaVersion` as the integer `1`. A registry load supports up to 1,024 entries across all skills and guides. Use a direct Markdown link with a visible label under References. An image description, code sample or raw HTML block cannot stand in for the link.
+Use UTF-8 files up to 1 MiB each, with a maximum of 32 KiB for frontmatter. Write `schemaVersion` as the integer `1`. A registry load supports up to 1,024 entries across all skills and guides. Under References, use a direct Markdown link with a visible text label. Keep the link and at least one block of content per example section free of raw HTML tags. Image descriptions and invisible characters alone cannot supply the text.
 
 Folio checks every dependency before browsing or planning, including when a host calls the planner directly. For example, a Scenes skill cannot require an audio-only skill. Fix that stage mismatch or remove the dependency. If a required cycle appears, follow the reported path and correct the link before trying again.
 
 The combined registry can contain up to 65,536 guide choices after inheritance. Each skill counts the choices it inherits, including one slot for each capability with no common choice. If the registry exceeds the limit, narrow the local list to the skills and prerequisites you need.
 
 Try `skills check --registry /path/to/registry.json` before using the new list. A duplicate ID, repeated key, unknown field, invalid reference, missing file or symlink invalidates the entire load. Fix the reported package and relative file or omit the local list. No persistent index or project migration is needed.
+
+If your local examples were single paragraphs, omit `--registry` to keep using shipped skills while you add the four sections. Bump the changed package versions, check the list again and regenerate affected previews. The example contributes to the skill digest.
 
 ## Preview an assignment
 

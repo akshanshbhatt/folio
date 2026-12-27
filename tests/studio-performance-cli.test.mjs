@@ -133,6 +133,7 @@ test('01-H · skills and Studio keep independent startup paths and preserve voic
   assert.equal(JSON.parse(guardedCli(['studio','list',await workshop(t)],onlyStudio)).videos[0].id,'gears');
   const skills = (...args) => JSON.parse(guardedCli(['skills',...args,'--json'],onlySkills));
   assert.ok(skills('check').skills > 0);
+  assert.ok(skills('coverage').stages.length > 0);
   const id = 'folio-label-placement';
   assert.ok(skills('list','--stage','thumbnail').some(row=>row.id===id));
   assert.equal(skills('show',id).id,id);

@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {ROOT, json, treeHash} from '../src/common.mjs';
 import {initStudio} from '../src/studio.mjs';
 import {startStudioServer} from '../src/studio-server.mjs';
+import {stages} from '../src/studio-stages.mjs';
 
 const placement = 'folio-label-placement';
 const fixture = file => join(ROOT, 'examples/skills', file + '.json');
@@ -50,8 +51,28 @@ test('01-B the human-readable skill summary matches the guide and omits the work
   assert.doesNotMatch(stdout, /168, 232/);
 });
 
-test('01-I a trusted list adds only named consumers and catalog filters intersect', t => {
-  const {root, run} = checkout(t);
+test('03-A coverage reports the Workshop gaps without qualifying tools or reading a project', t => {
+  const {root,run} = checkout(t);
+  const before = treeHash(root);
+  const report = run(['coverage']);
+  assert.deepEqual(report,{
+    schemaVersion:1, counts:{gap:8,draft:2,covered:0},
+    stages:stages.map(({id,label}) => {
+      const draft = ['scenes','thumbnail'].includes(id);
+      return {id,label,status:draft ? 'draft' : 'gap',skills:draft ? [
+        {id:placement,version:'1.0.0',status:'draft',pending:['method-review','operation-proof']},
+      ] : []};
+    }),
+  });
+  assert.deepEqual(run(['coverage',...host]),report);
+  assert.equal(run(['coverage','--host','missing.json'],2).code,'INVALID_HOST');
+  for (const flag of [['--example'],['--stage','scenes']]) {
+    assert.equal(run(['coverage',...flag],2).code,'INVALID_INPUT');
+  }
+  assert.equal(treeHash(root),before);
+});
+
+function registerReview(root) {
   const guide = readFileSync(join(ROOT, 'docs/skills.md'), 'utf8');
   const [registry, skill] = [...guide.matchAll(/^```json\n([\s\S]*?)^```/gm)].map(match => JSON.parse(match[1]));
   const local = join(root, 'registry.json');
@@ -66,7 +87,35 @@ description: Review the label bounds.
 ## References
 [Check](references/example.md)
 `);
-  writeFileSync(join(dir, 'references/example.md'), 'Stop when the label crosses a margin.');
+  const reference = join(dir, 'references/example.md');
+  writeFileSync(reference, '## Input\nPRIVATE fixture\n## Method\nCompare bounds.\n## Expected result\nFits.\n## Check\nReject overlap.');
+  return {local,skill,reference};
+}
+
+test('03-A/B local coverage omits prose and fails without a partial report for a bad reference', t => {
+  const {root,run} = checkout(t);
+  const {local,skill,reference} = registerReview(root);
+  const args = ['coverage','--registry',local];
+  const report = run(args);
+  const scenes = report.stages.find(s => s.id === 'scenes');
+  assert.deepEqual(scenes.skills.map(s => s.id),[placement,skill.id]);
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE|Review the label bounds|168, 232/);
+  const {status,stdout,stderr} = spawnSync(process.execPath,[join(ROOT,'src/cli.mjs'),'skills',...args],
+    {cwd:root,encoding:'utf8'});
+  assert.equal(status,0,stderr);
+  assert.match(stdout,/8 gaps, 2 drafts and 0 covered/);
+  assert.match(stdout,/my-label-review@1\.0\.0.*method-review.*operation-proof/);
+  assert.doesNotMatch(stdout,/PRIVATE|Review the label bounds|168, 232|references\/example/);
+  writeFileSync(reference,readFileSync(reference,'utf8').split('## Check')[0]);
+  const error = run(args,2);
+  assert.equal(error.code,'INVALID_REGISTRY');
+  assert.match(error.message,/my-label-review\/references\/example\.md.*## Check/);
+  assert.doesNotMatch(error.message,/PRIVATE/);
+});
+
+test('01-I a trusted list adds only named consumers and catalog filters intersect', t => {
+  const {root, run} = checkout(t);
+  const {local,skill} = registerReview(root);
   const list = ['list', '--tool', 'hyperframes', '--look', 'technical-drawing'];
   assert.equal(run(list, 2).code, 'MISSING_LOOK_CATALOG');
   const matches = run([...list, '--stage', 'scenes', ...host]);
