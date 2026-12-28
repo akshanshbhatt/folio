@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Workshop callout</title>
+  <style>
+    @font-face { font-family: Workshop; font-weight: 500; src: url("./drawing.ttf") format("truetype"); }
+    html, body { margin: 0; background: #faf8ee; }
+    main { position: relative; width: @@width@@px; height: @@height@@px; }
+    #marker, #leader, #label { position: absolute; }
+    #leader { background: currentColor; }
+    #label {
+      display: flex; align-items: center; justify-content: center;
+      box-sizing: border-box; border: 2px solid currentColor; background: #d9eee6;
+      font-family: Workshop; font-weight: 500; line-height: 1; white-space: pre;
+    }
+  </style>
+</head>
+<body>
+  <main data-composition-id="workshop" data-width="@@width@@" data-height="@@height@@"
+        data-start="0" data-duration="{{shot.duration}}" data-fps="{{shot.fps}}">
+    <div id="callout" hidden>
+      <img id="marker" src="./marker.svg" alt="">
+      <div id="leader"></div>
+      <div id="label"></div>
+    </div>
+  </main>
+  <script>
+    (() => {
+      const group = document.getElementById('callout');
+      const marker = document.getElementById('marker');
+      const leader = document.getElementById('leader');
+      const label = document.getElementById('label');
+      const start = {{cue.axle.startFrame}}, end = {{cue.axle.endFrame}};
+      const layout = fetch('./layout.json', {mode:'same-origin',redirect:'error'}).then(response => {
+        if (!response.ok) throw Error('Missing Workshop layout');
+        return response.json();
+      });
+      window.__hf ??= {};
+      window.__hf.buildReady ??= {};
+      const ready = window.__hf.buildReady.workshop = Promise.all([
+        layout, document.fonts.load('500 42px Workshop'), marker.decode(),
+      ]).then(([data,faces]) => {
+        if (faces.length !== 1 || faces[0].status !== 'loaded' || marker.naturalWidth !== 96 ||
+            data.rows.length !== end-start) throw Error('Incomplete Workshop assets');
+        group.style.color = data.ink;
+        label.style.fontSize = data.fontSize+'px';
+        label.textContent = data.text;
+        return data.rows;
+      });
+      function place(element,[left,top,right,bottom]) {
+        Object.assign(element.style, {left:left+'px',top:top+'px',width:(right-left)+'px',height:(bottom-top)+'px'});
+      }
+      // Every seek stands alone, including a jump backwards or across a cut.
+      window.addEventListener('hf-seek', event => {
+        const frame = Math.round(event.detail.time * {{shot.fps}});
+        event.detail.waitUntil(ready.then(rows => {
+          group.hidden = true;
+          if (frame < start || frame >= end) return;
+          const row = rows[frame-start];
+          if (row.frame !== frame) throw Error('Mismatched callout frame');
+          place(marker,row.marker);
+          place(leader,row.leader);
+          place(label,row.box);
+          group.hidden = false;
+        }));
+      });
+    })();
+  </script>
+</body>
+</html>

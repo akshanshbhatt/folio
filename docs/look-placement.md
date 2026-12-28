@@ -103,7 +103,9 @@ Check `controls` for the ink, face and side order, including the source key, sco
 
 Inspect `placements[].frames` for the bounds and `rejected` for the first failure on each earlier side. The planner keeps earlier placements fixed. If no side fits, try a different priority, reframe the shot or split the cue. See the [geometry rules](specs/04-look-recipes.md#placement-and-timing).
 
-Keep the report private. The `previewDigest` binds the recipe, request, identity, reading plan and result. The `readingPlan` identifies guidance only. Both placement rendering and finishing remain `unverified`. A preview grants no permission to dispatch a job or reuse a render. To check the actual pixels, run the separate [Workshop proof](look-proof.md) on the original v2 example.
+Keep the report private. The `previewDigest` binds the recipe, request, identity, reading plan and result. The `readingPlan` identifies guidance only. Both placement rendering and finishing remain `unverified`. A preview grants no permission to dispatch a job or reuse a render.
+
+To check the actual pixels, run the [Workshop proof](look-proof.md) with the original v2 marker. Gears selects Remotion and Pulleys selects HyperFrames. To [check the same shot with both tools](look-proof.md#check-the-same-shot-with-both-tools), preview each choice separately and use its own digest.
 
 ## Recovery
 

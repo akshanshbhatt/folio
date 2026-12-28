@@ -39,12 +39,20 @@ function measureBox(dark,[l,t,r,b]) {
 // Average each stroke separately. Subsampling can leave individual pixels
 // nearly grey, especially along a leader between two chroma rows.
 function checkStroke(rgb,width,[l,t,r,b]) {
-  let red=0,green=0,blue=0,n=0;
+  const leader = r-l===2 || b-t===2;
+  let red=0,green=0,blue=0,n=0,teal=0;
   for (let y=t;y<b;y++) for (let x=l;x<r;x++) {
     if (y>=t+2 && y<b-2 && x>=l+2 && x<r-2) continue;
     const i = (y*width+x)*3;
     red+=rgb[i]; green+=rgb[i+1]; blue+=rgb[i+2]; n++;
+    // A 4:2:0 encode can desaturate one row or column of the line. Reject
+    // strongly foreign hues and require the other half to retain its ink.
+    if (leader) {
+      check(rgb[i]-rgb[i+1]<40 && Math.abs(rgb[i+1]-rgb[i+2])<60);
+      if (rgb[i+1]-rgb[i]>10) teal++;
+    }
   }
+  if (leader) check(teal*2>=n);
   check(green>68*n && green<135*n && green-red>10*n && blue>60*n && Math.abs(green-blue)<40*n);
 }
 
@@ -79,6 +87,10 @@ function checkLabel(rgb,width,dark,[l,t,r,b]) {
     for (let x=start;x<end;x++) if (dark(left+x,y)) count++;
     return count;
   };
+  // The A has a horizontal bar between its legs, above the baseline.
+  let crossbar=0;
+  for (let y=bottom-15;y<bottom-6;y++) if (run(y,0,26)>=16) crossbar++;
+  check(crossbar>=2);
   for (const y of [bottom-18,bottom-3]) {
     check(run(y,27,34)>=3 && run(y,39,46)>=3 && run(y,34,39)<=1);
   }
@@ -165,7 +177,9 @@ export function inspectLookFrame(rgb,plan,frame) {
   };
   const box = measureBox(ink,row.box);
   const marker = measureMarker(dark,row.marker);
-  const leader = measureLeader(ink,row.leader,side,marker,box);
+  // A two-pixel line can straddle chroma samples. Require every pixel
+  // of the measured line to be dark and check its color across both rows.
+  const leader = measureLeader(dark,row.leader,side,marker,box);
   checkStroke(rgb,width,box);
   checkStroke(rgb,width,leader);
   const inkPixels = checkLabel(rgb,width,dark,box);

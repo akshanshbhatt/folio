@@ -1,6 +1,6 @@
 # 04 · Reuse a visual treatment across shots and tools
 
-**Accepted · read-only placement first.** [Decision #4](https://github.com/akshanshbhatt/folio/pull/4) starts with a [Workshop preview](../look-placement.md) so a designer can catch a collision before paying for a render. The planner covers 04-A through C. The first [Remotion proof](../look-proof.md) exercises the Workshop portion of 04-D and E in isolation. HyperFrames placement, qualified production handoff, concurrent registration and 04-F editorial review remain open.
+**Accepted · read-only placement first.** [Decision #4](https://github.com/akshanshbhatt/folio/pull/4) starts with a [Workshop preview](../look-placement.md) so a designer can catch a collision before paying for a render. The planner covers 04-A through C. The [Remotion and HyperFrames proofs](../look-proof.md) exercise the Workshop portion of 04-D and E independently. Qualified production handoff, concurrent registration and 04-F editorial review remain open.
 
 ## Business case
 
@@ -28,7 +28,7 @@ The [existing identity preview](../studio-identity.md) already selects the rules
 
 ## A concrete walkthrough
 
-The proposed Workshop series has two videos, `gears` at 1920 × 1080 and `pulleys` at 1080 × 1920. Both use the same technical drawing, axle marker revision v2 and type role. For the pilot choose Remotion for the wide shot and HyperFrames for the Short. Verify both using FFmpeg. The second subject is near the right edge. The designer wants the label to stay legible and to point to the same part throughout the move.
+The Workshop series has two videos, `gears` at 1920 × 1080 and `pulleys` at 1080 × 1920. Both use the same technical drawing, axle marker revision v2 and type role. The pilot uses [Remotion for the wide shot](../look-proof.md#prove-the-wide-shot) and [HyperFrames for the Short](../look-proof.md#inspect-the-vertical-shot). Verify both using FFmpeg. The second subject is near the right edge. The designer wants the label to stay legible and to point to the same part throughout the move.
 
 ~~~mermaid
 flowchart TD
@@ -175,7 +175,9 @@ For 04-C, put a box at `[950,460,990,500]` on frame 12 of Gears only. The label 
 
 ### Later renderer handoff
 
-Extend the existing plate handoff with a validated, read-only layout input. A Remotion implementation can consume props. A HyperFrames composition can read a staged data asset. Neither guide supplies executable source. Stage only authorized representations with their dependencies and verify their hashes. Keep recordings, duration, caption timing and frame count fixed when switching paths.
+The Workshop proof passes the frozen layout as props to the [Remotion composition](../../examples/looks/workshop.jsx) and as a staged JSON file to the [HyperFrames composition](../../examples/looks/workshop.html). Both use the same cue clock. Neither guide supplies executable source.
+
+For production, extend the plate handoff with a validated, read-only layout input. Stage only authorized representations with their dependencies and verify their hashes. Keep recordings, duration, caption timing and frame count fixed when switching paths.
 
 Log the candidate decision and frame IDs locally. Recheck source pins at job start and before registration. On drift, cancellation, malformed output or a missing required check, discard only the new temporary output. Retain the last good cut and the artist's original source. Studio in 05 receives a redacted explanation. A renderer without geometry reporting can supply a manual proof with an explicit human check, never an automated pass.
 
@@ -203,7 +205,7 @@ Write the two-shot walkthrough and the failure messages first. Use synthetic art
 | 04-A | [Recipe tests](../../tests/look-recipes.test.mjs) check the bindings. [Studio tests](../../tests/studio-look.test.mjs) reject a missing marker or locked control override before rendering. Unbound returns null. Unknown selected recipe blocks. No project or sibling edits. | Recipe reference and corrective messages |
 | 04-B | `look-placement.test.mjs` reproduces all three boxes, checks a moving point and manual above placement, and repeats at half scale. | Wide and Short walkthrough |
 | 04-C | In the same suite block the right side only at frame 12. Use left for the full cue. Block all sides and assert obstacle IDs, frame numbers and unchanged type size. | Collision recovery guide |
-| 04-D | `look-renderers.test.mjs` checks both paths with the same clock. Decode frames 5, 6, 17 and 18. Detect the marker only on 6 and 17 among those samples, with bounds within one output pixel of the fixture. | Adapter guide and decoded contact sheet |
+| 04-D | [Renderer tests](../../tests/look-renderers.test.mjs) check both paths with the same clock. Decode frames 5, 6, 17 and 18. Detect the marker only on 6 and 17 among those samples, with bounds within one output pixel of the fixture. | [Adapter guide and decoded contact sheet](../look-proof.md) |
 | 04-E | Replace a font after planning, cancel an encode and try an undeclared renderer. Assert no new active cut or changed source bytes. | Retry and rollback procedure |
 | 04-F | Review both aspect ratios at phone size and normal speed. Record legibility, cue timing and any visible jumping separately from geometry results. | Human review checklist |
 

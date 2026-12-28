@@ -33,7 +33,7 @@ folio studio look DIR VIDEO --target scene/ID --request FILE --host FILE [--json
   Preview local Workshop label placement. No render or save. See docs/look-placement.md.
   Exit 0 for a preview or unbound video, 2 for bad input and 3 for a blocked preview.
 folio studio prove-look DIR VIDEO --target scene/ID --request FILE --host FILE --preview DIGEST [--json | --sheet]
-  Render a private Workshop test with Remotion and check decoded frames. No registration.
+  Check decoded frames from a private Remotion or HyperFrames Workshop test. No registration.
   Use --sheet for a PNG on stdout. See docs/look-proof.md.
 folio studio ops --help   List videos, stages, scenes, dependencies and revisions. Preview and apply a Script edit.
 folio studio renderer DIR VIDEO --target scene/ID --base N --use folio|remotion|hyperframes|blender [--channel DIR [--episode ID]]

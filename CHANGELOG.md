@@ -48,7 +48,8 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Production tools and examples
 
-- [Check an encoded Workshop callout](docs/look-proof.md) with `studio prove-look`. Inspect a four-frame contact sheet or the measured bounds. Remotion now gets time to close its browser on POSIX cancellation and timeout. The shared adapter change can require a fresh tool review.
+- [Check an encoded Workshop callout](docs/look-proof.md) with `studio prove-look`. Inspect a four-frame contact sheet or [compare measured bounds](docs/look-proof.md#check-the-same-shot-with-both-tools) from independent Remotion and HyperFrames runs.
+- Remotion and HyperFrames now get time to close their browsers on POSIX cancellation and timeout. The shared adapter change can require a fresh tool review.
 - [Preview Workshop callouts](docs/look-placement.md) with `studio look`. Check wide and vertical layouts, follow a moving anchor and see which frame rules out a side before rendering.
 - [Check Blender keyed motion](docs/blender-qualification.md) with a slider and a delayed reverse move. Review the decoded positions before selecting Blender. The example scene now accepts a slide cue on its own.
 - [Check a timed reveal](docs/skill-qualification.md) on Remotion and HyperFrames. Verify the encoded frame clock and contact cue, record a local review, and see when a changed or unavailable tool blocks a new plan.
