@@ -17,7 +17,9 @@ function reviewedTool(tool, operations, terms) {
   const result = {...tool, catalogHandoff: tool.handoff, catalogUsage: tool.usage, qualification};
   if (row.eligible) {
     result.handoff = row.handoff;
-    result.usage = operation === 'workshop-callout'
+    result.usage = operation === 'plate-check'
+      ? 'Check the silent H.264 plate with folio-cut-check before assembly. Review final sound and captions separately.'
+      : operation === 'workshop-callout'
       ? 'Plan a Workshop callout with folio-label-placement. This review covers the two example formats only.'
       : id === 'blender'
       ? 'Use folio-visual blender with a trusted scene and shot cues. This review covers keyed slider motion only.'

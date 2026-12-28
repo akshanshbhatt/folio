@@ -7,7 +7,8 @@ import {ROOT, json} from '../src/common.mjs';
 import {inspectSeries} from '../src/series.mjs';
 
 const traversalPages = ['docs/studio-traversal.md', 'docs/studio-consumer-review.md', 'docs/skill-qualification.md',
-  'docs/blender-qualification.md', 'docs/look-placement.md', 'docs/look-proof.md', 'docs/workshop-qualification.md'];
+  'docs/blender-qualification.md', 'docs/look-placement.md', 'docs/look-proof.md', 'docs/workshop-qualification.md',
+  'docs/finish-qualification.md', 'docs/look-handoff.md'];
 const proposalPages = ['docs/development', 'docs/specs', '.github'].flatMap(dir =>
   readdirSync(join(ROOT, dir), {recursive: true}).filter(file => file.endsWith('.md')).map(file => join(dir, file)));
 
@@ -16,6 +17,7 @@ test('guide, proposal and template links and shared images resolve in a local ch
     'docs/production.md', 'docs/renderer-comparison.md', 'docs/renderers.md', 'docs/studio.md', 'docs/studio-operations.md',
     'docs/interactive-review.md', 'docs/agent-handoff.md', 'docs/studio-roadmap.md', 'CONTRIBUTING.md', 'NOTICE.md',
     'AGENTS.md', 'docs/studio-identity.md', 'docs/studio-identity-handoff.md', 'docs/skills.md', 'skills/folio-label-placement/SKILL.md',
+    'skills/folio-cut-check/SKILL.md','skills/folio-cut-check/references/example.md','skills/guides/ffmpeg/GUIDE.md',
     'skills/folio-keyed-motion/SKILL.md','skills/folio-keyed-motion/references/example.md','skills/guides/blender/GUIDE.md',
     'skills/folio-timed-plate/SKILL.md','skills/folio-timed-plate/references/example.md',
     ...json(join(ROOT, 'skills/registry.json')).guides.map(g => 'skills/guides/'+g.id+'/GUIDE.md'), ...proposalPages]) {

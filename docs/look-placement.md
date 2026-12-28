@@ -93,7 +93,7 @@ Copy [Gears](../examples/looks/gears.json) or [Pulleys](../examples/looks/pulley
 - Give each label an integer `priority` and a single line of 1–128 printable ASCII characters with visible text. An optional `side` must appear in an unlocked `callout.order`. Try `above` on Pulleys with `scale` set to 0.5. Expect a 21 px label at `[390,352,510,388]`.
 - Use unique IDs up to 64 characters with lowercase letters, digits and single hyphens between words. Allow 1–32 labels, up to 64 obstacles and at most 8,192 visible label frames summed across cues. Use a regular UTF-8 JSON file up to 1 MiB. Avoid links, duplicate keys, extra fields or rounded numbers. Write numbers as `JSON.stringify` would.
 
-The bundled version fixes the placement rules, including the 42 px design size and 18% caption band. If you see `INVALID_RECIPE`, restore the matching file from the checkout. A changed design needs its own supported version.
+These exercises use version 1.0.0 with 42 px type and an 18% caption band. For the longer cue and 96 px type, follow the [1.1.0 walkthrough](look-handoff.md#check-the-larger-label). Both versions keep the same caption band. If you see `INVALID_RECIPE`, restore the matching file from the checkout. A changed design needs its own supported version.
 
 The pilot recognizes the standard Workshop marker at [v2](../examples/identity/marker.svg) or [v3](../examples/identity/marker-v3.svg) and the [bundled DM Sans](../assets/fonts/DMSans.ttf). It checks the selected bytes and records dependency stamps. It measures text locally. Unsupported artwork, lettering or fonts block the preview.
 

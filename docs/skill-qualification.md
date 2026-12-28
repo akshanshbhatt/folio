@@ -20,7 +20,7 @@ skills qualifications --host "$host" \
   --reviews "$reviewdir" --json
 ~~~
 
-Expect an empty base, three candidate methods and five candidate operations across three tools. This host file permits only HyperFrames and Remotion. It cannot establish a passing result or make a missing runtime available. Keep this folder for later reads. A new empty folder starts with no reviews.
+Expect an empty base, four candidate methods and six candidate operations across four tools. This host file permits only HyperFrames and Remotion. To check an assembly input, use the [FFmpeg exercise](finish-qualification.md) with its own host inventory. It cannot establish a passing result or make a missing runtime available. Keep this folder for later reads. A new empty folder starts with no reviews.
 
 ## Prove the same cue twice
 

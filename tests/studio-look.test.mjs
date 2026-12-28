@@ -87,6 +87,36 @@ test('04-A/B · shared Workshop inputs, distinct full-cue placements and reading
   assert.deepEqual(run('pulleys'),short);
 });
 
+test('04-B/F · readable previews keep 96 px lettering through the move and the entire settled hold',async t => {
+  const {run} = await pilot(t);
+  const original = run();
+  for (const [video,picture,side] of [['gears','remotion','right'],['pulleys','hyperframes','left']]) {
+    const request = json(example(video+'-readable'));
+    const plan = run(video,0,{request});
+    assert.equal(plan.recipe.version,'1.1.0');
+    assert.notEqual(plan.recipe.digest,original.recipe.digest);
+    assert.deepEqual(plan.assets,original.assets);
+    assert.deepEqual([plan.picture,plan.width,plan.fps,plan.frames,plan.fontSize],
+      [picture,video==='gears'?1920:1080,30,48,96]);
+    const [label] = plan.placements;
+    assert.equal(label.side,side);
+    assert.equal(label.frames.length,36);
+    for (const [i,row] of label.frames.entries()) {
+      const step = Math.min(i,11);
+      assert.equal(row.frame,i+6);
+      assert.deepEqual(row.box,video==='gears' ? [874,420,1146,540]
+        : [604-3*step,740+2*step,876-3*step,860+2*step]);
+    }
+    request.scale = 0.5;
+    assert.equal(run(video,0,{request}).fontSize,48);
+    request.scale = 1;
+    request.labels[0].side = side;
+    request.obstacles.push({id:'late',startFrame:41,endFrame:42,box:label.frames.at(-1).box});
+    assert.equal(run(video,3,{request}).blockers[0].frame,41);
+  }
+  assert.deepEqual(run(),original);
+});
+
 test('04-C · a badge on frame 12 blocks right throughout the cue, a manual clash has no fallback',async t => {
   const {run} = await pilot(t), request = json(example('gears'));
   const original = run(), [label] = request.labels;

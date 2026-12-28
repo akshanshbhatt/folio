@@ -45,8 +45,11 @@ function frameSize(root,video) {
 
 function readInputs({request,host}) {
   try {
-    return {request:readLookRequest(resolve(request)),recipe:readLookRecipe(),inventory:readHost(host)};
+    const data = readLookRequest(resolve(request));
+    const inventory = readHost(host);
+    return {request:data,inventory,recipe:readLookRecipe(data.recipe.version)};
   } catch (error) {
+    if (error.code === 'UNKNOWN_RECIPE') return null;
     if (['INVALID_REQUEST','INVALID_RECIPE','INVALID_HOST'].includes(error.code)) {
       throw new LookInputError(error.code,error.message);
     }
@@ -70,10 +73,10 @@ function plan(root,options,identity) {
   const {video,shot,decisions,identityDigest} = identity;
   const stop = (code,action,details) => blocked(video,shot,[{code,action,...details}]);
   const inputs = readInputs(options);
-  const {recipe,request} = inputs;
-  if (decisions['look.id'].value !== recipe.id || request.recipe.id !== recipe.id || request.recipe.version !== recipe.version) {
+  if (!inputs || decisions['look.id'].value !== inputs.recipe.id || inputs.request.recipe.id !== inputs.recipe.id) {
     return stop('UNKNOWN_RECIPE','Match the shot to the bundled technical-drawing recipe and exact version.');
   }
+  const {recipe,request} = inputs;
   if (!recipe.toolPaths.some(path => path.picture === request.picture)) {
     return stop('UNSUPPORTED_PICTURE','Choose Remotion or HyperFrames explicitly.');
   }

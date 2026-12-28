@@ -20,7 +20,7 @@ flowchart TD
     F -->|No| H[Discard proof]
 ~~~
 
-A mismatch at any step stops the proof. A correct clock alone cannot prove the picture contains the callout. To keep both clips and review a renderer for planning, use the [separate Workshop qualification exercise](workshop-qualification.md).
+A mismatch at any step stops the proof. A correct clock alone cannot prove the picture contains the callout. To keep both clips and review a renderer for planning, use the [separate Workshop qualification exercise](workshop-qualification.md). That exercise uses the [larger 1.1.0 label](look-handoff.md) for assembly. The examples below keep the original 1.0.0 geometry and timing.
 
 ## Prepare a private test
 

@@ -107,7 +107,14 @@ for (const [tool,bin,browser] of [
     const editorial = json(checklist);
     for (const id of ['gears','pulleys']) {
       const shot = proof.observed[id];
-      assert.deepEqual(shot.boundaries.map(r=>[r.frame,r.visible]),[[5,false],[6,true],[17,true],[18,false]]);
+      assert.equal(shot.frames,48);
+      assert.equal(shot.fps,30);
+      assert.deepEqual(shot.boundaries.map(r=>[r.frame,r.visible]),[[5,false],[6,true],[41,true],[42,false]]);
+      for (const row of shot.boundaries.filter(r=>r.visible)) {
+        assert.ok(row.inkPixels>3800 && row.inkPixels<5100);
+        assert.ok(Math.abs(row.box[2]-row.box[0]-272)<=2);
+        assert.ok(Math.abs(row.box[3]-row.box[1]-120)<=2);
+      }
       assert.equal(editorial.checks[id].plateSha256,shot.plateSha256);
       assert.equal(editorial.checks[id].legibility,'pending');
     }

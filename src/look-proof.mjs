@@ -22,11 +22,12 @@ const reasons = {
   STAGING_FAILED:'Check the selected files and free space in the local temporary folder.',
   RENDER_FAILED:'Check the local renderer installation and the bounded test render.',
   CHECK_FAILED:'The plate failed the clock or decoded picture check. Inspect the cue and local tool versions.',
+  FINISH_FAILED:'The plate failed the independent finish check. Inspect the format, stream and clock.',
   PROOF_CANCELLED:'Proof cancelled. Recheck the preview before starting a new attempt.',
   CLEANUP_FAILED:'Check the private temporary proof folder before retrying.',
 };
 
-function supported(plan,request) {
+export function supportsLookProof(plan,request) {
   const {marker,face} = plan.assets;
   const [cue] = request.labels;
   return Object.hasOwn(scenes,plan.picture) && plan.scale === 1 &&
@@ -123,7 +124,7 @@ export function readWorkshopAsset(file) {
   return filePin(file,true).bytes;
 }
 
-export async function proveLook(root,options,previewDigest,{guard,signal,retainPlate=false}) {
+export async function proveLook(root,options,previewDigest,{guard,signal,retainPlate=false,finishCheck,profile='review'}) {
   const [{resolveLook},{identitySource}] = await Promise.all([
     import('./look-preview.mjs'),import('./studio-identity.mjs'),
   ]);
@@ -141,7 +142,7 @@ export async function proveLook(root,options,previewDigest,{guard,signal,retainP
   try {
     const request = readLookRequest(resolve(options.request));
     if (hash(request) !== plan.requestDigest) return block('STALE_PREVIEW');
-    if (!supported(plan,request)) return block('UNSUPPORTED_PROOF');
+    if (!supportsLookProof(plan,request)) return block('UNSUPPORTED_PROOF');
     const source = identitySource(root,video,shot);
     if (source?.selection.identityDigest !== plan.identityDigest) return block('STALE_PREVIEW');
 
@@ -168,6 +169,8 @@ export async function proveLook(root,options,previewDigest,{guard,signal,retainP
       FOLIO_REMOTION_ROOT:process.env.FOLIO_REMOTION_ROOT,FOLIO_REMOTION_BROWSER_BIN:process.env.FOLIO_REMOTION_BROWSER_BIN,
     };
     const env = {...tool,HOME:dir,TMPDIR:dir,PATH:process.env.PATH.split(delimiter).filter(isAbsolute).join(delimiter)};
+    const renderEnv = picture==='remotion' && profile==='production' && process.env.REMOTION_PRIVATE_LICENSE_KEY
+      ? {...env,REMOTION_PRIVATE_LICENSE_KEY:process.env.REMOTION_PRIVATE_LICENSE_KEY} : env;
     const {input,intact} = stage(dir,source,plan,request,host.composition);
     videoFile = input.outputs.video;
     const recheck = () => {
@@ -180,7 +183,7 @@ export async function proveLook(root,options,previewDigest,{guard,signal,retainP
     recheck();
     if (lstatSync(videoFile,{throwIfNoEntry:false})) return block('CLEANUP_FAILED');
     phase = 'RENDER_FAILED';
-    await runAdapter(picture,'review',input,{env,signal,timeoutMs:90_000});
+    await runAdapter(picture,profile,input,{env:renderEnv,signal,timeoutMs:90_000});
     phase = 'CHECK_FAILED';
     const {bytes,...pin} = filePin(videoFile,retainPlate);
     plate = pin;
@@ -188,13 +191,19 @@ export async function proveLook(root,options,previewDigest,{guard,signal,retainP
     phase = 'CHECK_FAILED';
     const {observed,sheet} = await decodeLookPlate(videoFile,plan,{env,signal,inspect:inspectLookFrame});
     recheck();
+    let finishEvidence;
+    if (finishCheck) {
+      phase = 'FINISH_FAILED';
+      finishEvidence = await finishCheck(videoFile,plan,{PATH:env.PATH,HOME:dir,TMPDIR:dir});
+      recheck();
+    }
 
     const result = {schemaVersion:1,video,shot,picture,operation:'workshop-callout',
       previewDigest,identityDigest:plan.identityDigest,sourceDigest:host.composition.hash,
       environment:host.runtime,checkerDigest:host.checkerDigest,plateSha256:plate.sha256,
       observed,verification:{placement:'passed',finish:'unverified'},qualification:'unreviewed',blockers:[]};
     return {report:{...result,proofDigest:digest('workshop-proof-v1',canonical(result))},sheet,
-      ...(retainPlate ? {media:bytes} : {})};
+      ...(retainPlate ? {media:bytes} : {}),...(finishCheck ? {finishEvidence} : {})};
   } catch (error) {
     if (error?.cleanupUncertain) {
       cleanupUncertain = true;

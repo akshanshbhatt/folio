@@ -22,6 +22,8 @@ For a production that spans several tools, [choose a backend](production.md), [s
 | Inspect a shot’s look | [Creative identity](studio-identity.md) | Compare the rules, font and artwork shared by two Studio videos |
 | Place a callout | [Workshop preview](look-placement.md) | Find a side that fits every frame and trace a collision back to its cause |
 | Verify a callout | [Encoded Workshop proof](look-proof.md) | Check Remotion or HyperFrames placement on every decoded frame and inspect four boundary crops |
+| Hand off a scene | [Checked Workshop plate](look-handoff.md) | Approve a readable label, check the encoded frames and keep a receipt for assembly |
+| Check the finish | [FFmpeg qualification](finish-qualification.md) | Verify the silent video stream, format, frame count and timing |
 | Qualify a Workshop renderer | [Private playback and editorial review](workshop-qualification.md) | Watch both formats at normal speed and check whether the selected tool can be used in a plan |
 | Keep continuity across episodes | [Series guide](series/README.md) · [Commands](series/commands.md) | Reusable assets, performance settings, story context and a way to trace affected shots |
 | Animate a diagram or map | [Motion studio](motion-studio.md) · [Map studio](map-studio.md) | Editable direction, timed tracks, rendered footage and decoded frame checks |

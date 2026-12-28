@@ -48,6 +48,7 @@ These notes cover the source changes since [f7fe077](https://github.com/akshansh
 
 ### Production tools and examples
 
+- [Hand off a checked Workshop plate](docs/look-handoff.md) for assembly. The 1.1.0 label uses larger type and a longer cue. Review both formats again and [qualify FFmpeg](docs/finish-qualification.md) separately. Earlier approvals stay in history and existing cuts stay in place.
 - [Qualify a Workshop picture tool](docs/workshop-qualification.md) for planning. Watch both encodes locally and record legibility, timing and stability for each shot. The new Remotion and HyperFrames guide pins require fresh timing reviews.
 - [Check an encoded Workshop callout](docs/look-proof.md) with `studio prove-look`. Inspect a four-frame contact sheet or [compare measured bounds](docs/look-proof.md#check-the-same-shot-with-both-tools) from independent Remotion and HyperFrames runs.
 - Remotion and HyperFrames now get time to close their browsers on POSIX cancellation and timeout. The shared adapter change can require a fresh tool review.

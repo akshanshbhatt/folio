@@ -11,7 +11,7 @@ const skill = 'folio-timed-plate';
 const keyed = 'folio-keyed-motion';
 const placement = 'folio-label-placement';
 const guides = ['hyperframes','remotion'];
-const adapters = ['blender',...guides];
+const adapters = ['blender','ffmpeg',...guides];
 const legacy = join(ROOT,'skills/registry.json');
 const pilot = join(ROOT,'skills/operations.json');
 const load = (...files) => loadSkillFiles(files,{operations:true});
@@ -47,7 +47,7 @@ test('03-E · adapter contracts are immutable and selected by exact guide ID', (
 test('03-D/E · only the operation registry pins both guide files and exposes explicit bindings', () => {
   const current = load(pilot), original = loadSkillFiles([legacy]);
   assert.equal(current.operations,true);
-  assert.deepEqual([...current.skills.keys()].sort(),[keyed,placement,skill]);
+  assert.deepEqual([...current.skills.keys()].sort(),['folio-cut-check',keyed,placement,skill]);
   assert.deepEqual([...current.guides.keys()].sort(),adapters);
   const method = current.skills.get(skill);
   assert.deepEqual(method.toolGuides,{picture:guides});
@@ -90,7 +90,7 @@ function fixture(t) {
   const root = mkdtempSync(join(tmpdir(),'folio-skill-operations-'));
   t.after(() => rmSync(root,{recursive:true,force:true}));
   const file = slot => join(root,slot);
-  for (const slot of ['operations.json',skill,keyed,placement,...adapters.map(id => 'guides/'+id)]) {
+  for (const slot of ['operations.json',skill,keyed,placement,'folio-cut-check',...adapters.map(id => 'guides/'+id)]) {
     cpSync(join(ROOT,'skills',slot),file(slot),{recursive:true});
   }
   const put = (slot,data) => writeFileSync(file(slot),typeof data === 'string' ? data : JSON.stringify(data));

@@ -6,7 +6,8 @@ import {canonical,digest} from './common.mjs';
 import {isSkillId,readJsonFile,verifyOperationRegistry} from './skill-files.mjs';
 import {appendReview,readReviews} from './skill-reviews.mjs';
 import {provePulse,pulseEnvironment} from './skill-pulse.mjs';
-import {proveWorkshop,validWorkshopObservation,workshopEnvironment} from './workshop-proof.mjs';
+import {finishEnvironment,proveFinish,validFinishObservation} from './skill-finish.mjs';
+import {proveWorkshop,validCurrentWorkshopObservation,validWorkshopObservation,workshopEnvironment} from './workshop-proof.mjs';
 import {openWorkshopOutput,readWorkshopEditorial,validWorkshopEditorial} from './workshop-editorial.mjs';
 import {operationSpec} from './skill-operation-specs.mjs';
 import {proveSlider,sliderEnvironment,validSliderObservation} from './skill-slider.mjs';
@@ -21,6 +22,7 @@ const fail = (code,message) => { throw Object.assign(Error(message),{code}); };
 const workshop = 'workshop-callout';
 function liveEnvironment(id,operation) {
   if (operation === workshop) return workshopEnvironment(id);
+  if (id === 'ffmpeg') return finishEnvironment();
   return id === 'blender' ? sliderEnvironment() : pulseEnvironment(id);
 }
 
@@ -28,7 +30,7 @@ function checkedOperation(registry,id,operation) {
   const guide = registry.guides.get(id), spec = operationSpec(id,operation);
   const entry = guide?.operations?.find(op => op.id === operation);
   if (!spec || operation !== spec.id || !isDeepStrictEqual(entry,spec)) {
-    fail('UNKNOWN_OPERATION','Select keyed-slider for Blender or timed-plate or workshop-callout for Remotion or HyperFrames.');
+    fail('UNKNOWN_OPERATION','Select plate-check for FFmpeg, keyed-slider for Blender, or timed-plate or workshop-callout for Remotion or HyperFrames.');
   }
   return guide;
 }
@@ -38,17 +40,18 @@ function validateProof(proof,target,operation) {
   if (!fields(proof,'schemaVersion','guide','operation','test','result','observed','versions','environment','proofDigest')) bad();
   const {proofDigest,...evidence} = proof;
   const {environment:env,versions} = proof;
-  const spec = operationSpec(target.id,operation), slider = target.id === 'blender';
+  const spec = operationSpec(target.id,operation), slider = target.id === 'blender', finish = target.id === 'ffmpeg';
   const version = value => typeof value === 'string' && /^v?\d+(?:\.\d+){0,4}(?:[-+][\w.-]+)?$/.test(value) && value.length <= 80;
   if (proof.schemaVersion !== 1 || !isDeepStrictEqual(proof.guide,target)
       || !spec || proof.operation !== spec.id || proof.test !== spec.test || proof.result !== 'pass'
       || !(operation === workshop ? validWorkshopObservation(proof.observed)
+        : finish ? validFinishObservation(proof.observed)
         : slider ? validSliderObservation(proof.observed,env?.fixtureDigest)
         : isDeepStrictEqual(proof.observed,{fps:24,frames:24,boundaries:[false,true,true,false]}))
-      || !fields(versions,slider ? 'blender' : 'browser','ffmpeg','ffprobe') || !Object.values(versions).every(version)
-      || !fields(env,'adapterDigest','fixtureDigest','runtimeDigest','platform','arch','node',...(slider ? [] : ['renderer']))
+      || !fields(versions,'ffmpeg','ffprobe',...(finish ? [] : [slider ? 'blender' : 'browser'])) || !Object.values(versions).every(version)
+      || !fields(env,'adapterDigest','fixtureDigest','runtimeDigest','platform','arch','node',...(slider || finish ? [] : ['renderer']))
       || ![env.adapterDigest,env.fixtureDigest,env.runtimeDigest].every(hash)
-      || !isSkillId(env.platform) || !isSkillId(env.arch) || !version(env.node) || (!slider && !version(env.renderer))
+      || !isSkillId(env.platform) || !isSkillId(env.arch) || !version(env.node) || (!slider && !finish && !version(env.renderer))
       || proofDigest !== proofId(evidence)) bad();
 }
 
@@ -61,10 +64,12 @@ export async function proveOperation(registry,id,operation,reload,{out,signal}={
   let result;
   try {
     if (publish) result = await proveWorkshop(id,{signal});
+    else if (id === 'ffmpeg') result = proveFinish();
     else result = id === 'blender' ? await proveSlider() : await provePulse(id);
   } catch {
     if (signal?.aborted) fail('PROOF_CANCELLED','Check the interrupted proof folder and retry in a new directory.');
     if (publish) fail('PROOF_FAILED','Check the Workshop fixtures, browser, FFmpeg and temporary files before retrying.');
+    if (id === 'ffmpeg') fail('PROOF_FAILED','Check FFmpeg with libx264, FFprobe and the temporary directory.');
     if (id === 'blender') fail('PROOF_FAILED','Check Blender, FFmpeg, FFprobe and both 24 fps slider trajectories before retrying.');
     fail('PROOF_FAILED','Timing proof failed. Check installed tools, browsers and the 24 fps contact boundaries before retrying.');
   }
@@ -160,6 +165,9 @@ export async function reviewSelection(registry,options,reload) {
     fail('INVALID_DECISION','Supply --editorial only to qualify a Workshop operation.');
   }
   if (editorial) {
+    if (!validCurrentWorkshopObservation(proof.observed)) {
+      fail('STALE_PROOF','Repeat the current Workshop exercise and inspect the larger label before approving.');
+    }
     try { row.editorial = readWorkshopEditorial(proof,options.proof,options.editorial); }
     catch { fail('EDITORIAL_REQUIRED','Review both original clips and supply their completed --editorial file.'); }
   }
@@ -206,7 +214,8 @@ export function qualifications(registry,host,dir,environment = liveEnvironment) 
       const proof = get(target,operation).record?.decision.proof;
       if (proof) {
         row.proofDigest = proof.proofDigest;
-        if (live && !isDeepStrictEqual(proof.environment,live)) row.status = 'stale';
+        if ((live && !isDeepStrictEqual(proof.environment,live)) ||
+            (operation === workshop && !validCurrentWorkshopObservation(proof.observed))) row.status = 'stale';
       }
       row.eligible = row.status === 'qualified' && row.ready && approved;
       operations.push(row);
