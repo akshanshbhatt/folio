@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 2,
+  "id": "folio-cut-check",
+  "version": "1.0.0",
+  "stages": ["scenes", "assembly"],
+  "inputs": ["plate"],
+  "outputs": ["plate-check"],
+  "requires": [],
+  "suggests": [],
+  "related": [],
+  "toolGuides": {"finish": ["ffmpeg"]},
+  "operations": {"finish": ["plate-check"]}
+}

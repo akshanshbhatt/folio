@@ -33,6 +33,7 @@ folio studio look DIR VIDEO --target scene/ID --request FILE --host FILE [--json
   Preview local Workshop label placement. No render or save. See docs/look-placement.md.
   Exit 0 for a preview or unbound video, 2 for bad input and 3 for a blocked preview.
 folio studio prove-look DIR VIDEO --target scene/ID --request FILE --host FILE --preview DIGEST [--json | --sheet]
+folio studio handoff-look DIR VIDEO --target scene/ID --request FILE --host FILE --reviews DIR --out DIR [--approve DIGEST] [--json]
   Check decoded frames from a private Remotion or HyperFrames Workshop test. No registration.
   Use --sheet for a PNG on stdout. See docs/look-proof.md.
 folio studio ops --help   List videos, stages, scenes, dependencies and revisions. Preview and apply a Script edit.
@@ -59,6 +60,7 @@ const allowed = {
   identity:'target plan accept base saved relink handoff edition approve', renderer:'target base use channel episode',
   look:'target request host',
   'prove-look':'target request host preview sheet',
+  'handoff-look':'target request host reviews out approve',
   save:'target base if-assignment file outputs workflow stage role summary status agent', note:'target base author text',
   restore:'target base from', register:'version file manifest bundle', worker:'command once resume',
   render:'version channel episode source-version recordings voice-worker approve-voice profile subs trace-dir trace-browser', deliver:'version dir trace-dir trace-browser',
@@ -112,9 +114,10 @@ export async function studioCli(argv) {
     // Identify the action even when an unknown flag interrupted strict parsing.
     // Options may precede it, and a project or video might itself be named look.
     const action = parseStudio(argv,false).positionals[0];
-    if (action === 'look' || action === 'prove-look') {
+    if (['look','prove-look','handoff-look'].includes(action)) {
       const issue = report.lookError ?? {code:'INVALID_INPUT',
         error:action === 'look' ? 'Use studio look DIR VIDEO --target scene/ID --request FILE --host FILE [--json].'
+          : action === 'handoff-look' ? 'Use studio handoff-look with a request, host, reviews, fresh output and optional approval digest.'
           : 'Use studio prove-look with the same inputs, --preview DIGEST and either --json or --sheet.'};
       console.error(argv.includes('--json') ? JSON.stringify(issue) : issue.error);
       process.exitCode = 2;
@@ -164,8 +167,11 @@ async function execute(argv,report) {
     o[key] = values[key];
   }
   const print = data => console.log(JSON.stringify(data, null, 2));
-  if (action === 'look' || action === 'prove-look') {
+  if (['look','prove-look','handoff-look'].includes(action)) {
     const proof = action === 'prove-look';
+    const handoff = action === 'handoff-look';
+    if (handoff && (!o.reviews?.trim() || !o.out?.trim() ||
+        (o.approve!==undefined && !/^[a-f0-9]{64}$/.test(o.approve)))) throw Error(help);
     if (proof && (!/^[a-f0-9]{64}$/.test(o.preview) || (o.sheet && values.json))) throw Error(help);
     const shot = o.target?.startsWith('scene/') && o.target.slice(6);
     if (positionals.length !== 3 || !dir || !safeId(videoId) || videoId.length > 80 ||
@@ -184,15 +190,21 @@ async function execute(argv,report) {
       };
       guard();
       const options = {video:videoId,shot,request:o.request,host:o.host};
-      if (proof) {
-        const {proveLook} = await import('./look-proof.mjs');
+      if (proof || handoff) {
+        const run = handoff ? (await import('./look-handoff.mjs')).handoffLook : (await import('./look-proof.mjs')).proveLook;
         guard();
         const controller = new AbortController();
         const cancel = () => controller.abort();
         process.on('SIGINT',cancel);
         process.on('SIGTERM',cancel);
         try {
-          const {report:result,sheet} = await proveLook(root,options,o.preview,{guard,signal:controller.signal});
+          if (handoff) {
+            const result = await run(root,{...options,reviews:o.reviews,out:o.out,approve:o.approve},
+              {guard,signal:controller.signal});
+            if (result.blockers.length) process.exitCode = 3;
+            return print(result);
+          }
+          const {report:result,sheet} = await run(root,options,o.preview,{guard,signal:controller.signal});
           if (result.blockers.length) {
             process.exitCode = 3;
             return o.sheet ? console.error(JSON.stringify(result)) : print(result);
@@ -212,11 +224,15 @@ async function execute(argv,report) {
     } catch (error) {
       if (look && error instanceof ReviewConflict) {
         process.exitCode = 3;
+        if (handoff) return print({schemaVersion:1,video:videoId,shot,approvalDigest:null,
+          blockers:[{code:'STALE_HANDOFF',action:'Review the current project and inspect a fresh plan.'}]});
         const preview = look.stalePreview(videoId,shot);
         const stale = proof ? {schemaVersion:1,video:videoId,shot,proofDigest:null,blockers:preview.blockers} : preview;
         return o.sheet ? console.error(JSON.stringify(stale)) : print(stale);
       }
-      report.lookError = look && error instanceof look.LookInputError
+      report.lookError = handoff && ['INVALID_OUTPUT','INVALID_REVIEWS','INVALID_REGISTRY','INVALID_HOST'].includes(error.code)
+        ? {code:error.code,error:'Check the private destination, review history, host and installed skills.'}
+        : look && error instanceof look.LookInputError
         ? {code:error.code,error:error.message}
         : {code:'INVALID_PROJECT',error:'Check the local Studio project, selected video and look installation.'};
       throw error;

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "ffmpeg",
+  "version": "1.0.0",
+  "operations": [{
+    "id": "plate-check",
+    "capability": "finish",
+    "handoff": "core-dependency",
+    "requirements": ["ffmpeg", "ffprobe"],
+    "test": "silent-plate"
+  }]
+}

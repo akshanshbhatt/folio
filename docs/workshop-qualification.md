@@ -19,7 +19,7 @@ Start at the checkout root with the standard Folio dependencies installed, inclu
 - For [HyperFrames](renderers.md#run-a-renderer-workflow) set `FOLIO_HYPERFRAMES_BIN` and `HYPERFRAMES_BROWSER_PATH`.
 - For [Remotion](renderers.md#set-up-remotion) set `FOLIO_REMOTION_ROOT` and `FOLIO_REMOTION_BROWSER_BIN` and use `tool=remotion` below.
 
-Use one shell. This exercise creates a fresh synthetic Studio with the bundled v2 marker, font and [recipe](../examples/looks/technical-drawing.json). No project setup is needed. Use a private local temporary directory outside repositories, projects and skill packages. Keep the proof folder and history separate, with an owner-only parent (mode `0700`) and support for hard links.
+Use one shell. This exercise creates a fresh synthetic Studio with the bundled v2 marker, font and [technical drawing 1.1.0](../examples/looks/technical-drawing-readable.json). No project setup is needed. Use a private local temporary directory outside repositories, projects and skill packages. Keep the proof folder and history separate, with an owner-only parent (mode `0700`) and support for hard links.
 
 ~~~sh
 skills() { node src/cli.mjs skills "$@"; }
@@ -34,18 +34,18 @@ skills prove "$tool" --operation workshop-callout \
 cat "$work/report.json"
 ~~~
 
-Expect `proof.json`, `gears.mp4`, `pulleys.mp4`, `review.html` and `editorial.json` in a new private directory. The proof measures every decoded frame. Gears holds its label on the right. The Pulleys label follows a moving axle on the left. Both are silent one-second clips at 30 fps. The label appears on frame 6 and disappears on frame 18. Check the report and keep the proof digest you inspected.
+Expect `proof.json`, `gears.mp4`, `pulleys.mp4`, `review.html` and `editorial.json` in a new private directory. The proof measures every decoded frame. Both silent clips run for 48 frames at 30 fps. The label appears on frame 6 and disappears on frame 42. Check the report and keep the proof digest you inspected.
 
 ## Watch at phone size
 
-Open the generated `review.html` locally. Watch both clips at normal speed in a phone-sized viewport. Watch once without pausing, then repeat to diagnose any problem. Look for a stable marker, a clean connecting line and enough time to read “Axle” in **0.4 seconds**. A [four-frame sheet](look-proof.md#prove-the-wide-shot) cannot show a jump between samples.
+Open the generated `review.html` locally. Watch both clips at normal speed in a phone-sized viewport. Watch once without pausing, then repeat to diagnose any problem. Look for a stable marker, a clean connecting line and enough time to read “Axle” in **1.2 seconds**. A [four-frame sheet](look-proof.md#prove-the-wide-shot) cannot show a jump between samples.
 
 | Shot | What to look for at 1× |
 | --- | --- |
-| Gears at 1920 × 1080 | The label holds still to the right. Check the small type at the actual playback width. |
-| Pulleys at 1080 × 1920 | The axle moves 33 pixels left and 22 down. The label stays on the left without flipping or jumping. |
+| [Gears](../examples/looks/gears-readable.json) at 1920 × 1080 | The label holds still to the right. Check the larger type at the actual playback width. |
+| [Pulleys](../examples/looks/pulleys-readable.json) at 1080 × 1920 | The axle moves 33 pixels left and 22 down by frame 17, then holds through frame 41. The label stays on the left without flipping or jumping. |
 
-**Example of a hold.** In a 390 px viewport the wide player was 350 px across. The letters measured 29–30 pixels high in the encoded frame, about 5½ CSS pixels in the player. The vertical player showed them at about 8 CSS pixels. Both tools passed the geometry checks. If the wide label takes a replay to read, hold the route and record the issue. Test a larger label or longer cue in a new recipe version before adopting it.
+**Why the new proof matters.** In a 390 px viewport the earlier 1.0.0 recipe gave the wide player letters about 5½ CSS pixels tall for 0.4 seconds. Both tools passed the geometry checks. Version 1.1.0 increases the type from 42 to 96 source pixels and gives the viewer three times as long. If the wide label still takes a replay to read, hold the route and record the issue.
 
 In `editorial.json`, record each shot separately. Set `phoneSize` and `normalSpeed` to true only after those checks. Mark `legibility`, `timing` and `stability` as `pass` or `fail`. Keep unseen items `pending`. Record exceptions in that shot’s `exceptions` list and retain a failed review locally. Any exception or incomplete check blocks qualification. Never change the proof digest or either clip hash.
 
@@ -94,6 +94,8 @@ node src/cli.mjs motion tools "$tool" workshop-callout \
 
 Expect a plan digest and one operation proof for the selected tool. The catalog should show `workshop-callout` as eligible. Searching for a browser tool without an operation still shows timing. To check the other tool, repeat from the top in a fresh workspace. Neither route qualifies a different font, recipe, language or finish check.
 
+To [hand off a plate for assembly](look-handoff.md), keep the selected renderer’s `history_dir` and follow the [separate FFmpeg review](finish-qualification.md) in that same history. A picture review alone cannot release a plate.
+
 ## Recover safely
 
 Keep the files under trusted local control. The host checks the proof, both video hashes, review page and checklist again before recording a decision. The record keeps the measurements, hashes and reviewer’s answers. It contains no playback files or local paths. A later plan uses the decision history without reopening the clips. Archive the pair separately for audit. Hashes cannot authenticate a reviewer or show that someone actually watched.
@@ -109,4 +111,4 @@ Keep the files under trusted local control. The host checks the proof, both vide
 
 Invalid evidence and failed proof commands return exit 2. A successful technical proof writes no decision. The [host owner](skill-qualification.md#review-one-route) controls review access, backup and withdrawal. To retire an operation, omit both proof flags and `--editorial`.
 
-The [placement manifest](../skills/folio-label-placement/skill.v2.json) shares its instructions and example with the original reading skill. Reading pins and saved cuts stay intact. Guide version 1.2.0 changes the operation pins for both browser tools. Earlier timing records remain readable but need [fresh timing evidence](skill-qualification.md) for new plans. Before recording Workshop decisions, back up the history. Older readers cannot interpret the new decisions. On rollback keep the full history, suspend reviewed plans and use ordinary reading previews until a compatible reader is available.
+The [placement manifest](../skills/folio-label-placement/skill.v2.json) shares its instructions and example with the original reading skill. Reading pins and saved cuts stay intact. Earlier 30-frame decisions remain readable but stale. Each renderer needs a fresh 48-frame pair and editorial review for new plans. Earlier timing records from before guide version 1.2.0 still need [fresh timing evidence](skill-qualification.md). Before recording Workshop decisions, back up the history. Older readers cannot interpret the new decisions. On rollback keep the full history, suspend reviewed plans and use ordinary reading previews until a compatible reader is available.

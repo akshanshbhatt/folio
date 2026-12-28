@@ -208,6 +208,31 @@ export function visualRevision(root, videoId) {
   need(plain(outputs) && isDeepStrictEqual(outputs,outputFor(outputs,'visuals')), 'Check the saved Visual ideas outputs.');
   return entry;
 }
+
+// Read only this shot and its upstream revisions. Include the Visual ideas
+// chain even for a new shot, without opening discussion or unrelated scenes.
+export function sceneInputs(root, videoId, shot) {
+  const dir = videoFolder(root,videoId), target = 'scene/'+id(shot);
+  const entries = {};
+  let ready = true;
+  function visit(key) {
+    if (Object.hasOwn(entries,key)) return;
+    const inputs = relatedTargets(key,'input',()=>[]);
+    for (const input of inputs) visit(input);
+    const present = key!==target || studioTargets(dir,name=>name===target).length;
+    const latest = present && studioVersions(dir,key).at(-1);
+    const row = latest ? readRevision(targetFolder(dir,key),latest,{checkPins:true,exactNumbers:true}) : null;
+    if (row) {
+      need(plain(row.outputs) && isDeepStrictEqual(row.outputs,outputFor(row.outputs,key)), 'Check the saved scene inputs.');
+      const pins = Object.fromEntries(inputs.map(input=>[input,entries[input]?.version ?? 0]));
+      if (row.status!=='ready' || !isDeepStrictEqual(row.inputs,pins)) ready = false;
+    }
+    entries[key] = row;
+  }
+  visit(target);
+  return {scene:entries[target],ready,signature:digest(entries)};
+}
+
 export function verifyStudioRevision(root, videoId, target, version) {
   const folder = targetFolder(videoFolder(root, videoId), target);
   const {outputs} = readRevision(folder, version, {checkPins:true});

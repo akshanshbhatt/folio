@@ -56,7 +56,43 @@ function checkStroke(rgb,width,[l,t,r,b]) {
   check(green>68*n && green<135*n && green-red>10*n && blue>60*n && Math.abs(green-blue)<40*n);
 }
 
-function checkLabel(rgb,width,dark,[l,t,r,b]) {
+// The 96 px DM Sans drawing occupies about 175 × 69 pixels. Sample the
+// stroke interiors relative to the measured ink so font hinting can move
+// the edges slightly. Count the open spaces too, including inside the e.
+function checkLargeAxle(dark,left,top,right,bottom) {
+  check(Math.abs(right-left-175)<=3 && Math.abs(bottom-top-69)<=2);
+  function stroke(x,y,w,h,present=true) {
+    let hits=0;
+    for (let j=y;j<y+h;j++) for (let i=x;i<x+w;i++) {
+      if (dark(left+i,top+j)===present) hits++;
+    }
+    check(hits>=w*h*0.9);
+  }
+  // A has a clear counter, a continuous crossbar and two feet.
+  stroke(25,3,9,4);
+  stroke(27,21,6,14,false);
+  stroke(16,41,27,4);
+  stroke(4,60,5,5);
+  stroke(50,60,5,5);
+  // Four arms of the x, joined in the middle.
+  for (const y of [24,59]) {
+    stroke(68,y,5,4);
+    stroke(94,y,5,4);
+    stroke(80,y,7,4,false);
+  }
+  stroke(80,41,7,5);
+  // The tall l must remain distinct from the x and the e.
+  stroke(114,3,5,62);
+  stroke(101,4,9,12,false);
+  stroke(124,5,8,11,false);
+  stroke(147,22,10,4);
+  stroke(146,30,10,6,false);
+  stroke(134,41,37,4);
+  stroke(157,48,15,4,false);
+  stroke(147,63,10,4);
+}
+
+function checkLabel(rgb,width,dark,[l,t,r,b],large) {
   let left=r,top=b,right=l,bottom=t,ink=0,teal=0,fill=0;
   for (let y=t+3;y<b-3;y++) for (let x=l+3;x<r-3;x++) {
     const i = (y*width+x)*3;
@@ -68,6 +104,12 @@ function checkLabel(rgb,width,dark,[l,t,r,b]) {
     if (rgb[i+1]-rgb[i]>30 && rgb[i+2]-rgb[i]>25) teal++;
     left=Math.min(x,left); top=Math.min(y,top);
     right=Math.max(right,x+1); bottom=Math.max(bottom,y+1);
+  }
+  if (large) {
+    check(fill>0.80*(r-l-6)*(b-t-6) && teal>0.8*ink && ink>3800 && ink<5100);
+    check(Math.abs(left+right-l-r)<=8 && Math.abs(top+bottom-t-b)<=20);
+    checkLargeAxle(dark,left,top,right,bottom);
+    return ink;
   }
   check(fill>0.87*(r-l-6)*(b-t-6) && teal>0.8*ink && ink>600 && ink<1150);
   check(Math.abs(left+right-l-r)<=8 && Math.abs(top+bottom-t-b)<=10);
@@ -183,6 +225,6 @@ export function inspectLookFrame(rgb,plan,frame) {
   const leader = measureLeader(dark,row.leader,side,marker,box);
   checkStroke(rgb,width,box);
   checkStroke(rgb,width,leader);
-  const inkPixels = checkLabel(rgb,width,dark,box);
+  const inkPixels = checkLabel(rgb,width,dark,box,plan.recipe?.version==='1.1.0');
   return {frame,visible:true,box,marker,leader,inkPixels};
 }

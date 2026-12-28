@@ -14,6 +14,8 @@ function browser(id) {
 
 const specs = new Map([
   ['blender',Object.freeze([picture('keyed-slider',['blender','ffmpeg','ffprobe'],'slider-trajectory')])],
+  ['ffmpeg',Object.freeze([Object.freeze({id:'plate-check',capability:'finish',handoff:'core-dependency',
+    requirements:Object.freeze(['ffmpeg','ffprobe']),test:'silent-plate'})])],
   ['hyperframes',browser('hyperframes')],
   ['remotion',browser('remotion')],
 ]);

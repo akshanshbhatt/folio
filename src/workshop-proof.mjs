@@ -18,6 +18,12 @@ const assets = ['identity.json','series.json','gears.json','pulleys.json','marke
   .map(name=>join(ROOT,'examples/identity',name))
   .concat(['DMSans.ttf','DMSans-LICENSE.txt'].map(name=>join(ROOT,'assets/fonts',name)));
 const inventory = join(ROOT,'examples/skills/timing-host.json');
+// Only the latest fixture can qualify a tool. Keep each historical shape
+// independently readable, even if a different recipe is installed later.
+const legacy = {frames:30,end:18,minInk:600,maxInk:1150,
+  gears:[874,444,1114,516],pulleys:[636,764,876,836]};
+const current = {version:'1.1.0',frames:48,end:42,minInk:3800,maxInk:5100,
+  gears:[874,420,1146,540],pulleys:[604,740,876,860]};
 
 // Resolve the normal npm installation without loading a native binding on
 // a status read. A custom loader cannot inherit a local measurement proof.
@@ -53,17 +59,22 @@ function setup(id) {
     const host = lookProofEnvironment(id);
     if (!host) return null;
     const files = assets.map(file=>[basename(file),readWorkshopAsset(file)]);
-    const requests = videos.map(video=>readLookRequest(join(ROOT,'examples/looks',video+'.json')));
-    for (const request of requests) request.picture = id;
-    const cue = requests[1].labels[0];
-    delete cue.anchor;
-    cue.anchors = Array.from({length:12},(_,i)=>[900-3*i,800+2*i]);
-    const reading = lookReadingPlan({recipe:readLookRecipe(),request:requests[0],inventory:readHost(inventory)});
+    const recipe = readLookRecipe(current.version);
+    const requests = videos.map(video=>readLookRequest(join(ROOT,'examples/looks',video+'-readable.json')));
+    for (const request of requests) {
+      const [cue] = request.labels;
+      if (request.recipe.id!==recipe.id || request.recipe.version!==current.version ||
+          request.fps!==30 || request.frames!==current.frames || request.scale!==1 ||
+          request.labels.length!==1 || cue.id!=='axle' || cue.text!=='Axle' ||
+          cue.startFrame!==6 || cue.endFrame!==current.end) return null;
+      request.picture = id;
+    }
+    const reading = lookReadingPlan({recipe,request:requests[0],inventory:readHost(inventory)});
     if (!reading.planDigest) return null;
     const sources = ['look-reading','workshop-proof','look-placement','look-recipes','look-type','look-preview','skill-pulse']
       .map(name=>readProofSource(join(ROOT,'src',name+'.mjs')).hash);
     const fixtureDigest = digest(host.composition.hash,host.checkerDigest,sources,
-      readProofSource(join(ROOT,'examples/looks/technical-drawing.json')).hash,
+      readProofSource(join(ROOT,'examples/looks/technical-drawing-readable.json')).hash,
       readProofSource(join(ROOT,'examples/looks/review.html')).hash,readProofSource(inventory).hash,
       reading.planDigest,requests,...files.map(([,bytes])=>bytes));
     const runtimeDigest = digest(host.runtime.runtimeDigest,canvasRuntime());
@@ -77,11 +88,12 @@ export function workshopEnvironment(id) {
 
 // Independent reference coordinates. A planner regression shared with the
 // renderer must not shift the fixture or change how old evidence is read.
-function expected(video,frame) {
-  if (video==='gears') return {box:[874,444,1114,516],marker:[832,462,868,498],leader:[868,479,874,481]};
-  const dx = -3*(frame-6), dy = 2*(frame-6);
+function expected(video,frame,fixture) {
+  if (video==='gears') return {box:fixture.gears,marker:[832,462,868,498],leader:[868,479,874,481]};
+  const step = Math.min(11,frame-6), dx = -3*step, dy = 2*step;
+  const [l,t,r,b] = fixture.pulleys;
   return {
-    box:[636+dx,764+dy,876+dx,836+dy],
+    box:[l+dx,t+dy,r+dx,b+dy],
     marker:[882+dx,782+dy,918+dx,818+dy],
     leader:[876+dx,799+dy,882+dx,801+dy],
   };
@@ -90,11 +102,11 @@ function expected(video,frame) {
 const fields = (o,...keys) => o && typeof o==='object' && !Array.isArray(o) &&
   Object.keys(o).length===keys.length && keys.every(k=>Object.hasOwn(o,k));
 
-function validBoundary(row,video,frame) {
-  if (frame===5 || frame===18) return isDeepStrictEqual(row,{frame,visible:false});
+function validBoundary(row,video,frame,fixture) {
+  if (frame===5 || frame===fixture.end) return isDeepStrictEqual(row,{frame,visible:false});
   if (!fields(row,'frame','visible','inkPixels','box','marker','leader') || row.frame!==frame || row.visible!==true ||
-      !Number.isSafeInteger(row.inkPixels) || row.inkPixels<=600 || row.inkPixels>=1150) return false;
-  if (!Object.entries(expected(video,frame)).every(([key,bounds])=>Array.isArray(row[key]) &&
+      !Number.isSafeInteger(row.inkPixels) || row.inkPixels<=fixture.minInk || row.inkPixels>=fixture.maxInk) return false;
+  if (!Object.entries(expected(video,frame,fixture)).every(([key,bounds])=>Array.isArray(row[key]) &&
     row[key].length===4 && bounds.every((edge,i)=>Number.isSafeInteger(row[key][i]) && Math.abs(row[key][i]-edge)<=1))) return false;
   const {box,marker,leader} = row;
   return marker[2]-marker[0]===36 && marker[3]-marker[1]===36 && leader[3]-leader[1]===2 &&
@@ -103,14 +115,19 @@ function validBoundary(row,video,frame) {
 
 export function validWorkshopObservation(data) {
   if (!fields(data,...videos)) return false;
+  const fixture = data.gears?.frames===legacy.frames ? legacy : current;
   return videos.every(video=>{
     const shot = data[video], wide = video==='gears';
     return fields(shot,'width','height','fps','frames','boundaries','plateSha256') &&
-      shot.width===(wide ? 1920 : 1080) && shot.height===(wide ? 1080 : 1920) && shot.fps===30 && shot.frames===30 &&
+      shot.width===(wide ? 1920 : 1080) && shot.height===(wide ? 1080 : 1920) && shot.fps===30 && shot.frames===fixture.frames &&
       typeof shot.plateSha256==='string' && /^[a-f0-9]{64}$/.test(shot.plateSha256) &&
       Array.isArray(shot.boundaries) && shot.boundaries.length===4 &&
-      [5,6,17,18].every((frame,i)=>validBoundary(shot.boundaries[i],video,frame));
+      [5,6,fixture.end-1,fixture.end].every((frame,i)=>validBoundary(shot.boundaries[i],video,frame,fixture));
   }) && data.gears.plateSha256!==data.pulleys.plateSha256;
+}
+
+export function validCurrentWorkshopObservation(data) {
+  return data?.gears?.frames===current.frames && validWorkshopObservation(data);
 }
 
 export async function proveWorkshop(id,{signal=new AbortController().signal}={}) {
@@ -149,8 +166,9 @@ export async function proveWorkshop(id,{signal=new AbortController().signal}={})
       write(request,JSON.stringify(requests[i]));
       const options = {video,shot:'axle',request,host:inventory};
       const plan = resolveLook(root,options);
-      const target = Array.from({length:12},(_,j)=>({frame:j+6,...expected(video,j+6)}));
-      if (!plan?.previewDigest || plan.picture!==id || plan.fps!==30 || plan.frames!==30 ||
+      const target = Array.from({length:current.end-6},(_,j)=>({frame:j+6,...expected(video,j+6,current)}));
+      if (!plan?.previewDigest || plan.picture!==id || plan.fps!==30 || plan.frames!==current.frames ||
+          plan.recipe.version!==current.version || plan.fontSize!==96 ||
           !isDeepStrictEqual(plan.placements[0].frames,target)) throw Error();
       const result = await proveLook(root,options,plan.previewDigest,{guard,signal,retainPlate:true});
       guard();
@@ -158,7 +176,7 @@ export async function proveWorkshop(id,{signal=new AbortController().signal}={})
       observed[video] = {...result.report.observed,plateSha256:result.report.plateSha256};
       media[video] = result.media;
     }
-    if (!validWorkshopObservation(observed)) throw Error();
+    if (!validCurrentWorkshopObservation(observed)) throw Error();
     return {environment,versions,observed,media};
   } catch {
     if (signal.aborted) throw Object.assign(Error('Workshop proof cancelled.'),{name:'AbortError'});

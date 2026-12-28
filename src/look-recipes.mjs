@@ -32,24 +32,32 @@ function read(path,code) {
   }
 }
 
-// Only the bundled pilot can name bindings. Request IDs are compared with
-// this record by the planner and never participate in filesystem lookup.
-export function readLookRecipe() {
-  return validateLookRecipe(read(join(ROOT,'examples/looks/technical-drawing.json'),'INVALID_RECIPE'));
+// Only maintained versions select a source. Neither request field becomes
+// part of a path and a missing revision never falls back to another one.
+const revisions = new Map([
+  ['1.0.0',{file:'technical-drawing.json',minType:42,labelWidth:240,labelHeight:72,padding:8}],
+  ['1.1.0',{file:'technical-drawing-readable.json',minType:96,labelWidth:272,labelHeight:120,padding:12}],
+]);
+
+export function readLookRecipe(version='1.0.0') {
+  const source = revisions.get(version);
+  if (!source) fail('UNKNOWN_RECIPE','Choose a bundled Workshop recipe version.');
+  const recipe = read(join(ROOT,'examples/looks',source.file),'INVALID_RECIPE');
+  if (recipe?.version!==version) fail('INVALID_RECIPE','Restore the selected Workshop recipe version.');
+  return validateLookRecipe(recipe);
 }
 
 export function validateLookRecipe(recipe) {
-  // This trusted pilot has a single version. Its dimensions are part of the
-  // same contract as its bindings, including the type floor and caption band.
-  if (!isDeepStrictEqual(recipe,{
-    schemaVersion:1,id:'technical-drawing',version:'1.0.0',stage:'scenes',
+  const version = recipe?.version, revision = revisions.get(version);
+  if (!revision || !isDeepStrictEqual(recipe,{
+    schemaVersion:1,id:'technical-drawing',version,stage:'scenes',
     skills:['folio-label-placement'],checks:['folio-cut-check'],
     toolPaths:[{picture:'remotion',finish:'ffmpeg'},{picture:'hyperframes',finish:'ffmpeg'}],
     slots:{marker:'axle-marker'},
     controls:{ink:{from:'theme.accent'},face:{from:'label.face'},order:{from:'callout.order'}},
-    placement:{gap:24,inset:54,captionBand:0.18,minType:42,markerSize:36,
-      leaderWidth:2,labelWidth:240,labelHeight:72,padding:8},
-  })) fail('INVALID_RECIPE','Restore the bundled technical-drawing 1.0.0 recipe, dimensions and bindings.');
+    placement:{gap:24,inset:54,captionBand:0.18,minType:revision.minType,markerSize:36,
+      leaderWidth:2,labelWidth:revision.labelWidth,labelHeight:revision.labelHeight,padding:revision.padding},
+  })) fail('INVALID_RECIPE','Restore the bundled technical-drawing recipe, dimensions and bindings.');
   return recipe;
 }
 

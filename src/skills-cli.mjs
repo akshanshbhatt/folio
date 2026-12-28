@@ -12,6 +12,7 @@ folio skills resolve --request FILE
 folio skills prove remotion|hyperframes --operation timed-plate
 folio skills prove remotion|hyperframes --operation workshop-callout --out DIR
 folio skills prove blender --operation keyed-slider
+folio skills prove ffmpeg --operation plate-check
 folio skills qualifications --reviews DIR [--host FILE]
 folio skills review ID --reviews DIR --decision qualified|retired
   --reviewer ID --pin DIGEST --base empty|DIGEST [--operation ID]
@@ -25,8 +26,8 @@ Workshop proof writes a private pair. Review requires its editorial checklist.
 Only review writes decisions. Only show --example prints a reference.
 Coverage lists every Studio stage. Gaps and drafts are successful reads.
 Exit 0 for success, 2 for invalid data and 3 for a blocked preview.
-See docs/skills.md, docs/skill-qualification.md, docs/blender-qualification.md
-and docs/workshop-qualification.md.`;
+See docs/skills.md, docs/skill-qualification.md, docs/blender-qualification.md,
+docs/workshop-qualification.md and docs/finish-qualification.md.`;
 
 function invalid(message, code = 'INVALID_INPUT') {
   throw Object.assign(new Error(message), {code});
@@ -55,7 +56,7 @@ function argumentsFor(args) {
   if (values.reviews && !values.operations) invalid('Use --reviews with --operations.');
   if (values.operations && flags.get(command).includes('reviews') && !values.reviews) invalid('Supply --reviews DIR.');
   if (command === 'review' && !['pin','base','reviewer','decision'].every(key => values[key])) invalid(help);
-  if (command === 'prove' && !values.operation) invalid('Choose timed-plate, workshop-callout or keyed-slider with --operation.');
+  if (command === 'prove' && !values.operation) invalid('Choose timed-plate, workshop-callout, keyed-slider or plate-check with --operation.');
   return {command,id,...values};
 }
 

@@ -38,12 +38,12 @@ function exercise(t) {
 test('03-E · the documented pilot keeps reviews separate from dry runs and requires a named route', t => {
   const {dir,history,review,config,run,report,plan,submit} = exercise(t);
   const before = treeHash(dir);
-  assert.deepEqual(run(['skills','check','--operations']),{skills:3,guides:3});
+  assert.deepEqual(run(['skills','check','--operations']),{skills:4,guides:4});
   const first = report();
   assert.equal(first.base,'empty');
-  assert.deepEqual(first.skills.map(s=>s.id),['folio-keyed-motion','folio-label-placement',method]);
+  assert.deepEqual(first.skills.map(s=>s.id),['folio-cut-check','folio-keyed-motion','folio-label-placement',method]);
   assert.deepEqual(first.operations.map(o=>[o.id,o.operation]),[
-    ['blender','keyed-slider'],['hyperframes',operation],['hyperframes','workshop-callout'],
+    ['blender','keyed-slider'],['ffmpeg','plate-check'],['hyperframes',operation],['hyperframes','workshop-callout'],
     ['remotion',operation],['remotion','workshop-callout'],
   ]);
   assert.ok([...first.skills,...first.operations].every(row=>row.status==='candidate'));
@@ -51,7 +51,7 @@ test('03-E · the documented pilot keeps reviews separate from dry runs and requ
   assert.equal(blocked.planDigest,null);
   assert.ok(blocked.blockers.some(row=>row.code==='METHOD_REVIEW_REQUIRED'));
   const preview = run(['skills','coverage','--operations',...config]);
-  assert.deepEqual(preview.counts,{gap:9,draft:1,covered:0});
+  assert.deepEqual(preview.counts,{gap:8,draft:2,covered:0});
   assert.equal(treeHash(dir),before);
   const approve = submit(byId(first.skills,method),first.base);
   const record = run(approve);
@@ -123,7 +123,7 @@ test('03-D/E · prove and review a real plate before catalog or plan use', {
   assert.equal(result.schemaVersion,2);
   assert.ok(result.planDigest);
   assert.equal(result.operations[0].proofDigest,proof.proofDigest);
-  assert.deepEqual(run(['skills','coverage','--operations',...config]).counts,{gap:9,draft:0,covered:1});
+  assert.deepEqual(run(['skills','coverage','--operations',...config]).counts,{gap:8,draft:1,covered:1});
   const search = run(['motion','tools','remotion','direct-adapter',...config]);
   assert.equal(search.tools[0].handoff,'direct-adapter');
   assert.equal(search.tools[0].catalogHandoff,'renderer-output');
@@ -134,7 +134,7 @@ test('03-D/E · prove and review a real plate before catalog or plan use', {
   assert.deepEqual(run(plan),result);
   // Exercise a real guide edit without touching the installed registry.
   const root = join(dir,'pilot');
-  for (const slot of ['operations.json',method,'folio-keyed-motion','folio-label-placement','guides']) {
+  for (const slot of ['operations.json',method,'folio-cut-check','folio-keyed-motion','folio-label-placement','guides']) {
     cpSync(join(ROOT,'skills',slot),join(root,slot),{recursive:true});
   }
   const local = () => loadSkillFiles([join(root,'operations.json')],{operations:true});

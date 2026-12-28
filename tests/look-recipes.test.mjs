@@ -23,13 +23,28 @@ function scratch(t) {
   return {dir,file,read};
 }
 
-test('04-A · read both Workshop shots and the single bundled recipe without changing any source',() => {
+test('04-A · read both original Workshop shots and recipe without changing any source',() => {
   const before = treeHash(examples);
   assert.deepEqual(readLookRecipe(),json(fixture('technical-drawing')));
   for (const name of ['gears','pulleys']) {
     assert.deepEqual(readLookRequest(fixture(name)),json(fixture(name)));
   }
   assert.equal(treeHash(examples),before);
+});
+
+test('04-A/F · the readable drawing has its own exact version and cannot change original pins',() => {
+  const original = readLookRecipe(), readable = readLookRecipe('1.1.0');
+  assert.deepEqual(readable,{...original,version:'1.1.0',placement:{
+    ...original.placement,minType:96,labelWidth:272,labelHeight:120,padding:12,
+  }});
+  assert.deepEqual(readLookRecipe('1.0.0'),original);
+  for (const version of ['1.1.1','../../PRIVATE','toString',['1.1.0'],null]) {
+    assert.throws(()=>readLookRecipe(version),err=>err.code==='UNKNOWN_RECIPE' && !err.message.includes('PRIVATE'));
+  }
+  for (const changed of [{...original,version:readable.version},{...readable,version:original.version},
+    {...readable,placement:{...readable.placement,minType:90}},{...readable,checks:[]}]) {
+    assert.throws(()=>validateLookRecipe(changed),{code:'INVALID_RECIPE'});
+  }
 });
 
 test('04-A · reject changed bindings, unsupported tools, invalid dimensions and embedded instructions',() => {

@@ -51,7 +51,7 @@ Expect **8 gaps, 2 drafts and 0 covered** across the ten Studio stages. Scenes a
 For automation, read `schemaVersion` 1, `counts` by stage status and `stages` in Studio order. Each stage has an ID, label, status and a list of skills sorted by ID. Each skill reports its ID, version, status and pending checks.
 
 - All drafts need `method-review`. A tool requirement anywhere in the prerequisite chain adds `operation-proof`.
-- The default registry contains reading guides. Even with `--host examples/skills/workshop.json` no stage can become `covered`. The separate operation registry supports [timed reveals](skill-qualification.md), [keyed motion in Blender](blender-qualification.md) and [Workshop callouts](workshop-qualification.md).
+- The default registry contains reading guides. Even with `--host examples/skills/workshop.json` no stage can become `covered`. The separate operation registry supports [timed reveals](skill-qualification.md), [keyed motion in Blender](blender-qualification.md), [Workshop callouts](workshop-qualification.md) and [silent plate checks](finish-qualification.md). Follow the [assembly handoff](look-handoff.md) to use the last two together.
 - Gaps are a successful read. An invalid list stops the whole report with exit 2.
 
 To check the [placement reference](../skills/folio-label-placement/references/example.md) separately, run the native test with the bundled font and FFmpeg.

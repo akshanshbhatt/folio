@@ -19,7 +19,7 @@ const replacement = await loadImage(asset('examples/identity/marker-v3.svg'));
 
 // Draw the expected public fixture independently, without a renderer or codec.
 function paint(plan,row,{marker=standard,background=paper,fill='#d9eee6',border=ink,
-  leader=ink,text='Axle',shiftX=0,shiftY=0,spot=false}={}) {
+  leader=ink,text='Axle',size=42,shiftX=0,shiftY=0,spot=false}={}) {
   const {width,height} = plan;
   const canvas = createCanvas(width,height), ctx = canvas.getContext('2d');
   function rect(color,[l,t,r,b]) {
@@ -36,7 +36,7 @@ function paint(plan,row,{marker=standard,background=paper,fill='#d9eee6',border=
     rect(border,row.box);
     rect(fill,[l+2,t+2,r-2,b-2]);
     ctx.fillStyle=ink;
-    ctx.font='500 42px "WorkshopPixelFixture"';
+    ctx.font='500 '+size+'px "WorkshopPixelFixture"';
     ctx.textAlign='center';
     ctx.textBaseline='middle';
     ctx.fillText(text,(l+r)/2,(t+b)/2);
@@ -51,6 +51,25 @@ function paint(plan,row,{marker=standard,background=paper,fill='#d9eee6',border=
 }
 
 const mismatch = e => e.code === 'PIXEL_MISMATCH' && !e.message.includes('PRIVATE');
+
+test('04-D/F · readable ink must match the full-size letters on both sides',() => {
+  for (const [side,row] of [['right',{...right,box:[874,420,1146,540]}],['left',{...left,box:[604,740,876,860]}]]) {
+    const plan = {width:side==='right'?1920:1080,height:side==='right'?1080:1920,frames:48,
+      recipe:{version:'1.1.0'},fontSize:96,placements:[{side,frames:[row]}]};
+    const draw = options=>paint(plan,row,{size:96,...options});
+    const active = draw();
+    const result = inspectLookFrame(active,plan,6);
+    assert.ok(result.inkPixels>3800 && result.inkPixels<5100);
+    for (const change of [{size:42},{size:88},{text:'Axlc'},{text:'Axla'},{text:'Anle'},{text:'Ax1e'},
+      {text:'A+le'},{text:'axle'},{text:'Axle '},{text:'AxLe'}]) {
+      assert.throws(()=>inspectLookFrame(draw(change),plan,6),mismatch,JSON.stringify(change));
+    }
+    const [l,t] = row.box;
+    // Remove only the middle of the A crossbar without disturbing the outline.
+    for (let y=t+54;y<t+66;y++) for (let x=l+69;x<l+84;x++) active.set([217,238,230],(plan.width*y+x)*3);
+    assert.throws(()=>inspectLookFrame(active,plan,6),mismatch);
+  }
+});
 
 test('04-D · measure the visible footprint in either orientation and follow the moving point',() => {
   for (const [side,row] of [['right',right],['left',left],['above',above],['right',moved]]) {

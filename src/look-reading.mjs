@@ -9,7 +9,8 @@ export function lookReadingPlan({recipe,request,inventory}) {
   const registry = loadSkillFiles([join(ROOT,'skills/registry.json')]);
   const {planDigest,skills,guides,blockers} = resolveSkills(registry,{
     stage:recipe.stage,requested:recipe.skills,inputs:['anchor','label','layout'],
-    tools:{picture:request.picture},available:inventory.available,
+    // The bundled finish step has no role in a version 1 picture preview.
+    tools:{picture:request.picture},available:inventory.available.filter(id=>id!=='ffmpeg'),
   },{looks:inventory.looks});
   return {planDigest,skills,guides,blockers};
 }
