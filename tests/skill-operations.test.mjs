@@ -9,6 +9,7 @@ import {operationSpec} from '../src/skill-operation-specs.mjs';
 
 const skill = 'folio-timed-plate';
 const keyed = 'folio-keyed-motion';
+const placement = 'folio-label-placement';
 const guides = ['hyperframes','remotion'];
 const adapters = ['blender',...guides];
 const legacy = join(ROOT,'skills/registry.json');
@@ -26,10 +27,17 @@ test('03-E · an ordinary reading registry cannot stand in for operation binding
 test('03-E · adapter contracts are immutable and selected by exact guide ID', () => {
   const {guides} = load(pilot);
   for (const id of adapters) {
-    const spec = operationSpec(id);
-    assert.deepEqual(guides.get(id).operations,[spec]);
-    assert.ok(Object.isFrozen(spec));
-    assert.ok(Object.isFrozen(spec.requirements));
+    const list = guides.get(id).operations;
+    assert.deepEqual(operationSpec(id),list[0]);
+    for (const candidate of list) {
+      const spec = operationSpec(id,candidate.id);
+      assert.deepEqual(spec,candidate);
+      assert.ok(Object.isFrozen(spec));
+      assert.ok(Object.isFrozen(spec.requirements));
+    }
+    for (const op of [undefined,null,'unknown','constructor',['timed-plate'],['keyed-slider']]) {
+      assert.equal(operationSpec(id,op),undefined);
+    }
   }
   for (const id of ['constructor','toString','unknown','Blender','timed-plate',['blender']]) {
     assert.equal(operationSpec(id),undefined);
@@ -39,7 +47,7 @@ test('03-E · adapter contracts are immutable and selected by exact guide ID', (
 test('03-D/E · only the operation registry pins both guide files and exposes explicit bindings', () => {
   const current = load(pilot), original = loadSkillFiles([legacy]);
   assert.equal(current.operations,true);
-  assert.deepEqual([...current.skills.keys()].sort(),[keyed,skill]);
+  assert.deepEqual([...current.skills.keys()].sort(),[keyed,placement,skill]);
   assert.deepEqual([...current.guides.keys()].sort(),adapters);
   const method = current.skills.get(skill);
   assert.deepEqual(method.toolGuides,{picture:guides});
@@ -49,9 +57,11 @@ test('03-D/E · only the operation registry pins both guide files and exposes ex
     const dir = join(ROOT,'skills/guides',id);
     assert.deepEqual(original.guides.get(id),{id,version:'1.0.0',digest:hash(dir,['GUIDE.md'])});
     assert.deepEqual(current.guides.get(id),{
-      id,version:'1.1.0',digest:hash(dir,['GUIDE.md','guide.json']),
+      id,version:'1.2.0',digest:hash(dir,['GUIDE.md','guide.json']),
       operations:[{id:'timed-plate',capability:'picture',handoff:'direct-adapter',
-        requirements:[id,'chromium'],test:'pulse-boundaries'}],
+        requirements:[id,'chromium'],test:'pulse-boundaries'},
+        {id:'workshop-callout',capability:'picture',handoff:'direct-adapter',
+          requirements:[id,'chromium','ffmpeg','ffprobe'],test:'workshop-placement'}],
     });
   }
 });
@@ -80,13 +90,55 @@ function fixture(t) {
   const root = mkdtempSync(join(tmpdir(),'folio-skill-operations-'));
   t.after(() => rmSync(root,{recursive:true,force:true}));
   const file = slot => join(root,slot);
-  for (const slot of ['operations.json',skill,keyed,...adapters.map(id => 'guides/'+id)]) {
+  for (const slot of ['operations.json',skill,keyed,placement,...adapters.map(id => 'guides/'+id)]) {
     cpSync(join(ROOT,'skills',slot),file(slot),{recursive:true});
   }
   const put = (slot,data) => writeFileSync(file(slot),typeof data === 'string' ? data : JSON.stringify(data));
   const read = () => load(file('operations.json'));
   return {root,file,put,read};
 }
+
+test('04-D · placement shares its reference while preserving the reading-only package pin', t => {
+  const current = load(pilot), reading = loadSkillFiles([legacy]);
+  const dir = join(ROOT,'skills',placement);
+  const method = current.skills.get(placement);
+  assert.equal(method?.version,'2.0.0');
+  assert.deepEqual(method.stages,['scenes']);
+  assert.deepEqual(method.inputs,['anchor','label','layout']);
+  assert.deepEqual(method.outputs,['label-box']);
+  assert.deepEqual(method.toolGuides,{picture:guides});
+  assert.deepEqual(method.operations,{picture:['workshop-callout']});
+  assert.equal(method.digest,hash(dir,['SKILL.md','references/example.md','skill.v2.json']));
+  assert.equal(reading.skills.get(placement).digest,hash(dir,['SKILL.md','references/example.md','skill.json']));
+  assert.equal(current.readExample(placement),reading.readExample(placement));
+  assert.equal(operationSpec('blender','workshop-callout'),undefined);
+  const {file,put,read} = fixture(t);
+  const loaded = read(), slot = placement+'/skill.v2.json';
+  put(placement+'/skill.json','unrelated');
+  assert.equal(loaded.readExample(placement),reading.readExample(placement));
+  put(slot,readFileSync(file(slot),'utf8')+'\n');
+  assert.throws(() => loaded.readExample(placement),{code:'STALE_PIN'});
+  renameSync(file(slot),file('removed.json'));
+  assert.throws(read,invalid);
+  symlinkSync(file('removed.json'),file(slot));
+  assert.throws(read,invalid);
+});
+
+test('04-D · a browser guide cannot drop, duplicate or mislabel its placement check', t => {
+  const {file,put,read} = fixture(t);
+  for (const id of guides) {
+    const slot = 'guides/'+id+'/guide.json', guide = json(file(slot));
+    const [timing,workshop] = guide.operations;
+    for (const operations of [[timing],[workshop],[timing,timing],[workshop,workshop],
+      [timing,{...workshop,test:timing.test}],[timing,{...workshop,requirements:timing.requirements}],
+      [timing,{...workshop,command:'PRIVATE'}]]) {
+      put(slot,{...guide,operations});
+      assert.throws(read,invalid);
+    }
+    put(slot,guide);
+  }
+  assert.doesNotThrow(read);
+});
 
 test('03-E · changing either guide file changes that pin only, independent of adjacent files', t => {
   const {root,file,put,read} = fixture(t);
@@ -183,7 +235,7 @@ test('03-D/E · refuse unsupported handoffs, arbitrary commands, ambiguous guide
   for (const change of [{id:'layout'},{capability:'audio'},{handoff:'external-output'},{test:'PRIVATE'},
     {command:'PRIVATE'},{requirements:['remotion']},{requirements:['hyperframes','chromium']},
     {requirements:['chromium','remotion']},{requirements:['remotion','chromium','chromium']}]) {
-    put(slot,{...guide,operations:[{...operation,...change}]});
+    put(slot,{...guide,operations:[{...operation,...change},guide.operations[1]]});
     assert.throws(read,invalidGuide);
   }
   const raw = JSON.stringify(guide);

@@ -5,17 +5,21 @@ import {operationSpec} from './skill-operation-specs.mjs';
 const catalogURL = new URL('../docs/motion-tools.json', import.meta.url);
 const usage = `folio motion tools [search words] [--json] [--host FILE --reviews DIR]
 Search names, roles, handoff types and upstream accounts. Use --json for entry points and provenance.
-Supply both trusted paths to check operation reviews and catalog conflicts.`;
+Supply both trusted paths to check operation reviews and catalog conflicts.
+Include workshop-callout to check placement. Browser tools default to timed-plate.`;
 
-function reviewedTool(tool, operations) {
-  const id = tool.name.toLowerCase(), spec = operationSpec(id);
-  const row = operations.find(op => op.id === id && op.operation === spec?.id);
+function reviewedTool(tool, operations, terms) {
+  const id = tool.name.toLowerCase();
+  const operation = terms.find(term => operationSpec(id,term)) ?? operationSpec(id)?.id;
+  const row = operations.find(op => op.id === id && op.operation === operation);
   if (!row) return tool;
   const qualification = {...row, conflict: tool.handoff !== row.handoff};
   const result = {...tool, catalogHandoff: tool.handoff, catalogUsage: tool.usage, qualification};
   if (row.eligible) {
     result.handoff = row.handoff;
-    result.usage = id === 'blender'
+    result.usage = operation === 'workshop-callout'
+      ? 'Plan a Workshop callout with folio-label-placement. This review covers the two example formats only.'
+      : id === 'blender'
       ? 'Use folio-visual blender with a trusted scene and shot cues. This review covers keyed slider motion only.'
       : `Use folio-visual ${row.id} with a declared composition and shot cues. This review covers cue timing only.`;
   }
@@ -53,6 +57,7 @@ export async function motionTools(args) {
     return;
   }
   const catalog = JSON.parse(readFileSync(catalogURL, 'utf8'));
+  const terms = positionals.join(' ').trim().toLowerCase().split(/\s+/).filter(Boolean);
   const paths = tokens.filter(t => t.kind === 'option' && ['host','reviews'].includes(t.name));
   if (paths.length) {
     if (paths.length !== 2 || !values.host?.trim() || !values.reviews?.trim()) {
@@ -61,12 +66,11 @@ export async function motionTools(args) {
     const {catalogQualifications} = await import('./skills-cli.mjs');
     try {
       const {operations} = await catalogQualifications({host: values.host, reviews: values.reviews});
-      catalog.tools = catalog.tools.map(tool => reviewedTool(tool,operations));
+      catalog.tools = catalog.tools.map(tool => reviewedTool(tool,operations,terms));
     } catch (error) {
       return invalid(error.code ?? 'INVALID_INPUT','Check the trusted host, operation registry and review history.');
     }
   }
-  const terms = positionals.join(' ').trim().toLowerCase().split(/\s+/).filter(Boolean);
   const tools = catalog.tools.filter(tool => {
     const searchable = [tool.name, tool.repo, tool.role, tool.handoff, tool.usage, ...tool.sources,
       tool.qualification?.operation,tool.qualification?.status,tool.qualification?.conflict ? 'conflict' : ''].join(' ').toLowerCase();

@@ -8,10 +8,8 @@ import {tmpdir} from 'node:os';
 import {setTimeout as wait} from 'node:timers/promises';
 import {canonical,digest,ROOT} from './common.mjs';
 import {copyIdentityFile} from './identity-copy.mjs';
-import {identitySource} from './studio-identity.mjs';
 import {readProofSource} from './skill-files.mjs';
-import {pulseEnvironment} from './skill-pulse.mjs';
-import {resolveLook} from './look-preview.mjs';
+import {pictureHost} from './skill-pulse.mjs';
 import {readLookRequest} from './look-recipes.mjs';
 
 const scenes = {remotion:'workshop.jsx',hyperframes:'workshop.html'};
@@ -43,19 +41,18 @@ function supported(plan,request) {
 
 // Share host discovery with the timed plate. Exclude its unrelated cue and
 // fixture from this operation's evidence. No timing decision is consulted.
-function environment(picture) {
-  const setup = pulseEnvironment(picture);
+export function lookProofEnvironment(picture) {
+  const setup = pictureHost(picture);
   if (!setup) return null;
-  const {fixtureDigest,...runtime} = setup;
   const composition = readProofSource(join(ROOT,'examples/looks',scenes[picture]));
   const checker = ['look-proof','look-pixels','look-decode','skill-video-check','ffmpeg-pipe']
     .map(name => readProofSource(join(ROOT,'src',name+'.mjs')).hash);
-  return {runtime,composition,checkerDigest:digest(...checker)};
+  return {runtime:setup.environment,composition,checkerDigest:digest(...checker)};
 }
 
 // A staged file must still be the one created for this proof. A changed
 // link, pipe, replacement inode or extra bytes invalidate the attempt.
-function filePin(file) {
+function filePin(file,retain=false) {
   const identity = stat => {
     if (!stat.isFile() || !stat.size || stat.size > 16n*1024n*1024n) throw Error();
     return [stat.dev,stat.ino,stat.birthtimeNs,stat.ctimeNs,stat.size].join('/');
@@ -68,14 +65,16 @@ function filePin(file) {
     const stat = fstatSync(fd,{bigint:true});
     if (identity(stat) !== revision) throw Error();
     const sum = createHash('sha256'), chunk = Buffer.allocUnsafe(65536);
+    const bytes = retain ? Buffer.alloc(Number(stat.size)) : undefined;
     for (let left=Number(stat.size); left>0;) {
       const n = readSync(fd,chunk,0,Math.min(chunk.length,left),null);
       if (!n) throw Error();
       sum.update(chunk.subarray(0,n));
+      if (bytes) chunk.copy(bytes,bytes.length-left,0,n);
       left -= n;
     }
     if (current() !== revision || identity(fstatSync(fd,{bigint:true})) !== revision) throw Error();
-    return {revision,sha256:sum.digest('hex')};
+    return {revision,sha256:sum.digest('hex'),...(retain ? {bytes} : {})};
   } finally { closeSync(fd); }
 }
 
@@ -120,7 +119,14 @@ function stage(dir,source,plan,request,composition) {
   return {input,intact};
 }
 
-export async function proveLook(root,options,previewDigest,{guard,signal}) {
+export function readWorkshopAsset(file) {
+  return filePin(file,true).bytes;
+}
+
+export async function proveLook(root,options,previewDigest,{guard,signal,retainPlate=false}) {
+  const [{resolveLook},{identitySource}] = await Promise.all([
+    import('./look-preview.mjs'),import('./studio-identity.mjs'),
+  ]);
   const {video,shot} = options;
   const block = (code,details) => ({report:{schemaVersion:1,video,shot,proofDigest:null,
     blockers:[{code,action:reasons[code],...details}]}});
@@ -141,7 +147,7 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
 
     phase = 'PROOF_UNAVAILABLE';
     const {picture} = plan;
-    const host = environment(picture);
+    const host = lookProofEnvironment(picture);
     if (!host) return block(phase);
     const [{runAdapter},{decodeLookPlate},{inspectLookFrame}] = await Promise.all([
       import('./scene-renderers.mjs'),import('./look-decode.mjs'),import('./look-pixels.mjs'),
@@ -169,14 +175,15 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
       signal.throwIfAborted();
       guard();
       if (!owns() || resolveLook(root,options)?.previewDigest !== previewDigest ||
-          hash(environment(picture)) !== hash(host) || !intact()) throw Error();
+          hash(lookProofEnvironment(picture)) !== hash(host) || !intact()) throw Error();
     };
     recheck();
     if (lstatSync(videoFile,{throwIfNoEntry:false})) return block('CLEANUP_FAILED');
     phase = 'RENDER_FAILED';
     await runAdapter(picture,'review',input,{env,signal,timeoutMs:90_000});
     phase = 'CHECK_FAILED';
-    plate = filePin(videoFile);
+    const {bytes,...pin} = filePin(videoFile,retainPlate);
+    plate = pin;
     recheck();
     phase = 'CHECK_FAILED';
     const {observed,sheet} = await decodeLookPlate(videoFile,plan,{env,signal,inspect:inspectLookFrame});
@@ -186,7 +193,8 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
       previewDigest,identityDigest:plan.identityDigest,sourceDigest:host.composition.hash,
       environment:host.runtime,checkerDigest:host.checkerDigest,plateSha256:plate.sha256,
       observed,verification:{placement:'passed',finish:'unverified'},qualification:'unreviewed',blockers:[]};
-    return {report:{...result,proofDigest:digest('workshop-proof-v1',canonical(result))},sheet};
+    return {report:{...result,proofDigest:digest('workshop-proof-v1',canonical(result))},sheet,
+      ...(retainPlate ? {media:bytes} : {})};
   } catch (error) {
     if (error?.cleanupUncertain) {
       cleanupUncertain = true;

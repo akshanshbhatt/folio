@@ -10,20 +10,23 @@ folio skills list [--stage ID] [--tool ID] [--look ID]
 folio skills show ID [--example]
 folio skills resolve --request FILE
 folio skills prove remotion|hyperframes --operation timed-plate
+folio skills prove remotion|hyperframes --operation workshop-callout --out DIR
 folio skills prove blender --operation keyed-slider
 folio skills qualifications --reviews DIR [--host FILE]
 folio skills review ID --reviews DIR --decision qualified|retired
   --reviewer ID --pin DIGEST --base empty|DIGEST [--operation ID]
-  [--proof FILE --proof-digest DIGEST]
+  [--proof FILE --proof-digest DIGEST] [--editorial FILE]
 
 All commands accept --json. Use --registry FILE for a trusted extra list.
 The first five commands accept --host FILE for trusted inventory and
---operations for the separate timing pilot. In that mode coverage and
+--operations for the reviewed operations registry. In that mode coverage and
 resolve also require --reviews DIR. Only prove runs the test render.
+Workshop proof writes a private pair. Review requires its editorial checklist.
 Only review writes decisions. Only show --example prints a reference.
 Coverage lists every Studio stage. Gaps and drafts are successful reads.
 Exit 0 for success, 2 for invalid data and 3 for a blocked preview.
-See docs/skills.md, docs/skill-qualification.md and docs/blender-qualification.md.`;
+See docs/skills.md, docs/skill-qualification.md, docs/blender-qualification.md
+and docs/workshop-qualification.md.`;
 
 function invalid(message, code = 'INVALID_INPUT') {
   throw Object.assign(new Error(message), {code});
@@ -33,13 +36,13 @@ function argumentsFor(args) {
   const options = {help:{type:'boolean',short:'h'}, json:{type:'boolean'}, example:{type:'boolean'}};
   options.operations = {type:'boolean'};
   for (const key of ['registry','host','stage','tool','look','request','operation','reviews','decision',
-    'reviewer','pin','base','proof','proof-digest']) options[key] = {type:'string'};
+    'reviewer','pin','base','proof','proof-digest','editorial','out']) options[key] = {type:'string'};
   const {values, positionals, tokens} = parseArgs({args, options, tokens:true, allowPositionals:true});
   const [command,id] = positionals;
   if (values.help || !args.length) return {help:true};
   const flags = new Map([['check',[]], ['coverage',['reviews']], ['show',['example']], ['list',['stage','tool','look']],
-    ['resolve',['request','reviews']], ['prove',['operation']], ['qualifications',['reviews','host']],
-    ['review',['reviews','operation','decision','reviewer','pin','base','proof','proof-digest']]]);
+    ['resolve',['request','reviews']], ['prove',['operation','out']], ['qualifications',['reviews','host']],
+    ['review',['reviews','operation','decision','reviewer','pin','base','proof','proof-digest','editorial']]]);
   if (!flags.has(command) || positionals.length !== (['show','review','prove'].includes(command) ? 2 : 1)) invalid(help);
   const pilot = ['prove','review','qualifications'].includes(command);
   const valid = new Set(['json','registry', ...flags.get(command)]);
@@ -52,7 +55,7 @@ function argumentsFor(args) {
   if (values.reviews && !values.operations) invalid('Use --reviews with --operations.');
   if (values.operations && flags.get(command).includes('reviews') && !values.reviews) invalid('Supply --reviews DIR.');
   if (command === 'review' && !['pin','base','reviewer','decision'].every(key => values[key])) invalid(help);
-  if (command === 'prove' && !values.operation) invalid('Supply --operation keyed-slider or --operation timed-plate.');
+  if (command === 'prove' && !values.operation) invalid('Choose timed-plate, workshop-callout or keyed-slider with --operation.');
   return {command,id,...values};
 }
 
@@ -147,7 +150,20 @@ export async function skillsCli(args) {
     const index = o.command === 'resolve' ? null : createSkillIndex(files,host);
     if (['prove','review','qualifications'].includes(o.command)) {
       const {qualifications,proveOperation,reviewSelection} = await import('./skill-qualification.mjs');
-      if (o.command === 'prove') return print(await proveOperation(files,o.id,o.operation,reload),o.json);
+      if (o.command === 'prove') {
+        if (o.operation !== 'workshop-callout') return print(await proveOperation(files,o.id,o.operation,reload,o),o.json);
+        const controller = new AbortController();
+        const cancel = () => controller.abort();
+        process.on('SIGINT',cancel);
+        process.on('SIGTERM',cancel);
+        try {
+          const proof = await proveOperation(files,o.id,o.operation,reload,{out:o.out,signal:controller.signal});
+          return print(proof,o.json);
+        } finally {
+          process.off('SIGINT',cancel);
+          process.off('SIGTERM',cancel);
+        }
+      }
       if (o.command === 'review') return print(await reviewSelection(files,o,reload),o.json);
       return print(qualifications(files,host,o.reviews),o.json);
     }

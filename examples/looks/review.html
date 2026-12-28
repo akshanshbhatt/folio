@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file:; style-src 'unsafe-inline'; base-uri 'none'">
+  <title>Workshop · Editorial review</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #10252a; color: #faf8ee; font: 16px/1.5 system-ui, sans-serif }
+    main { width: min(100% - 40px, 780px); margin: 36px auto 48px }
+    header, h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 10px }
+    header { align-items: center; color: #ffca84; font-size: 13px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase }
+    header::after { content: ""; height: 1px; background: #426061; flex: 1 }
+    h1 { font-size: clamp(32px, 6vw, 48px); letter-spacing: -.04em; line-height: 1.12; margin: 16px 0 10px }
+    p { margin: 0; color: #c1d8d3 }
+    .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; margin-top: 28px }
+    h2 { font-size: 21px; margin: 0 0 12px }
+    small { font-size: 13px; font-weight: 500; color: #b8d4cd }
+    video { display: block; width: 100%; aspect-ratio: 16/9; background: #faf8ee; border-radius: 5px; margin: auto }
+    #short { aspect-ratio: 9/16; max-width: 300px }
+    video:focus-visible { outline: 3px solid #ffca84; outline-offset: 5px }
+    h3 { color: #ffca84; font-size: 17px; margin: 26px 0 10px }
+    ol { margin: 0; padding-left: 22px }
+    li { padding-left: 4px; margin: 8px 0 }
+    li::marker { color: #95ccc1; font-variant-numeric: tabular-nums }
+    footer { border-top: 1px solid #426061; margin-top: 24px; padding-top: 16px }
+    code { color: #ffca84; font-size: .95em }
+    @media (max-width: 710px) {
+      main { margin-top: 22px; max-width: 370px }
+      .pair { grid-template-columns: minmax(0, 1fr); gap: 24px }
+      h3 { margin-top: 18px }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>Folio &nbsp; / &nbsp; Workshop</header>
+    <h1>Can you read the callout?</h1>
+    <p>Play each silent clip at 1× without pausing. Replay to check the details.</p>
+    <div class="pair">
+      <section>
+        <h2>Gears <small>Wide &nbsp; 16:9</small></h2>
+        <video src="gears.mp4" controls playsinline preload="metadata" aria-label="Gears, label to the right of a fixed axle"></video>
+        <h3>Check both shots</h3>
+        <ol>
+          <li>Is “Axle” legible at phone size?</li>
+          <li>Is there time to read it before it disappears?</li>
+          <li>Does the label stay on one side with the line attached as the axle moves?</li>
+        </ol>
+      </section>
+      <section>
+        <h2>Pulleys <small>Vertical &nbsp; 9:16</small></h2>
+        <video id="short" src="pulleys.mp4" controls playsinline preload="metadata" aria-label="Pulleys, label to the left of a moving axle"></video>
+      </section>
+    </div>
+    <footer>
+      <p>Record each shot separately in <code>editorial.json</code>. Leave unseen items pending.
+        This page plays the clips locally and saves no decisions.</p>
+    </footer>
+  </main>
+</body>
+</html>

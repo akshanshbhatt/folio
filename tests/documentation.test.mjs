@@ -7,7 +7,7 @@ import {ROOT, json} from '../src/common.mjs';
 import {inspectSeries} from '../src/series.mjs';
 
 const traversalPages = ['docs/studio-traversal.md', 'docs/studio-consumer-review.md', 'docs/skill-qualification.md',
-  'docs/blender-qualification.md', 'docs/look-placement.md', 'docs/look-proof.md'];
+  'docs/blender-qualification.md', 'docs/look-placement.md', 'docs/look-proof.md', 'docs/workshop-qualification.md'];
 const proposalPages = ['docs/development', 'docs/specs', '.github'].flatMap(dir =>
   readdirSync(join(ROOT, dir), {recursive: true}).filter(file => file.endsWith('.md')).map(file => join(dir, file)));
 

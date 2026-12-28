@@ -152,7 +152,8 @@ function measureLeader(dark,expected,side,marker,box) {
     right=Math.max(x+1,right); bottom=Math.max(y+1,bottom);
   }
   const bounds=[left,top,right,bottom];
-  check(matches(bounds,expected) && count===2*(side==='above' ? y1-y0 : x1-x0)
+  check(matches(bounds,expected) && (side==='above' ? right-left : bottom-top)===2
+    && count===2*(side==='above' ? y1-y0 : x1-x0)
     && count===(right-left)*(bottom-top));
   return bounds;
 }

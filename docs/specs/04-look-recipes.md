@@ -1,6 +1,6 @@
 # 04 · Reuse a visual treatment across shots and tools
 
-**Accepted · read-only placement first.** [Decision #4](https://github.com/akshanshbhatt/folio/pull/4) starts with a [Workshop preview](../look-placement.md) so a designer can catch a collision before paying for a render. The planner covers 04-A through C. The [Remotion and HyperFrames proofs](../look-proof.md) exercise the Workshop portion of 04-D and E independently. Qualified production handoff, concurrent registration and 04-F editorial review remain open.
+**Accepted · read-only placement first.** [Decision #4](https://github.com/akshanshbhatt/folio/pull/4) starts with a [Workshop preview](../look-placement.md) so a designer can catch a collision before paying for a render. The planner covers 04-A through C. The [Remotion and HyperFrames proofs](../look-proof.md) exercise the Workshop portion of 04-D and E independently. [Workshop qualification](../workshop-qualification.md) adds reviewed planning and the 04-F checklist. Editorial acceptance of each tool, finishing, production dispatch and concurrent registration remain open.
 
 ## Business case
 
@@ -173,6 +173,12 @@ Both crops use full-size coordinates. The solid boxes show the chosen side. Hatc
 
 For 04-C, put a box at `[950,460,990,500]` on frame 12 of Gears only. The label must stay left even on frame 6. Add boxes at `[690,460,730,500]` and `[830,400,870,430]` on that frame to block the remaining sides. A protected box across just the leader, such as `[869,479,873,481]`, also rejects right.
 
+### Qualification for Workshop planning
+
+Review the [placement method](../../skills/folio-label-placement/skill.v2.json) independently of the picture tool. For each renderer, run `workshop-callout` on a fresh copy of the v2 fixtures. Gears holds its right-side label. In Pulleys the anchor moves from [900, 800] to [867, 822] in equal steps across frames 6–17. Verify both encodes against the known layout and record the exact video hashes. A one-shot proof or a timed flash cannot qualify this path.
+
+The editor watches both unaltered clips at phone size and normal speed, judging legibility, timing and stability separately. A missing check, exception or changed file blocks approval. A successful review binds the operation, proof, checklist and guide pin in the host’s existing decision history. A new plan also requires the reviewed method, an allowed tool and a matching installation. It grants no permission to dispatch. Keep the [private evidence and recovery steps](../workshop-qualification.md#recover-safely) separate from project files.
+
 ### Later renderer handoff
 
 The Workshop proof passes the frozen layout as props to the [Remotion composition](../../examples/looks/workshop.jsx) and as a staged JSON file to the [HyperFrames composition](../../examples/looks/workshop.html). Both use the same cue clock. Neither guide supplies executable source.
@@ -207,6 +213,6 @@ Write the two-shot walkthrough and the failure messages first. Use synthetic art
 | 04-C | In the same suite block the right side only at frame 12. Use left for the full cue. Block all sides and assert obstacle IDs, frame numbers and unchanged type size. | Collision recovery guide |
 | 04-D | [Renderer tests](../../tests/look-renderers.test.mjs) check both paths with the same clock. Decode frames 5, 6, 17 and 18. Detect the marker only on 6 and 17 among those samples, with bounds within one output pixel of the fixture. | [Adapter guide and decoded contact sheet](../look-proof.md) |
 | 04-E | Replace a font after planning, cancel an encode and try an undeclared renderer. Assert no new active cut or changed source bytes. | Retry and rollback procedure |
-| 04-F | Review both aspect ratios at phone size and normal speed. Record legibility, cue timing and any visible jumping separately from geometry results. | Human review checklist |
+| 04-F | Review both aspect ratios at phone size and normal speed. Record legibility, cue timing and any visible jumping separately from geometry results. | [Human review checklist](../workshop-qualification.md#watch-at-phone-size) and [decision tests](../../tests/workshop-qualification.test.mjs) |
 
 Ship a read-only planner first. Next qualify a single renderer, then compare the second. Work through 04-D and E on each path and record 04-F separately. Keep qualification per path and record unavailable binaries as unverified. Save a new recipe version for changes. Reverting selects an earlier compatible pin for new work. Existing cuts keep their receipts. Before expanding, decide whether to support multiple language layouts per shot and whether the real pilot warrants a more expensive collision solver.
