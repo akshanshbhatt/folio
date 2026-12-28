@@ -35,6 +35,10 @@ export function validWorkshopEditorial(proof,editorial) {
   catch { return false; }
 }
 
+const projectMarkers = ['.git','studio.json','series.json','workflow.json','SKILL.md','skill.json','guide.json'];
+const evidenceMarkers = ['v1.json','.review.lock','proof.json','editorial.json'];
+const reserved = new Set([...projectMarkers,...evidenceMarkers].map(name=>name.toLowerCase()));
+
 function folder(path) {
   const root = realpathSync(path), original = stat(root);
   if (path !== root && !(process.platform==='darwin' && /^\/(tmp|var)\//.test(path) && root==='/private'+path)) throw Error();
@@ -44,7 +48,7 @@ function folder(path) {
         s.ino!==original.ino || s.dev!==original.dev || s.birthtimeNs!==original.birthtimeNs ||
         realpathSync(path)!==root) throw Error();
     for (let dir=root; dir!==dirname(dir); dir=dirname(dir)) {
-      if (dir===ROOT || ['.git','studio.json','series.json','SKILL.md','skill.json','guide.json'].some(name=>
+      if (dir===ROOT || projectMarkers.some(name=>
         stat(join(dir,name)))) throw Error();
     }
   }
@@ -86,7 +90,8 @@ export function openWorkshopOutput(out) {
     const path = resolve(out), parent = folder(dirname(path));
     // A review history permits only its own records. Adding a directory
     // there would block all future reads, even after a failed proof.
-    if (['v1.json','.review.lock','proof.json','editorial.json'].some(name=>stat(join(parent.root,name)))) throw Error();
+    if (reserved.has(basename(path).toLowerCase()) ||
+        evidenceMarkers.some(name=>stat(join(parent.root,name)))) throw Error();
     const dest = join(parent.root,basename(path));
     mkdirSync(dest,{mode:0o700});
     const {root,guard} = folder(dest);

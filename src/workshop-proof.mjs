@@ -1,13 +1,15 @@
 // This proof owns a disposable copy of the public example. No project, request
 // or executable path is accepted from an operation guide or a review file.
-import {lstatSync,mkdirSync,mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {lstatSync,mkdirSync,mkdtempSync,readdirSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import {basename,dirname,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {ROOT,digest} from './common.mjs';
 import {lookProofEnvironment,proveLook,readWorkshopAsset} from './look-proof.mjs';
-import {readLookRequest} from './look-recipes.mjs';
+import {lookReadingPlan} from './look-reading.mjs';
+import {readHost} from './skills-cli.mjs';
+import {readLookRecipe,readLookRequest} from './look-recipes.mjs';
 import {readProofSource} from './skill-files.mjs';
 import {pictureHost,pictureVersions} from './skill-pulse.mjs';
 
@@ -23,6 +25,14 @@ function canvasRuntime() {
   if (process.env.NAPI_RS_NATIVE_LIBRARY_PATH || process.env.NAPI_RS_FORCE_WASI) throw Error();
   const entry = createRequire(import.meta.url).resolve('@napi-rs/canvas');
   const local = createRequire(entry), root = dirname(entry);
+  // The binding loader prefers local builds and a macOS universal package
+  // over the architecture-specific dependency. Never attest a shadowed file.
+  if (readdirSync(root).some(name=>/^skia\..*\.node$/i.test(name))) throw Error();
+  if (process.platform==='darwin') {
+    let universal;
+    try { universal = local.resolve('@napi-rs/canvas-darwin-universal'); } catch {}
+    if (universal) throw Error();
+  }
   const manifest = readProofSource(join(root,'package.json'));
   const prefix = '@napi-rs/canvas-'+process.platform+'-'+process.arch;
   const bindings = [];
@@ -48,12 +58,14 @@ function setup(id) {
     const cue = requests[1].labels[0];
     delete cue.anchor;
     cue.anchors = Array.from({length:12},(_,i)=>[900-3*i,800+2*i]);
-    const sources = ['workshop-proof','look-placement','look-recipes','look-type','look-preview','skill-pulse']
+    const reading = lookReadingPlan({recipe:readLookRecipe(),request:requests[0],inventory:readHost(inventory)});
+    if (!reading.planDigest) return null;
+    const sources = ['look-reading','workshop-proof','look-placement','look-recipes','look-type','look-preview','skill-pulse']
       .map(name=>readProofSource(join(ROOT,'src',name+'.mjs')).hash);
     const fixtureDigest = digest(host.composition.hash,host.checkerDigest,sources,
       readProofSource(join(ROOT,'examples/looks/technical-drawing.json')).hash,
       readProofSource(join(ROOT,'examples/looks/review.html')).hash,readProofSource(inventory).hash,
-      requests,...files.map(([,bytes])=>bytes));
+      reading.planDigest,requests,...files.map(([,bytes])=>bytes));
     const runtimeDigest = digest(host.runtime.runtimeDigest,canvasRuntime());
     return {environment:{...host.runtime,runtimeDigest,fixtureDigest},files,requests};
   } catch { return null; }

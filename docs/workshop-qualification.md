@@ -14,7 +14,7 @@ flowchart TD
 
 ## Make a private pair
 
-Start at the checkout root with the standard Folio dependencies installed, including the native Canvas package for text measurement. Remove custom Canvas library or WebAssembly overrides. Put FFmpeg and FFprobe on PATH. Choose one installed renderer and its supported headless browser. Use absolute paths.
+Start at the checkout root with the standard Folio dependencies installed, including the native Canvas package for text measurement. Use the standard npm binding. Remove custom local, universal or WebAssembly overrides. A missing reading manifest blocks readiness. A changed reading plan needs a new proof. Put FFmpeg and FFprobe on PATH. Choose one installed renderer and its supported headless browser. Use absolute paths.
 
 - For [HyperFrames](renderers.md#run-a-renderer-workflow) set `FOLIO_HYPERFRAMES_BIN` and `HYPERFRAMES_BROWSER_PATH`.
 - For [Remotion](renderers.md#set-up-remotion) set `FOLIO_REMOTION_ROOT` and `FOLIO_REMOTION_BROWSER_BIN` and use `tool=remotion` below.
@@ -100,7 +100,7 @@ Keep the files under trusted local control. The host checks the proof, both vide
 
 | Result | Next action |
 | --- | --- |
-| `INVALID_OUTPUT` | Choose a new folder under a private parent. Keep it out of review histories. Existing files are never replaced. |
+| `INVALID_OUTPUT` | Choose a new folder under a private parent. Keep it outside workflows and review histories. Avoid project or evidence names such as `.git` and `proof.json`. Existing files are never replaced. |
 | `PROOF_FAILED` or `PROOF_CANCELLED` | Check the installed tools and temporary space. Wait for the adapter to stop. Leave uncertain scratch files alone. A partial folder grants no approval. Retry with a new path. |
 | `INVALID_PROOF` or `EDITORIAL_REQUIRED` | Inspect the original report, page and clips together. Restore a trusted complete set or make a fresh pair. Keep any failed checklist and address the issue before requesting another review. |
 | `STALE_PIN` or `STALE_PROOF` | Check the selected method, guide, sources and tool installation. Reprove and review the changed route. |

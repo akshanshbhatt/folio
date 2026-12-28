@@ -1,12 +1,11 @@
 // Local geometry inspection only. A reading plan is never a tool approval.
-import {join,resolve} from 'node:path';
+import {resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {canonical,digest,ROOT} from './common.mjs';
+import {canonical,digest} from './common.mjs';
 import {formats,readVideo} from './studio.mjs';
 import {IdentityError,identitySource,resolveIdentity} from './studio-identity.mjs';
-import {loadSkillFiles} from './skill-files.mjs';
+import {lookReadingPlan} from './look-reading.mjs';
 import {readHost} from './skills-cli.mjs';
-import {resolveSkills} from './skill-plan.mjs';
 import {readLookRecipe,readLookRequest} from './look-recipes.mjs';
 import {withLookType} from './look-type.mjs';
 import {placeLabels} from './look-placement.mjs';
@@ -55,14 +54,9 @@ function readInputs({request,host}) {
   }
 }
 
-function readingPlan({recipe,request,inventory}) {
-  try {
-    const registry = loadSkillFiles([join(ROOT,'skills/registry.json')]);
-    const plan = resolveSkills(registry,{stage:recipe.stage,requested:recipe.skills,inputs:['anchor','label','layout'],
-      tools:{picture:request.picture},available:inventory.available},{looks:inventory.looks});
-    const {planDigest,skills,guides,blockers} = plan;
-    return {planDigest,skills,guides,blockers};
-  } catch {
+function readingPlan(inputs) {
+  try { return lookReadingPlan(inputs); }
+  catch {
     throw new LookInputError('INVALID_GUIDES','Check the placement skill, reading registry and host guide IDs.');
   }
 }

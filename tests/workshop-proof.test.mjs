@@ -56,3 +56,43 @@ test('04-D · Remotion returns only the two verified Workshop plates for private
     assert.equal(createHash('sha256').update(media[video]).digest('hex'),observed[video].plateSha256);
   }
 });
+
+test('04-D · readiness follows the actual reading plan and fails closed on a missing manifest',{
+  skip:process.env.FOLIO_REMOTION_ROOT && process.env.FOLIO_REMOTION_BROWSER_BIN
+    ? false : 'Set FOLIO_REMOTION_ROOT and FOLIO_REMOTION_BROWSER_BIN for Workshop readiness',
+},async t=>{
+  const {cpSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,symlinkSync,writeFileSync} = await import('node:fs');
+  const {join} = await import('node:path');
+  const {tmpdir} = await import('node:os');
+  const {pathToFileURL} = await import('node:url');
+  const {ROOT} = await import('../src/common.mjs');
+  const root = mkdtempSync(join(tmpdir(),'folio-reading-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  for (const path of ['src','skills','adapters','examples/looks','examples/identity','examples/skills','assets/fonts']) {
+    cpSync(join(ROOT,path),join(root,path),{recursive:true});
+  }
+  const modules = join(root,'node_modules'), canvas = join(modules,'@napi-rs/canvas');
+  mkdirSync(modules);
+  for (const name of ['marked','yaml']) symlinkSync(join(ROOT,'node_modules',name),join(modules,name),'dir');
+  cpSync(join(ROOT,'node_modules/@napi-rs/canvas'),canvas,{recursive:true});
+  for (const name of readdirSync(join(ROOT,'node_modules/@napi-rs'))) {
+    if (name.startsWith('canvas-')) symlinkSync(join(ROOT,'node_modules/@napi-rs',name),join(modules,'@napi-rs',name),'dir');
+  }
+  const {workshopEnvironment:inspect} = await import(pathToFileURL(join(root,'src/workshop-proof.mjs')));
+  const file = join(root,'skills/folio-label-placement/skill.json');
+  const manifest = readFileSync(file);
+  const original = inspect('remotion');
+  assert.ok(original);
+  const override = join(canvas,'skia.'+process.platform+'-'+process.arch+'.node');
+  writeFileSync(override,'never load');
+  assert.equal(inspect('remotion'),null);
+  rmSync(override);
+  rmSync(file);
+  assert.equal(inspect('remotion'),null);
+  writeFileSync(file,manifest+'\n');
+  assert.notEqual(inspect('remotion').fixtureDigest,original.fixtureDigest);
+  writeFileSync(file,manifest);
+  assert.deepEqual(inspect('remotion'),original);
+  writeFileSync(join(root,'skills/registry.json'),'{"schemaVersion":1,"skills":[],"guides":[]}');
+  assert.equal(inspect('remotion'),null);
+});

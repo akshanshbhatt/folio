@@ -143,3 +143,16 @@ test('04-E · unsafe parents, a replaced folder, wrong bytes or an occupied slot
   assert.equal(readFileSync(file('pulleys.mp4'),'utf8'),'PRIVATE');
   assert.equal(existsSync(report),false);
 });
+
+test('04-E · an output name cannot turn its parent into a project, history or proof',t=>{
+  const {parent} = pair(t);
+  const before = readdirSync(parent);
+  for (const name of ['.git','.Git','STUDIO.json','series.json','workflow.json','skill.json','SKILL.md',
+    'guide.json','v1.json','.review.lock','proof.json','editorial.json']) {
+    assert.throws(()=>openWorkshopOutput(join(parent,name)),{code:'INVALID_OUTPUT'});
+    assert.deepEqual(readdirSync(parent),before);
+  }
+  writeFileSync(join(parent,'workflow.json'),'{}');
+  assert.throws(()=>openWorkshopOutput(join(parent,'new')),{code:'INVALID_OUTPUT'});
+  assert.ok(!existsSync(join(parent,'new')));
+});
