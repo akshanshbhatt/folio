@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "id": "folio-label-placement",
+  "version": "2.0.0",
+  "stages": ["scenes"],
+  "inputs": ["anchor", "label", "layout"],
+  "outputs": ["label-box"],
+  "requires": [],
+  "suggests": [],
+  "related": [],
+  "toolGuides": {
+    "picture": ["hyperframes", "remotion"]
+  },
+  "operations": {
+    "picture": ["workshop-callout"]
+  }
+}

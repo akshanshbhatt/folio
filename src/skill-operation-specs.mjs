@@ -5,12 +5,26 @@ function picture(id, requirements, test) {
     requirements:Object.freeze(requirements),test});
 }
 
+function browser(id) {
+  return Object.freeze([
+    picture('timed-plate',[id,'chromium'],'pulse-boundaries'),
+    picture('workshop-callout',[id,'chromium','ffmpeg','ffprobe'],'workshop-placement'),
+  ]);
+}
+
 const specs = new Map([
-  ['blender',picture('keyed-slider',['blender','ffmpeg','ffprobe'],'slider-trajectory')],
-  ['hyperframes',picture('timed-plate',['hyperframes','chromium'],'pulse-boundaries')],
-  ['remotion',picture('timed-plate',['remotion','chromium'],'pulse-boundaries')],
+  ['blender',Object.freeze([picture('keyed-slider',['blender','ffmpeg','ffprobe'],'slider-trajectory')])],
+  ['hyperframes',browser('hyperframes')],
+  ['remotion',browser('remotion')],
 ]);
 
-export function operationSpec(guideId) {
+export function operationSpecs(guideId) {
   return specs.get(guideId);
+}
+
+export function operationSpec(guideId,operation) {
+  const list = operationSpecs(guideId);
+  // Preserve the single-operation lookup for existing catalog callers.
+  // A supplied operation must always match exactly.
+  return arguments.length === 1 ? list?.[0] : list?.find(spec => spec.id === operation);
 }

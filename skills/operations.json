@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "skills": ["folio-keyed-motion", "folio-timed-plate"],
+  "skills": ["folio-keyed-motion", "folio-label-placement", "folio-timed-plate"],
   "guides": [
     {"id": "blender", "version": "1.0.0"},
-    {"id": "hyperframes", "version": "1.1.0"},
-    {"id": "remotion", "version": "1.1.0"}
+    {"id": "hyperframes", "version": "1.2.0"},
+    {"id": "remotion", "version": "1.2.0"}
   ]
 }

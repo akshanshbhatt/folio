@@ -22,7 +22,7 @@ function identity(path, executable = false) {
   return [file,String(s.dev),String(s.ino),String(s.size),String(s.ctimeNs),String(s.mtimeNs)];
 }
 
-function setup(id) {
+export function pictureHost(id) {
   if (id !== 'hyperframes' && id !== 'remotion') return null;
   try {
     const env = process.env;
@@ -65,11 +65,19 @@ function setup(id) {
     const adapters = ['adapters/visual.mjs','src/scene-renderers.mjs'];
     if (react) adapters.push('adapters/remotion.mjs');
     const adapterDigest = digest(...adapters.map(path => readFileSync(join(ROOT,path))));
-    const fixtureDigest = digest(readFileSync(cues),readFileSync(composition(id)),
-      readFileSync(import.meta.filename),readFileSync(join(ROOT,'src/skill-video-check.mjs')));
-    const environment = {adapterDigest,fixtureDigest,runtimeDigest:digest(runtime),
+    const environment = {adapterDigest,runtimeDigest:digest(runtime),
       platform:process.platform,arch:process.arch,node:process.versions.node,renderer};
     return {environment,browser,path:paths.join(delimiter)};
+  } catch { return null; }
+}
+
+function setup(id) {
+  const host = pictureHost(id);
+  if (!host) return null;
+  try {
+    host.environment.fixtureDigest = digest(readFileSync(cues),readFileSync(composition(id)),
+      readFileSync(import.meta.filename),readFileSync(join(ROOT,'src/skill-video-check.mjs')));
+    return host;
   } catch { return null; }
 }
 
@@ -100,6 +108,11 @@ function toolVersion(file, flag, env) {
   return value;
 }
 
+export function pictureVersions(browser,env) {
+  return {browser:toolVersion(browser,'--version',env),
+    ffmpeg:toolVersion('ffmpeg','-version',env),ffprobe:toolVersion('ffprobe','-version',env)};
+}
+
 export async function provePulse(id) {
   const host = setup(id);
   if (!host) throw Error('Timed plate unavailable. Check the adapter, browser and FFmpeg setup.');
@@ -121,8 +134,7 @@ export async function provePulse(id) {
       env.FOLIO_HYPERFRAMES_BIN = process.env.FOLIO_HYPERFRAMES_BIN;
       env.HYPERFRAMES_BROWSER_PATH = browser;
     }
-    const versions = {browser:toolVersion(browser,'--version',env),
-      ffmpeg:toolVersion('ffmpeg','-version',env),ffprobe:toolVersion('ffprobe','-version',env)};
+    const versions = pictureVersions(browser,env);
     const text = readFileSync(cues,'utf8'), timeline = JSON.parse(text);
     const cue = timeline.shots[0].actions[0];
     if (duplicateJsonKey(text) !== undefined || cue.id !== 'pulse' || cue.startFrame !== 6 || cue.endFrame !== 18) throw Error();

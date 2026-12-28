@@ -13,6 +13,7 @@ import {resolveSkills} from '../src/skill-plan.mjs';
 const host = json(join(ROOT,'examples/skills/timing-host.json'));
 const method = 'folio-timed-plate', operation = 'timed-plate';
 const invalid = {code:'INVALID_REVIEWS'};
+const timing = report => report.operations.filter(row => row.operation === operation);
 const environment = id => ({
   adapterDigest:digest(id,'adapter'),fixtureDigest:digest(id,'fixture'),runtimeDigest:digest(id,'runtime'),
   platform:'linux',arch:'x64',node:'22.0.0',renderer:'1.2.3',
@@ -118,14 +119,18 @@ test('03-E · a changed guide or runtime input affects only its own proof and ex
   const {dir,file,add,status} = fixture(t);
   for (const id of [method,...host.available]) await add(id);
   const before = status(), saved = treeHash(dir);
-  assert.ok(before.operations.every(row => row.eligible && row.status === 'qualified'));
+  assert.deepEqual(timing(before).map(row => row.id),host.available.toSorted());
+  assert.ok(timing(before).every(row => row.eligible && row.status === 'qualified'));
+  const pending = before.operations.filter(row => row.operation === 'workshop-callout');
+  assert.deepEqual(pending.map(row => row.id),host.available.toSorted());
+  assert.ok(pending.every(row => !row.eligible && row.status === 'candidate'));
   assert.doesNotMatch(JSON.stringify(before),/local-reviewer|boundaries|runtimeDigest/);
   function check(report,expected) {
-    const [other,affected] = report.operations;
+    const [other,affected] = timing(report);
     assert.equal(affected.id,'remotion');
     assert.equal(affected.eligible,false);
     assert.equal(affected.status,expected);
-    assert.deepEqual(other,before.operations[0]);
+    assert.deepEqual(other,timing(before)[0]);
     assert.deepEqual(report.skills,before.skills);
   }
   const guide = file('guides/remotion/GUIDE.md'), original = readFileSync(guide);
@@ -143,20 +148,34 @@ test('03-E · a changed guide or runtime input affects only its own proof and ex
   }
   const missing = status(id => id === 'remotion' ? null : environment(id));
   check(missing,'qualified');
-  assert.equal(missing.operations[1].ready,false);
+  assert.equal(timing(missing)[1].ready,false);
   const denied = status(environment,{available:['hyperframes']});
   check(denied,'qualified');
-  assert.equal(denied.operations[1].approved,false);
+  assert.equal(timing(denied)[1].approved,false);
   assert.deepEqual(status(),before);
   assert.equal(treeHash(dir),saved);
+});
+
+test('04-D · a historical timing decision stays readable after a shared guide version change', async t => {
+  const {dir,add,status} = fixture(t);
+  await add('remotion',row => {
+    row.target.version = '1.1.0';
+    row.target.digest = digest('prior guide');
+  });
+  const before = treeHash(dir);
+  const rows = status().operations.filter(row => row.id === 'remotion');
+  assert.deepEqual(rows.map(row => [row.operation,row.status,row.eligible]),[
+    ['timed-plate','stale',false],['workshop-callout','candidate',false],
+  ]);
+  assert.equal(treeHash(dir),before);
 });
 
 test('03-E · retirement survives replay attempts and conflicting history blocks all selections', async t => {
   const {dir,load,add,status} = fixture(t);
   await add('remotion');
   await add('remotion',row => { row.decision = 'retired'; row.proof = null; });
-  const {base,operations} = status();
-  const row = operations.find(item => item.id === 'remotion');
+  const report = status(), {base} = report;
+  const row = timing(report).find(item => item.id === 'remotion');
   assert.equal(row.status,'retired');
   assert.equal(row.eligible,false);
   await assert.rejects(reviewSelection(load(),{id:row.id,pin:row.digest,operation,decision:'qualified',
@@ -168,6 +187,8 @@ test('03-E · retirement survives replay attempts and conflicting history blocks
 
 test('03-E · internal consistency cannot excuse a failing result, incorrect boundaries or mismatched target', async t => {
   for (const change of [
+    row => { row.operation = 'workshop-callout'; },
+    row => { row.proof.operation = 'workshop-callout'; },
     row => { row.proof.result = 'fail'; },
     row => { row.proof.observed.boundaries[1] = false; },
     row => { row.proof.guide = {...row.target,id:'hyperframes'}; },

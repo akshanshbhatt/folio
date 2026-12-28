@@ -4,7 +4,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {marked} from 'marked';
 import {isAlias, isMap, parseDocument, visit} from 'yaml';
 import {digest, duplicateJsonKey, safeId} from './common.mjs';
-import {operationSpec} from './skill-operation-specs.mjs';
+import {operationSpecs} from './skill-operation-specs.mjs';
 import {stages} from './studio-stages.mjs';
 
 export const isSkillId = value => safeId(value) && value.length <= 64;
@@ -84,8 +84,14 @@ function idSet(value, label, nonempty = false) {
   }
 }
 
+// The placement method shares its instructions and example with its
+// original reading-only package. Keep both manifests pinned independently.
+function manifestName(id,operations) {
+  return operations && id === 'folio-label-placement' ? 'skill.v2.json' : 'skill.json';
+}
+
 function sidecar(text, id, schemaVersion) {
-  const slot = id+'/skill.json', data = parseJson(text, slot);
+  const slot = id+'/'+manifestName(id,schemaVersion === 2), data = parseJson(text, slot);
   const sets = ['stages','inputs','outputs','requires','suggests','related'];
   const names = ['schemaVersion','id','version',...sets,'toolGuides'];
   if (schemaVersion === 2) names.push('operations');
@@ -133,10 +139,10 @@ function guideFiles(root, id, version, operations) {
   if (data.schemaVersion !== 1 || data.id !== id || data.version !== version) {
     fail('Match the registry ID and version and use schemaVersion 1 in '+slot+'.');
   }
-  const spec = operationSpec(id);
-  if (!spec) fail('Check '+slot+'. Choose a guide with a maintained operation.');
-  if (!isDeepStrictEqual(data.operations,[spec])) {
-    fail('Check '+slot+'. Match the '+spec.id+' operation and '+spec.test+' setup.');
+  const specs = operationSpecs(id);
+  if (!specs) fail('Check '+slot+'. Choose a guide with a maintained operation.');
+  if (!isDeepStrictEqual(data.operations,specs)) {
+    fail('Check '+slot+'. Match all maintained operations and their test setups.');
   }
   return {id,version,operations:data.operations,digest:files.digest};
 }
@@ -148,7 +154,7 @@ function checkBindings(skills, guides) {
         const available = guides.get(guide)?.operations;
         if (!available || !skill.operations[capability].every(id =>
           available.some(op => op.id === id && op.capability === capability))) {
-          fail('Check '+skill.id+'/skill.json operations.'+capability+'. Every selected guide must support each operation.');
+          fail('Check '+skill.id+'/'+manifestName(skill.id,true)+' operations.'+capability+'. Every selected guide must support each operation.');
         }
       }
     }
@@ -249,8 +255,8 @@ function description(text, id) {
   return value.trim();
 }
 
-function skillFiles(root,id) {
-  const files = packageFiles(root,id,['SKILL.md','references/example.md','skill.json']);
+function skillFiles(root,id,operations) {
+  const files = packageFiles(root,id,['SKILL.md','references/example.md',manifestName(id,operations)]);
   const [instructions,example,manifest] = files.contents;
   return {instructions,example,manifest,digest:files.digest};
 }
@@ -291,7 +297,7 @@ export function loadSkillFiles(registryFiles, {operations = false} = {}) {
     catch { fail('Check the directory containing '+slot+'.'); }
     for (const id of data.skills) {
       unique(id);
-      const files = skillFiles(root,id);
+      const files = skillFiles(root,id,operations);
       const entry = sidecar(files.manifest,id,schemaVersion);
       validateExample(files.example,id);
       skills.set(id,{...entry, description:description(files.instructions,id), digest:files.digest});
@@ -308,7 +314,7 @@ export function loadSkillFiles(registryFiles, {operations = false} = {}) {
   function readExample(id) {
     const location = locations.get(id);
     if (!location) fail('Select a registered skill ID to read its example.','UNKNOWN_SKILL');
-    const files = skillFiles(location.root,id);
+    const files = skillFiles(location.root,id,operations);
     if (files.digest !== location.pin) fail('Reload the changed skill '+id+' before reading its example.','STALE_PIN');
     return files.example;
   }

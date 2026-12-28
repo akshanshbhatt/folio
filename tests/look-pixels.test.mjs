@@ -133,6 +133,13 @@ test('04-D · a two-row leader can share chroma with paper while retaining both 
   assert.throws(()=>inspectLookFrame(rgb,wide,6),mismatch);
 });
 
+test('04-D · a shorter three-pixel stroke with the same ink area cannot replace a connected line',() => {
+  const detached = paint(wide,{...right,leader:[869,478,873,481]});
+  assert.throws(()=>inspectLookFrame(detached,wide,6),mismatch);
+  const short = {width:1080,height:1920,frames:30,placements:[{side:'above',frames:[above]}]};
+  assert.throws(()=>inspectLookFrame(paint(short,{...above,leader:[898,777,901,781]}),short,6),mismatch);
+});
+
 test('04-D · intact lettering bounds cannot conceal a missing A crossbar',() => {
   const rgb = paint(wide,right);
   for (let y=477;y<484;y++) for (let x=966;x<972;x++) rgb.set([217,238,230],(wide.width*y+x)*3);
