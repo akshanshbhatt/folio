@@ -120,7 +120,9 @@ export function runAdapter(name, profile, request,
       terminate('SIGKILL');
       timer = setTimeout(() => {
         child.unref();
-        reject(Error(name+' renderer did not stop. Check local processes and temporary files.'));
+        failure.cleanupUncertain = true;
+        failure.message += ' Renderer did not stop. Check local processes and temporary files.';
+        reject(failure);
       },2000);
       for (const stream of child.stdio) stream?.destroy();
     }

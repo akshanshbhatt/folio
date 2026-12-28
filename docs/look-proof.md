@@ -110,7 +110,7 @@ Exit 0 returns the report or PNG on stdout. Exit 2 reports invalid inputs on std
 | `UNSUPPORTED_PROOF` | Check the Workshop limits and explicit picture choice. The command never switches tools for you. |
 | `PROOF_UNAVAILABLE` or `RENDER_FAILED` | Verify the selected runtime, installed headless browser, FFmpeg and FFprobe. A missing tool blocks only that path. The adapter has a 90-second limit. |
 | `CHECK_FAILED` | Check cue boundaries, the reported frame if available, the exact stream clock and the local decoder. A tiny duration discrepancy can invalidate an otherwise playable MP4. |
-| `STAGING_FAILED` or `CLEANUP_FAILED` | Check space, permissions and the private `folio-look-` directory in the system temporary folder. If the plate changes during verification, Folio withholds the result and leaves the folder in place. The same blocker can indicate an unconfirmed browser shutdown. Check ownership and stop any writers before removing abandoned files. |
+| `STAGING_FAILED` or `CLEANUP_FAILED` | Check space, permissions and the private `folio-look-` directory in the system temporary folder. Folio keeps the folder if the plate appears before handoff, changes during verification or the adapter cannot confirm shutdown. Check ownership and stop any writers before removing abandoned files. |
 | `PROOF_CANCELLED` | Allow the adapter and decoder to stop. Recheck the project before running a fresh proof. |
 
 Use trusted local tools. HyperFrames serves staged files on loopback. Folio disables its automatic updates, optional installs, telemetry and unrelated browser cleanup for this proof. This is a local render without network sandboxing.

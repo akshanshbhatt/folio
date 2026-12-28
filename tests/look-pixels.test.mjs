@@ -132,3 +132,17 @@ test('04-D · a two-row leader can share chroma with paper while retaining both 
   rgb.set([250,248,238],(480*wide.width+871)*3);
   assert.throws(()=>inspectLookFrame(rgb,wide,6),mismatch);
 });
+
+test('04-D · intact lettering bounds cannot conceal a missing A crossbar',() => {
+  const rgb = paint(wide,right);
+  for (let y=477;y<484;y++) for (let x=966;x<972;x++) rgb.set([217,238,230],(wide.width*y+x)*3);
+  assert.throws(()=>inspectLookFrame(rgb,wide,6),mismatch);
+});
+
+test('04-D · averaging the leader cannot conceal a foreign stripe or a mostly grey line',() => {
+  for (const [color,count] of [[[255,20,20],2],[[125,125,125],10]]) {
+    const rgb = paint(wide,right);
+    for (let i=0;i<count;i++) rgb.set(color,((479+Math.floor(i/6))*wide.width+868+i%6)*3);
+    assert.throws(()=>inspectLookFrame(rgb,wide,6),mismatch);
+  }
+});

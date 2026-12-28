@@ -108,7 +108,7 @@ test('04-E · a group cleanup error preserves the cancellation and adds a safe w
       return kill(pid,signal);
     });
     const result = assert.rejects(run({signal:controller.signal,timeoutMs:5000}),
-      error => cancelled(error) && /cleanup uncertain/i.test(error.message));
+      error => cancelled(error) && error.cleanupUncertain === true && /cleanup uncertain/i.test(error.message));
     for (let i=0;i<300 && !existsSync(ready);i++) await wait(10);
     controller.abort();
     await result;

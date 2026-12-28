@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
-import {existsSync,mkdtempSync,readFileSync,readdirSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdtempSync,readFileSync,readdirSync,readlinkSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {setTimeout as wait} from 'node:timers/promises';
 import {join} from 'node:path';
@@ -289,3 +289,35 @@ test('04-E · preserve a replaced plate and suppress the result after verificati
   assert.equal(report.blockers[0]?.code,'CLEANUP_FAILED');
   assert.equal(readFileSync(replacement,'utf8'),'other writer');
 });
+
+test('04-E · preserve an unexpected output even when the adapter never returned a plate',
+  {skip:hyperframes},async t => {
+    const {proveLook} = await import('../src/look-proof.mjs');
+    const {root} = await workshop(t);
+    const options = {video:'pulleys',shot:'axle',request:file('pulleys'),host};
+    const plan = resolveLook(root,options);
+    const previous = process.env.TMPDIR;
+    t.after(()=>{
+      if (previous===undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    });
+    for (const link of [false,true]) {
+      const parent = mkdtempSync(join(previous ?? tmpdir(),'folio-conflict-'));
+      t.after(()=>rmSync(parent,{recursive:true,force:true}));
+      process.env.TMPDIR = parent;
+      let file;
+      function guard() {
+        if (file) return;
+        const dir = readdirSync(parent).find(name=>name.startsWith('folio-look-'));
+        file = join(parent,dir,'plate.mp4');
+        if (link) symlinkSync('missing',file);
+        else writeFileSync(file,'other writer');
+      }
+      const {report,sheet} = await proveLook(root,options,plan.previewDigest,{guard,signal:new AbortController().signal});
+      assert.equal(report.proofDigest,null);
+      assert.equal(sheet,undefined);
+      assert.equal(report.blockers[0]?.code,'CLEANUP_FAILED');
+      if (link) assert.equal(readlinkSync(file),'missing');
+      else assert.equal(readFileSync(file,'utf8'),'other writer');
+    }
+  });

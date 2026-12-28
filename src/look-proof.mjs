@@ -126,7 +126,7 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
     blockers:[{code,action:reasons[code],...details}]}});
   const plan = resolveLook(root,options);
   if (!plan?.previewDigest || plan.previewDigest !== previewDigest) return block('STALE_PREVIEW');
-  let dir,owner,videoFile,plate,phase = 'STALE_PREVIEW';
+  let dir,owner,videoFile,plate,cleanupUncertain = false,phase = 'STALE_PREVIEW';
   const owns = () => {
     const now = lstatSync(dir,{bigint:true,throwIfNoEntry:false});
     return now?.isDirectory() && now.dev === owner.dev && now.ino === owner.ino &&
@@ -163,6 +163,7 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
     };
     const env = {...tool,HOME:dir,TMPDIR:dir,PATH:process.env.PATH.split(delimiter).filter(isAbsolute).join(delimiter)};
     const {input,intact} = stage(dir,source,plan,request,host.composition);
+    videoFile = input.outputs.video;
     const recheck = () => {
       phase = 'STALE_PREVIEW';
       signal.throwIfAborted();
@@ -171,10 +172,10 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
           hash(environment(picture)) !== hash(host) || !intact()) throw Error();
     };
     recheck();
+    if (lstatSync(videoFile,{throwIfNoEntry:false})) return block('CLEANUP_FAILED');
     phase = 'RENDER_FAILED';
     await runAdapter(picture,'review',input,{env,signal,timeoutMs:90_000});
     phase = 'CHECK_FAILED';
-    videoFile = input.outputs.video;
     plate = filePin(videoFile);
     recheck();
     phase = 'CHECK_FAILED';
@@ -187,20 +188,24 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
       observed,verification:{placement:'passed',finish:'unverified'},qualification:'unreviewed',blockers:[]};
     return {report:{...result,proofDigest:digest('workshop-proof-v1',canonical(result))},sheet};
   } catch (error) {
-    if (error?.cleanupUncertain) return block('CLEANUP_FAILED');
+    if (error?.cleanupUncertain) {
+      cleanupUncertain = true;
+      return block('CLEANUP_FAILED');
+    }
     const frame = phase === 'CHECK_FAILED' && Number.isInteger(error?.frame) ? {frame:error.frame} : {};
     return block(signal.aborted ? 'PROOF_CANCELLED' : phase,frame);
   } finally {
-    if (dir) {
+    if (dir && !cleanupUncertain) {
       try {
-        if (!owner || !owns()) throw Error();
-        // A replacement may belong to another writer. Withhold even a
-        // completed sheet and leave the private directory for inspection.
-        if (videoFile && (!plate || hash(filePin(videoFile)) !== hash(plate))) throw Error();
         // Chromium can finish flushing its private profile just after
         // HyperFrames exits. Retry only a busy scratch directory from an
         // interrupted adapter, while the original directory is still ours.
         for (let retry=0;;retry++) {
+          if (!owner || !owns()) throw Error();
+          // A failed adapter never handed off an output. Preserve anything
+          // at that name, even a dangling link or a late competing write.
+          if (plate ? hash(filePin(videoFile)) !== hash(plate)
+              : videoFile && lstatSync(videoFile,{throwIfNoEntry:false})) throw Error();
           try {
             rmSync(dir,{recursive:true,force:true});
             break;
@@ -208,7 +213,6 @@ export async function proveLook(root,options,previewDigest,{guard,signal}) {
             if (plan.picture !== 'hyperframes' || phase !== 'RENDER_FAILED' || retry >= 3 ||
                 !['ENOTEMPTY','EBUSY'].includes(error.code)) throw error;
             await wait(50*(retry+1));
-            if (!owns()) throw Error();
           }
         }
       } catch { return block('CLEANUP_FAILED'); }
